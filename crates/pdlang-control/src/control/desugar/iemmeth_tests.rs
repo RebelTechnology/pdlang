@@ -758,11 +758,11 @@ fn rejected_parts_go_to_an_error_print_not_the_body() {
         let from = |s: usize| -> Vec<usize> {
             p.edges
                 .iter()
-                .filter(|e| e.src_node == NodeId::from_untyped(s))
-                .map(|e| e.dst_node.untyped())
+                .filter(|e| e.src_node == NodeId::new(s))
+                .map(|e| e.dst_node.index())
                 .collect()
         };
-        assert_eq!(from(1), vec![print.untyped()], "{mode:?}");
+        assert_eq!(from(1), vec![print.index()], "{mode:?}");
         // The mixed box: the marker, then the float, through the route.
         assert_eq!(
             p.node(NodeId::new(4)).expect("msg").body,
@@ -771,8 +771,8 @@ fn rejected_parts_go_to_an_error_print_not_the_body() {
         );
         let route = p.nodes.iter().find(|n| n.name == "route").expect("route");
         assert_eq!(route.args, vec![Arg::Sym("__iemgui_post0".into())]);
-        assert_eq!(from(4), vec![route.index.untyped()], "{mode:?}");
-        assert_eq!(from(route.index.untyped()).len(), 2, "{mode:?}");
+        assert_eq!(from(4), vec![route.index.index()], "{mode:?}");
+        assert_eq!(from(route.index.index()).len(), 2, "{mode:?}");
         let out_of = |o: OutletIdx| {
             p.edges
                 .iter()
@@ -787,7 +787,7 @@ fn rejected_parts_go_to_an_error_print_not_the_body() {
             &bad("set", "hradio")["error: ".len()..],
             "{mode:?}"
         );
-        assert_eq!(from(m.index.untyped()), vec![print.untyped()], "{mode:?}");
+        assert_eq!(from(m.index.index()), vec![print.index()], "{mode:?}");
         assert_eq!(p.node(held[1]).expect("body").name, "float", "{mode:?}");
     }
 }

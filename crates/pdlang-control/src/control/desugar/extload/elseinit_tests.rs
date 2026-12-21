@@ -163,16 +163,16 @@ fn an_initmess_box_becomes_a_loadbang_at_its_index_into_its_message() {
         let into = |d: usize| -> Vec<usize> {
             p.edges
                 .iter()
-                .filter(|e| e.dst_node == NodeId::from_untyped(d))
-                .map(|e| e.src_node.untyped())
+                .filter(|e| e.dst_node == NodeId::new(d))
+                .map(|e| e.src_node.index())
                 .collect()
         };
         assert_eq!(
-            into(msg.index.untyped()),
+            into(msg.index.index()),
             vec![0, 2],
             "the bang and the load-time loadbang"
         );
-        assert_eq!(into(3), vec![msg.index.untyped()]);
+        assert_eq!(into(3), vec![msg.index.index()]);
         assert!(ext_boxes(&p).expect("no C external left").is_empty());
     }
 }
@@ -279,7 +279,7 @@ fn sr_becomes_an_init_bang_into_the_sample_rate_and_its_arithmetic() {
             assert_eq!(got, want, "{}", text);
             // the init loadbang is in the init canvas (`hvinit::INIT_CANVAS_PARENT`)
             let lb = p.nodes.iter().find(|n| n.name == "loadbang").expect("lb");
-            let c = lb.index.untyped() / crate::pdparse::SUB_BASE;
+            let c = lb.index.canvas();
             assert_eq!(
                 p.pd_canvases.get(&c).map(|pc| pc.parent),
                 Some(super::super::super::hvinit::INIT_CANVAS_PARENT)
@@ -321,13 +321,7 @@ fn the_boxes_replacing_sr_and_initmess_are_in_its_canvas_not_a_resampled_one_aft
                 .iter()
                 .find(|n| n.name == class)
                 .unwrap_or_else(|| panic!("{}: {:?}", class, names(&p)));
-            assert_eq!(
-                n.index.untyped() / crate::pdparse::SUB_BASE,
-                0,
-                "{} {:?}",
-                class,
-                n
-            );
+            assert_eq!(n.index.canvas(), 0, "{} {:?}", class, n);
             if class == "@pd samplerate" {
                 assert_eq!(
                     n.args,
@@ -390,7 +384,7 @@ fn hvcc_mode_keeps_the_boxes() {
 fn at(p: &Patch, i: usize) -> &Node {
     p.nodes
         .iter()
-        .find(|n| n.index == NodeId::from_untyped(i))
+        .find(|n| n.index == NodeId::new(i))
         .expect("node")
 }
 
@@ -428,8 +422,7 @@ fn a_message_box_of_else_becomes_a_message_box_of_its_parts_at_its_index() {
             assert!(
                 low.edges
                     .iter()
-                    .any(|e| e.src_node == NodeId::from_untyped(a)
-                        && e.dst_node == NodeId::from_untyped(b)),
+                    .any(|e| e.src_node == NodeId::new(a) && e.dst_node == NodeId::new(b)),
                 "{}->{}",
                 a,
                 b

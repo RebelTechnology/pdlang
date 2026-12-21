@@ -30,11 +30,11 @@ fn pm(boxes: &[&str], wires: &[(usize, usize, usize, usize)], mode: CompatMode) 
 fn has_edge(p: &Patch, s: usize, d: usize) -> bool {
     p.edges
         .iter()
-        .any(|e| e.src_node == NodeId::from_untyped(s) && e.dst_node == NodeId::from_untyped(d))
+        .any(|e| e.src_node == NodeId::new(s) && e.dst_node == NodeId::new(d))
 }
 
 fn arg0(p: &Patch, i: usize) -> Option<String> {
-    match p.node(NodeId::from_untyped(i))?.args.first() {
+    match p.node(NodeId::new(i))?.args.first() {
         Some(Arg::Sym(s)) => Some(s.clone()),
         _ => None,
     }

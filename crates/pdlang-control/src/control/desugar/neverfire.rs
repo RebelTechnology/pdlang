@@ -108,16 +108,16 @@ fn source_reason(n: &Node) -> Option<String> {
 
 /// The boxes of the parsed `patch` that never send whatever the patch does, with why (before the GUI rewrites, which
 /// keep every node's index).
-pub(crate) fn never_fire_sources(patch: &Patch) -> Vec<(usize, String)> {
-    let fed: HashSet<usize> = patch.edges.iter().map(|e| e.dst_node.untyped()).collect();
+pub(crate) fn never_fire_sources(patch: &Patch) -> Vec<(NodeId, String)> {
+    let fed: HashSet<NodeId> = patch.edges.iter().map(|e| e.dst_node).collect();
     patch
         .nodes
         .iter()
         .filter(|n| {
-            !fed.contains(&n.index.untyped())
+            !fed.contains(&n.index)
                 || (n.kind == NodeKind::Object && HEADLESS_SILENT.contains(&n.name.as_str()))
         })
-        .filter_map(|n| source_reason(n).map(|why| (n.index.untyped(), why)))
+        .filter_map(|n| source_reason(n).map(|why| (n.index, why)))
         .collect()
 }
 
@@ -154,9 +154,9 @@ fn pure(n: &Node) -> bool {
 }
 
 /// The sets of `members` joined by the connections of `p` between two members, each in node order.
-fn chains(p: &Patch, members: &HashSet<usize>) -> Vec<Vec<usize>> {
-    let mut parent: HashMap<usize, usize> = members.iter().map(|&i| (i, i)).collect();
-    fn root(parent: &mut HashMap<usize, usize>, mut i: usize) -> usize {
+fn chains(p: &Patch, members: &HashSet<NodeId>) -> Vec<Vec<NodeId>> {
+    let mut parent: HashMap<NodeId, NodeId> = members.iter().map(|&i| (i, i)).collect();
+    fn root(parent: &mut HashMap<NodeId, NodeId>, mut i: NodeId) -> NodeId {
         while parent[&i] != i {
             let up = parent[&parent[&i]];
             parent.insert(i, up);
@@ -165,24 +165,21 @@ fn chains(p: &Patch, members: &HashSet<usize>) -> Vec<Vec<usize>> {
         i
     }
     for e in &p.edges {
-        if members.contains(&e.src_node.untyped()) && members.contains(&e.dst_node.untyped()) {
-            let (a, b) = (
-                root(&mut parent, e.src_node.untyped()),
-                root(&mut parent, e.dst_node.untyped()),
-            );
+        if members.contains(&e.src_node) && members.contains(&e.dst_node) {
+            let (a, b) = (root(&mut parent, e.src_node), root(&mut parent, e.dst_node));
             if a != b {
                 parent.insert(a.max(b), a.min(b));
             }
         }
     }
-    let mut by_root: HashMap<usize, Vec<usize>> = HashMap::new();
-    let mut sorted: Vec<usize> = members.iter().copied().collect();
+    let mut by_root: HashMap<NodeId, Vec<NodeId>> = HashMap::new();
+    let mut sorted: Vec<NodeId> = members.iter().copied().collect();
     sorted.sort_unstable();
     for i in sorted {
         let r = root(&mut parent, i);
         by_root.entry(r).or_default().push(i);
     }
-    let mut out: Vec<Vec<usize>> = by_root.into_values().collect();
+    let mut out: Vec<Vec<NodeId>> = by_root.into_values().collect();
     out.sort();
     out
 }
@@ -223,9 +220,9 @@ fn clock_unit_why(p: &Patch, n: &Node) -> Option<String> {
 /// refusal: such a box stands for a click the patch's author makes).
 fn droppable(
     p: &Patch,
-    members: &HashSet<usize>,
-    msg_sources: Option<&HashSet<usize>>,
-) -> Vec<Vec<usize>> {
+    members: &HashSet<NodeId>,
+    msg_sources: Option<&HashSet<NodeId>>,
+) -> Vec<Vec<NodeId>> {
     let names = match msg_sources {
         Some(_) => table_names(p),
         None => HashSet::new(),
@@ -235,12 +232,12 @@ fn droppable(
         .filter(|c| {
             p.edges
                 .iter()
-                .any(|e| c.contains(&e.src_node.untyped()) || c.contains(&e.dst_node.untyped()))
+                .any(|e| c.contains(&e.src_node) || c.contains(&e.dst_node))
         })
         .filter(|c| {
             let tables = msg_sources.is_some_and(|m| !c.iter().any(|i| m.contains(i)));
             c.iter().any(|&i| {
-                p.node(NodeId::from_untyped(i)).is_some_and(|n| {
+                p.node(i).is_some_and(|n| {
                     refused(p, n)
                         || clock_unit_why(p, n).is_some()
                         || (tables && table_writer(n, &names))
@@ -251,19 +248,15 @@ fn droppable(
 }
 
 /// Turn every box of `drop` into a comment and drop every connection in or out of one.
-fn comment_out(p: &mut Patch, drop: &HashSet<usize>) {
-    for n in p
-        .nodes
-        .iter_mut()
-        .filter(|n| drop.contains(&n.index.untyped()))
-    {
+fn comment_out(p: &mut Patch, drop: &HashSet<NodeId>) {
+    for n in p.nodes.iter_mut().filter(|n| drop.contains(&n.index)) {
         n.kind = NodeKind::Placeholder;
         n.name = "text".to_string();
         n.args.clear();
         n.body.clear();
     }
     p.edges
-        .retain(|e| !drop.contains(&e.src_node.untyped()) && !drop.contains(&e.dst_node.untyped()));
+        .retain(|e| !drop.contains(&e.src_node) && !drop.contains(&e.dst_node));
 }
 
 /// "the box is" / "the chain of N boxes is".
@@ -277,35 +270,29 @@ fn chain_words(len: usize) -> String {
 
 /// The dead boxes of `p` (the desugared patch): `sources` (by index, from [`never_fire_sources`] on the parsed patch)
 /// and the fixpoint of the reactive boxes all of whose inputs are dead.
-fn dead_boxes(p: &Patch, sources: &[(usize, String)]) -> HashSet<usize> {
-    let mut dead: HashSet<usize> = sources
+fn dead_boxes(p: &Patch, sources: &[(NodeId, String)]) -> HashSet<NodeId> {
+    let mut dead: HashSet<NodeId> = sources
         .iter()
         .map(|(i, _)| *i)
-        .filter(|&i| {
-            p.node(NodeId::from_untyped(i))
-                .is_some_and(|n| !is_comment(n))
-        })
+        .filter(|&i| p.node(i).is_some_and(|n| !is_comment(n)))
         .collect();
-    let mut incoming: HashMap<usize, Vec<usize>> = HashMap::new();
+    let mut incoming: HashMap<NodeId, Vec<NodeId>> = HashMap::new();
     for e in &p.edges {
-        incoming
-            .entry(e.dst_node.untyped())
-            .or_default()
-            .push(e.src_node.untyped());
+        incoming.entry(e.dst_node).or_default().push(e.src_node);
     }
     loop {
-        let grown: Vec<usize> = p
+        let grown: Vec<NodeId> = p
             .nodes
             .iter()
-            .filter(|n| !dead.contains(&n.index.untyped()))
+            .filter(|n| !dead.contains(&n.index))
             .filter(|n| {
                 (reactive(n)
                     && incoming
-                        .get(&n.index.untyped())
+                        .get(&n.index)
                         .is_some_and(|srcs| srcs.iter().all(|s| dead.contains(s))))
                     || dead_tabwrite(p, n, &dead)
             })
-            .map(|n| n.index.untyped())
+            .map(|n| n.index)
             .collect();
         if grown.is_empty() {
             break;
@@ -315,20 +302,20 @@ fn dead_boxes(p: &Patch, sources: &[(usize, String)]) -> HashSet<usize> {
     // The signal boxes whose every output reaches a dead box (a dead `tabwrite~`'s signal inlet, or a signal box taken
     // already): nothing they compute is heard or written. `noise~` stays: Pd seeds each one by its creation order.
     loop {
-        let grown: Vec<usize> = p
+        let grown: Vec<NodeId> = p
             .nodes
             .iter()
             .filter(|n| {
-                !dead.contains(&n.index.untyped())
+                !dead.contains(&n.index)
                     && n.kind == NodeKind::Object
                     && n.name.ends_with('~')
                     && n.name != "noise~"
             })
             .filter(|n| {
                 let mut outs = p.edges.iter().filter(|e| e.src_node == n.index).peekable();
-                outs.peek().is_some() && outs.all(|e| dead.contains(&e.dst_node.untyped()))
+                outs.peek().is_some() && outs.all(|e| dead.contains(&e.dst_node))
             })
-            .map(|n| n.index.untyped())
+            .map(|n| n.index)
             .collect();
         if grown.is_empty() {
             return dead;
@@ -340,7 +327,7 @@ fn dead_boxes(p: &Patch, sources: &[(usize, String)]) -> HashSet<usize> {
 /// Is `n` a `tabwrite~` none of whose messages can fire: at least one message reaches it and every one comes from a
 /// box of `dead`? Its signal input does not count: Pd's `tabwrite~` starts idle and writes only after a `bang` or
 /// `start` (`src/d_array.c` `tabwrite_tilde_new`, `tabwrite_tilde_perform`), so it never writes.
-fn dead_tabwrite(p: &Patch, n: &Node, dead: &HashSet<usize>) -> bool {
+fn dead_tabwrite(p: &Patch, n: &Node, dead: &HashSet<NodeId>) -> bool {
     if n.kind != NodeKind::Object || n.name != "tabwrite~" {
         return false;
     }
@@ -350,7 +337,7 @@ fn dead_tabwrite(p: &Patch, n: &Node, dead: &HashSet<usize>) -> bool {
         .filter(|e| e.dst_node == n.index)
         .filter(|e| p.node(e.src_node).is_none_or(crate::control::tabw_ctl_src))
         .peekable();
-    msgs.peek().is_some() && msgs.all(|e| dead.contains(&e.src_node.untyped()))
+    msgs.peek().is_some() && msgs.all(|e| dead.contains(&e.src_node))
 }
 
 /// The table names of `p`: its `#X array` declarations and `table` boxes.
@@ -382,23 +369,23 @@ fn table_writer(n: &Node, tables: &HashSet<&str>) -> bool {
 }
 
 /// [`never_fires`]'s chains dropped from `p`, each with its warning.
-fn drop_dead_chains(parsed: &Patch, mut p: Patch, keep: &HashSet<usize>) -> Patch {
+fn drop_dead_chains(parsed: &Patch, mut p: Patch, keep: &HashSet<NodeId>) -> Patch {
     let sources = never_fire_sources(parsed);
     if sources.is_empty() {
         return p;
     }
     let dead = dead_boxes(&p, &sources);
-    let why: HashMap<usize, &String> = sources.iter().map(|(i, w)| (*i, w)).collect();
-    let msg_sources: HashSet<usize> = sources
+    let why: HashMap<NodeId, &String> = sources.iter().map(|(i, w)| (*i, w)).collect();
+    let msg_sources: HashSet<NodeId> = sources
         .iter()
         .map(|(i, _)| *i)
         .filter(|&i| {
             parsed
-                .node(NodeId::from_untyped(i))
+                .node(i)
                 .is_some_and(|n| n.kind == NodeKind::Placeholder && n.name == "msg")
         })
         .collect();
-    let mut drop: HashSet<usize> = HashSet::new();
+    let mut drop: HashSet<NodeId> = HashSet::new();
     for c in droppable(&p, &dead, Some(&msg_sources)) {
         if c.iter().any(|i| keep.contains(i)) {
             continue;
@@ -407,14 +394,14 @@ fn drop_dead_chains(parsed: &Patch, mut p: Patch, keep: &HashSet<usize>) -> Patc
             continue;
         };
         let n = parsed
-            .node(NodeId::from_untyped(first))
-            .or_else(|| p.node(NodeId::from_untyped(first)))
+            .node(first)
+            .or_else(|| p.node(first))
             .expect("a node");
         // A `tabwrite~` the chain holds is named: it is dropped although its signal input is live.
         let writers: Vec<String> = c
             .iter()
             .filter(|&&i| {
-                p.node(NodeId::from_untyped(i))
+                p.node(i)
                     .is_some_and(|w| w.kind == NodeKind::Object && w.name == "tabwrite~")
             })
             .map(|i| format!("`tabwrite~` (node {})", i))
@@ -454,35 +441,33 @@ fn drop_dead_chains(parsed: &Patch, mut p: Patch, keep: &HashSet<usize>) -> Patc
 }
 
 /// The first box of chain `c` Pd does not create, with why (`classes::pd_creation_arg_why`).
-fn uncreated<'a>(p: &'a Patch, c: &[usize]) -> Option<(&'a Node, String)> {
+fn uncreated<'a>(p: &'a Patch, c: &[NodeId]) -> Option<(&'a Node, String)> {
     c.iter()
-        .filter_map(|&i| p.node(NodeId::from_untyped(i)))
+        .filter_map(|&i| p.node(i))
         .find_map(|n| super::super::classes::pd_creation_arg_why(p, n).map(|w| (n, w)))
 }
 
 /// The display chains of `p` dropped, each with its warning; a chain holding a node of `keep` is kept.
-fn drop_display_chains(mut p: Patch, keep: &HashSet<usize>) -> Patch {
-    let mut disp: HashSet<usize> = p
+fn drop_display_chains(mut p: Patch, keep: &HashSet<NodeId>) -> Patch {
+    let mut disp: HashSet<NodeId> = p
         .nodes
         .iter()
         .filter(|n| pure(n))
-        .map(|n| n.index.untyped())
+        .map(|n| n.index)
         .collect();
     loop {
-        let leaks: HashSet<usize> = p
+        let leaks: HashSet<NodeId> = p
             .edges
             .iter()
-            .filter(|e| {
-                disp.contains(&e.src_node.untyped()) && !disp.contains(&e.dst_node.untyped())
-            })
-            .map(|e| e.src_node.untyped())
+            .filter(|e| disp.contains(&e.src_node) && !disp.contains(&e.dst_node))
+            .map(|e| e.src_node)
             .collect();
         if leaks.is_empty() {
             break;
         }
         disp.retain(|i| !leaks.contains(i));
     }
-    let mut drop: HashSet<usize> = HashSet::new();
+    let mut drop: HashSet<NodeId> = HashSet::new();
     for c in droppable(&p, &disp, None) {
         if c.iter().any(|i| keep.contains(i)) {
             continue;
@@ -494,13 +479,13 @@ fn drop_display_chains(mut p: Patch, keep: &HashSet<usize>) -> Patch {
         // A clock whose creation unit is refused is named first: its refusal holds on every path.
         let clock = c
             .iter()
-            .filter_map(|&i| p.node(NodeId::from_untyped(i)))
+            .filter_map(|&i| p.node(i))
             .find_map(|n| clock_unit_why(&p, n).map(|why| (n, why)));
-        let Some(n) = clock.as_ref().map(|(n, _)| *n).or_else(|| {
-            c.iter()
-                .filter_map(|&i| p.node(NodeId::from_untyped(i)))
-                .find(|n| refused(&p, n))
-        }) else {
+        let Some(n) = clock
+            .as_ref()
+            .map(|(n, _)| *n)
+            .or_else(|| c.iter().filter_map(|&i| p.node(i)).find(|n| refused(&p, n)))
+        else {
             continue;
         };
         // An `env~` is refused only on the static schedule: the run-time queue lowers it (`check_lowered_classes_env`'s
@@ -508,7 +493,7 @@ fn drop_display_chains(mut p: Patch, keep: &HashSet<usize>) -> Patch {
         // static schedule; a patch the queue takes keeps it, as it compiles today.
         let hard = clock.is_some()
             || c.iter()
-                .filter_map(|&i| p.node(NodeId::from_untyped(i)))
+                .filter_map(|&i| p.node(i))
                 .any(|n| super::super::classes::check_node_class(&p, n, true, true).is_err());
         if !hard {
             let mut trial = p.clone();
@@ -549,6 +534,9 @@ pub(crate) fn never_fires(parsed: &Patch, p: Patch) -> Patch {
     if p.compat.rules().graph_rules() == GraphRules::Hvcc {
         return p;
     }
-    let keep = crate::control::host::gui_keep_set(&p);
+    let keep: HashSet<NodeId> = crate::control::host::gui_keep_set(&p)
+        .into_iter()
+        .map(NodeId::from_untyped)
+        .collect();
     drop_display_chains(drop_dead_chains(parsed, p, &keep), &keep)
 }

@@ -2,7 +2,7 @@
 use super::super::lib_prefixed_external;
 use super::*;
 use crate::control::*;
-use crate::pdparse::CompatMode;
+use crate::pdparse::{CompatMode, SUB_BASE};
 use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::NodeId;
 
@@ -78,17 +78,17 @@ fn an_external_with_a_loadbang_method_becomes_a_loadbang_at_its_index() {
             .find(|n| n.kind == NodeKind::Placeholder && n.body == ["loadbang", "0"])
             .expect("the call");
         let has = |s: usize, d: usize| {
-            p.edges.iter().any(|e| {
-                e.src_node == NodeId::from_untyped(s) && e.dst_node == NodeId::from_untyped(d)
-            })
+            p.edges
+                .iter()
+                .any(|e| e.src_node == NodeId::new(s) && e.dst_node == NodeId::new(d))
         };
         assert!(
-            has(2, msg.index.untyped()) && has(msg.index.untyped(), ext.index.untyped()),
+            has(2, msg.index.index()) && has(msg.index.index(), ext.index.index()),
             "{:?}",
             p.edges
         );
         // the external's own edge moved with it
-        assert!(has(ext.index.untyped(), 3));
+        assert!(has(ext.index.index(), 3));
         assert!(!has(2, 3));
         // the patch's other boxes are unchanged
         assert_eq!(
@@ -223,7 +223,7 @@ fn a_class_with_no_inlet_gets_its_load_time_call_and_builds() {
         let call = |e: &Edge| {
             e.dst_node == ext.index
                 && e.dst_inlet == InletIdx::new(0)
-                && e.src_node == NodeId::from_untyped(ext.index.untyped() + 1)
+                && e.src_node == ext.index.succ()
         };
         assert!(p.edges.iter().any(call), "{:?}", p.edges);
         let body = "#X obj 10 10 pextcb;\n#X obj 10 40 print b;\n#X connect 2 0 3 0;\n";

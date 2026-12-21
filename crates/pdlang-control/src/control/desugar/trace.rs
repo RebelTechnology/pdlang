@@ -77,7 +77,7 @@ pub(crate) fn lower_pd_traces(patch: &Patch) -> Patch {
         return patch.clone();
     }
     let tracing = may_set_tracing(patch);
-    let todo: Vec<(usize, bool)> = patch
+    let todo: Vec<(NodeId, bool)> = patch
         .nodes
         .iter()
         .filter(|n| n.kind == NodeKind::Object && n.name == "trace" && trace_args_ok(n))
@@ -86,7 +86,7 @@ pub(crate) fn lower_pd_traces(patch: &Patch) -> Patch {
                 .edges
                 .iter()
                 .any(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(1));
-            (n.index.untyped(), counted)
+            (n.index, counted)
         })
         .filter(|&(_, counted)| !(counted && tracing))
         .collect();
@@ -95,17 +95,12 @@ pub(crate) fn lower_pd_traces(patch: &Patch) -> Patch {
     }
     let sym = |s: &str| Arg::Sym(s.to_string());
     let mut p = patch.clone();
-    let mut next = p
-        .nodes
-        .iter()
-        .map(|n| n.index.untyped() + 1)
-        .max()
-        .unwrap_or(0);
+    let mut next = super::past_last(&p);
     for (g, counted) in todo {
         let at = p
             .nodes
             .iter()
-            .position(|n| n.index == NodeId::from_untyped(g))
+            .position(|n| n.index == g)
             .expect("trace node");
         if !counted {
             let n = &mut p.nodes[at];
@@ -113,17 +108,18 @@ pub(crate) fn lower_pd_traces(patch: &Patch) -> Patch {
             n.args = vec![sym("a")];
             continue;
         }
-        let nesting = p.nesting.get(&NodeId::from_untyped(g)).cloned();
+        let nesting = p.nesting.get(&g).cloned();
         let mut nodes: Vec<Node> = Vec::new();
         // The entry `[t a b]` keeps the trace's index (a diagnostic on it names the trace's box).
         let mut entry = Some(g);
-        let mut add = |kind: NodeKind, name: &str, args: Vec<Arg>, body: &[&str]| -> usize {
+        let mut add = |kind: NodeKind, name: &str, args: Vec<Arg>, body: &[&str]| -> NodeId {
             let i = entry.take().unwrap_or_else(|| {
-                next += 1;
-                next - 1
+                let i = next;
+                next = next.succ();
+                i
             });
             nodes.push(Node {
-                index: NodeId::from_untyped(i),
+                index: i,
                 kind,
                 name: name.to_string(),
                 args,
@@ -149,11 +145,11 @@ pub(crate) fn lower_pd_traces(patch: &Patch) -> Patch {
         // The trace's own connections: the left inlet's into the entry (kept), the right inlet's into the count, the
         // outlet's out of the exit (each in its place, so fan-out order is kept).
         for e in p.edges.iter_mut() {
-            if e.dst_node == NodeId::from_untyped(g) && e.dst_inlet == InletIdx::new(1) {
-                e.dst_node = NodeId::from_untyped(count);
+            if e.dst_node == g && e.dst_inlet == InletIdx::new(1) {
+                e.dst_node = count;
             }
-            if e.src_node == NodeId::from_untyped(g) {
-                e.src_node = NodeId::from_untyped(exit);
+            if e.src_node == g {
+                e.src_node = exit;
             }
         }
         let wires = [
@@ -172,9 +168,9 @@ pub(crate) fn lower_pd_traces(patch: &Patch) -> Patch {
             (spigot, 0, exit, 0),
         ];
         p.edges.extend(wires.iter().map(|&(s, so, dn, di)| Edge {
-            src_node: NodeId::from_untyped(s),
+            src_node: s,
             src_outlet: OutletIdx::new(so),
-            dst_node: NodeId::from_untyped(dn),
+            dst_node: dn,
             dst_inlet: InletIdx::new(di),
         }));
         if let Some(m) = nesting {
@@ -184,7 +180,7 @@ pub(crate) fn lower_pd_traces(patch: &Patch) -> Patch {
         }
         let own = nodes
             .iter()
-            .position(|n| n.index == NodeId::from_untyped(g))
+            .position(|n| n.index == g)
             .expect("node at the trace's index");
         p.nodes[at] = nodes.remove(own);
         p.nodes.extend(nodes);

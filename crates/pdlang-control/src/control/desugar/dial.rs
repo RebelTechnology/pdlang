@@ -119,36 +119,32 @@ pub(crate) fn lower_pd_dials(patch: &Patch) -> Patch {
     if patch.compat.rules().class_model() == ClassModel::Hvcc {
         return patch.clone();
     }
-    let todo: Vec<(usize, Dial)> = patch
+    let todo: Vec<(NodeId, Dial)> = patch
         .nodes
         .iter()
         .filter(|n| !has_name(n, 4) && !has_name(n, 5))
         .filter(|n| patch.edges.iter().any(|e| e.src_node == n.index))
-        .filter_map(|n| dial_record(n).map(|d| (n.index.untyped(), d)))
+        .filter_map(|n| dial_record(n).map(|d| (n.index, d)))
         .collect();
     if todo.is_empty() {
         return patch.clone();
     }
     let mut p = patch.clone();
-    let mut next = p
-        .nodes
-        .iter()
-        .map(|n| n.index.untyped() + 1)
-        .max()
-        .unwrap_or(0);
+    let mut next = super::past_last(&p);
     for (g, d) in todo {
-        let nesting = p.nesting.get(&NodeId::from_untyped(g)).cloned();
+        let nesting = p.nesting.get(&g).cloned();
         let mut nodes: Vec<Node> = Vec::new();
         // Without the init flag the route keeps the dial's index (a diagnostic on it names the dial's box); with it
         // the dial's index is the new `loadbang`'s.
         let mut entry = if d.init { None } else { Some(g) };
-        let mut add = |kind: NodeKind, name: &str, args: Vec<Arg>, body: &[&str]| -> usize {
+        let mut add = |kind: NodeKind, name: &str, args: Vec<Arg>, body: &[&str]| -> NodeId {
             let i = entry.take().unwrap_or_else(|| {
-                next += 1;
-                next - 1
+                let i = next;
+                next = next.succ();
+                i
             });
             nodes.push(Node {
-                index: NodeId::from_untyped(i),
+                index: i,
                 kind,
                 name: name.to_string(),
                 args,
@@ -194,11 +190,11 @@ pub(crate) fn lower_pd_dials(patch: &Patch) -> Patch {
         let m1 = add(NodeKind::Placeholder, "msg", Vec::new(), &["1"]);
         // The dial's own connections: into the route, out of the exit (each in its place, so fan-out order is kept).
         for e in p.edges.iter_mut() {
-            if e.dst_node == NodeId::from_untyped(g) {
-                e.dst_node = NodeId::from_untyped(route);
+            if e.dst_node == g {
+                e.dst_node = route;
             }
-            if e.src_node == NodeId::from_untyped(g) {
-                e.src_node = NodeId::from_untyped(exit);
+            if e.src_node == g {
+                e.src_node = exit;
             }
         }
         let wires = [
@@ -233,23 +229,23 @@ pub(crate) fn lower_pd_dials(patch: &Patch) -> Patch {
             (p1, 0, exit, 0),
         ];
         p.edges.extend(wires.iter().map(|&(s, so, dn, di)| Edge {
-            src_node: NodeId::from_untyped(s),
+            src_node: s,
             src_outlet: OutletIdx::new(so),
-            dst_node: NodeId::from_untyped(dn),
+            dst_node: dn,
             dst_inlet: InletIdx::new(di),
         }));
         if d.init {
             nodes.push(Node {
-                index: NodeId::from_untyped(g),
+                index: g,
                 kind: NodeKind::Object,
                 name: "loadbang".to_string(),
                 args: Vec::new(),
                 body: Vec::new(),
             });
             p.edges.push(Edge {
-                src_node: NodeId::from_untyped(g),
+                src_node: g,
                 src_outlet: OutletIdx::new(0),
-                dst_node: NodeId::from_untyped(t),
+                dst_node: t,
                 dst_inlet: InletIdx::new(0),
             });
         }
@@ -262,11 +258,11 @@ pub(crate) fn lower_pd_dials(patch: &Patch) -> Patch {
         let at = p
             .nodes
             .iter()
-            .position(|n| n.index == NodeId::from_untyped(g))
+            .position(|n| n.index == g)
             .expect("dial node");
         let own = nodes
             .iter()
-            .position(|n| n.index == NodeId::from_untyped(g))
+            .position(|n| n.index == g)
             .expect("node at the dial's index");
         p.nodes[at] = nodes.remove(own);
         p.nodes.extend(nodes);

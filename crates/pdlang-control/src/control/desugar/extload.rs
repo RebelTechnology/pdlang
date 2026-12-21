@@ -22,7 +22,7 @@ use super::super::ext_q::{else_lb_form, else_lb_refusal, is_else_lb, LOADBANG_CA
 use super::super::hvinit::INIT_CANVAS_PARENT;
 use super::super::warn::DROPPED_CONNECTION;
 use super::{cerr, Arg, Diag, Edge, Node, NodeKind, Patch, Warning};
-use crate::pdparse::{PdCanvas, SUB_BASE};
+use crate::pdparse::PdCanvas;
 use pdlang_front::compat::ClassModel;
 use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::NodeId;
@@ -101,14 +101,9 @@ fn drop_missing_ext_outlets(p: &Patch) -> Patch {
 /// The boxes `inits` (the `sr~` / `nyquist~` boxes [`elseinit::lower_else_sr`] has given their value boxes, and the
 /// nodes that stand for vanilla `savestate`'s replays, [`super::savestate`]) are lowered as `lb -init` boxes of one
 /// outlet.
-fn lower_else_lb(p: &Patch, inits: &[usize]) -> Patch {
+fn lower_else_lb(p: &Patch, inits: &[NodeId]) -> Patch {
     let mut out = p.clone();
-    let mut next = out
-        .nodes
-        .iter()
-        .map(|n| n.index.untyped() + 1)
-        .max()
-        .unwrap_or(0);
+    let mut next = super::past_last(&out);
     let ranks = super::super::hvinit::pd_canvas_ranks(&p.pd_canvases);
     let root = ranks.get(&0).copied().unwrap_or(0);
     let one_init = super::super::ext_q::ElseLb {
@@ -124,20 +119,20 @@ fn lower_else_lb(p: &Patch, inits: &[usize]) -> Patch {
         .chain(
             p.nodes
                 .iter()
-                .filter(|n| inits.contains(&n.index.untyped()))
+                .filter(|n| inits.contains(&n.index))
                 .map(|n| (n, one_init)),
         )
         .collect();
     // the init boxes in Pd's init order first, so their loadbangs are numbered in it
     todo.sort_by_key(|(n, f)| {
-        let c = n.index.untyped() / SUB_BASE;
+        let c = n.index.canvas();
         (!f.init, ranks.get(&c).copied().unwrap_or(root), n.index)
     });
     let canvas_max = p
         .pd_canvases
         .keys()
         .copied()
-        .chain(p.nodes.iter().map(|n| n.index.untyped() / SUB_BASE))
+        .chain(p.nodes.iter().map(|n| n.index.canvas()))
         .max()
         .unwrap_or(0);
     let init_canvas = canvas_max + 1;
@@ -146,10 +141,10 @@ fn lower_else_lb(p: &Patch, inits: &[usize]) -> Patch {
         let g = n.index;
         let nest = out.nesting.get(&g).cloned();
         let trig = next;
-        next += 1;
+        next = next.succ();
         out.nodes.retain(|m| m.index != g);
-        let obj = |index: usize, name: &str, args: Vec<Arg>| Node {
-            index: NodeId::from_untyped(index),
+        let obj = |index: NodeId, name: &str, args: Vec<Arg>| Node {
+            index,
             kind: NodeKind::Object,
             name: name.to_string(),
             args,
@@ -168,52 +163,52 @@ fn lower_else_lb(p: &Patch, inits: &[usize]) -> Patch {
             }
             let mut e = e;
             if e.src_node == g {
-                e.src_node = NodeId::from_untyped(trig);
+                e.src_node = trig;
             }
             if e.dst_node == g {
-                e.dst_node = NodeId::from_untyped(trig);
+                e.dst_node = trig;
             }
             kept.push(e);
         }
         out.edges = kept;
         let lb = if f.init {
-            let i = init_canvas * SUB_BASE + inits;
+            let i = NodeId::in_canvas(init_canvas, inits);
             inits += 1;
             i
         } else {
-            g.untyped()
+            g
         };
         out.nodes.push(obj(lb, "loadbang", Vec::new()));
         let mut news = vec![trig, lb];
         if f.fin {
             let del = next;
-            next += 1;
+            next = next.succ();
             out.nodes.push(obj(del, "del", vec![Arg::Num(0.0)]));
             for (s, d) in [(lb, del), (del, trig)] {
                 out.edges.push(Edge {
-                    src_node: NodeId::from_untyped(s),
+                    src_node: s,
                     src_outlet: OutletIdx::new(0),
-                    dst_node: NodeId::from_untyped(d),
+                    dst_node: d,
                     dst_inlet: InletIdx::new(0),
                 });
             }
             news.push(del);
         } else {
             out.edges.push(Edge {
-                src_node: NodeId::from_untyped(lb),
+                src_node: lb,
                 src_outlet: OutletIdx::new(0),
-                dst_node: NodeId::from_untyped(trig),
+                dst_node: trig,
                 dst_inlet: InletIdx::new(0),
             });
         }
         for t in out.nonfinite_args.iter_mut() {
             if t.0 == g {
-                t.0 = NodeId::from_untyped(trig);
+                t.0 = trig;
             }
         }
         if let Some(m) = nest {
             for i in news {
-                out.nesting.insert(NodeId::from_untyped(i), m);
+                out.nesting.insert(i, m);
             }
         }
     }
@@ -298,73 +293,68 @@ pub(crate) fn lower_ext_loadbang(p: &Patch) -> Patch {
         return p.clone();
     }
     let mut out = p.clone();
-    let mut next = out
-        .nodes
-        .iter()
-        .map(|n| n.index.untyped() + 1)
-        .max()
-        .unwrap_or(0);
-    let todo: Vec<usize> = p
+    let mut next = super::past_last(&out);
+    let todo: Vec<NodeId> = p
         .nodes
         .iter()
         .filter(|n| has_loadbang_method(n))
-        .map(|n| n.index.untyped())
+        .map(|n| n.index)
         .collect();
     for g in todo {
         let body = next;
         // just past the box: `ext_q::is_load_call_edge` tells the call from a connection by it
-        let msg = next + 1;
-        next += 2;
+        let msg = next.succ();
+        next = msg.succ();
         let at = out
             .nodes
             .iter()
-            .position(|n| n.index == NodeId::from_untyped(g))
+            .position(|n| n.index == g)
             .expect("external node");
         let mut ext = out.nodes[at].clone();
-        ext.index = NodeId::from_untyped(body);
+        ext.index = body;
         out.nodes[at] = Node {
-            index: NodeId::from_untyped(g),
+            index: g,
             kind: NodeKind::Object,
             name: "loadbang".to_string(),
             args: Vec::<Arg>::new(),
             body: Vec::new(),
         };
         for e in out.edges.iter_mut() {
-            if e.src_node == NodeId::from_untyped(g) {
-                e.src_node = NodeId::from_untyped(body);
+            if e.src_node == g {
+                e.src_node = body;
             }
-            if e.dst_node == NodeId::from_untyped(g) {
-                e.dst_node = NodeId::from_untyped(body);
+            if e.dst_node == g {
+                e.dst_node = body;
             }
         }
         for t in out.nonfinite_args.iter_mut() {
-            if t.0 == NodeId::from_untyped(g) {
-                t.0 = NodeId::from_untyped(body);
+            if t.0 == g {
+                t.0 = body;
             }
         }
         out.nodes.push(ext);
         out.nodes.push(Node {
-            index: NodeId::from_untyped(msg),
+            index: msg,
             kind: NodeKind::Placeholder,
             name: "msg".to_string(),
             args: Vec::new(),
             body: LOADBANG_CALL.iter().map(|s| s.to_string()).collect(),
         });
         out.edges.push(Edge {
-            src_node: NodeId::from_untyped(g),
+            src_node: g,
             src_outlet: OutletIdx::new(0),
-            dst_node: NodeId::from_untyped(msg),
+            dst_node: msg,
             dst_inlet: InletIdx::new(0),
         });
         out.edges.push(Edge {
-            src_node: NodeId::from_untyped(msg),
+            src_node: msg,
             src_outlet: OutletIdx::new(0),
-            dst_node: NodeId::from_untyped(body),
+            dst_node: body,
             dst_inlet: InletIdx::new(0),
         });
-        if let Some(m) = out.nesting.get(&NodeId::from_untyped(g)).cloned() {
-            out.nesting.insert(NodeId::from_untyped(body), m);
-            out.nesting.insert(NodeId::from_untyped(msg), m);
+        if let Some(m) = out.nesting.get(&g).cloned() {
+            out.nesting.insert(body, m);
+            out.nesting.insert(msg, m);
         }
     }
     out
