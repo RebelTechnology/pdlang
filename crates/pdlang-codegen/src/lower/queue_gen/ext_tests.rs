@@ -321,5 +321,44 @@ fn a_float_only_call_keeps_the_float_hook() {
             mode
         );
         assert!(!ir.contains("%xo.se"), "{:?}", mode);
+        assert!(!ir.contains("%xo.ns"), "{:?}", mode);
+    }
+}
+
+/// Each shape arm of an atom hook runs only when the symbol array (`%7`) is null: the hook tests it once, and every
+/// arm's outlet and count match (float2bits' four) is and-ed with that test before its selector compare, so a message
+/// holding a symbol atom (passed as float 0 with its name in the array) falls to the runtime's drop post.
+#[test]
+fn a_shape_arm_runs_only_when_the_symbol_array_is_null() {
+    float2bits_class();
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let ir = ir(F2B, mode);
+        let f = body(&ir, "pdlang_q_xo0");
+        let ns: Vec<&str> = f.lines().filter(|l| l.contains("%xo.ns =")).collect();
+        assert_eq!(ns.len(), 1, "{:?}\n{}", mode, f);
+        assert!(
+            ns[0].contains("icmp eq ptr %7, null"),
+            "{:?}: {}",
+            mode,
+            ns[0]
+        );
+        assert_eq!(
+            f.lines()
+                .filter(|l| l.contains("%xo.mn")
+                    && l.contains("and i1 %xo.m")
+                    && l.ends_with(", %xo.ns"))
+                .count(),
+            4,
+            "{:?}\n{}",
+            mode,
+            f
+        );
+        assert_eq!(
+            f.matches("call void @pdlang_ext_shape_drop(").count(),
+            1,
+            "{:?}\n{}",
+            mode,
+            f
+        );
     }
 }
