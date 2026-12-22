@@ -92,7 +92,9 @@ fn usage() -> String {
      \x20 dev queue-diag <file.pd>    the run-time queue's own verdict (`queue: OK ...` or its refusal)\n\
      \x20 dev route <file.pd>         the control plan's route (`route: static|timed|queue|none` or its refusal;\n\
      \x20                             after `route: queue`, `static: static|none` or `static: refused: <text>`;\n\
-     \x20                             last, the lifted-class build's `lift: <route>` or `lift: refused: <text>`)\n"
+     \x20                             last, the lifted-class build's `lift: <route>` or `lift: refused: <text>`)\n\
+     \x20 dev llvm-options <opt>...   parse LLVM options, then list LLVM's (the -mllvm check)\n\
+     \x20 dev mllvm-compile <width> <args>...  the driver in the child process of an -mllvm compile\n"
         .to_string()
 }
 
@@ -112,6 +114,13 @@ fn run_cmd(args: &[String]) -> u8 {
         Some("render-emit-ctx") => render_emit_mul(args, Target::Native, true),
         Some("render-emit-ctx-wasm") => render_emit_mul(args, Target::Wasm, true),
         Some("render-emit-ctx-arm") => render_emit_mul(args, Target::Arm, true),
+        // The driver's own children for a compile with `-mllvm` options (`driver::compile_in_child`).
+        Some("dev") if args.get(2).is_some_and(|a| a == "mllvm-compile") => {
+            driver::run_child(&args[3..])
+        }
+        Some("dev") if args.get(2).is_some_and(|a| a == "llvm-options") => {
+            driver::llvm_options_child(&args[3..])
+        }
         Some("dev") => dev(args),
         _ => driver::run(args.get(1..).unwrap_or(&[])),
     }

@@ -112,12 +112,11 @@ fn the_passed_flags_take_only_the_values_pdlang_implements() {
         Ok(Parsed::Compile(o)) => assert!(!o.disable_llvm_passes),
         other => panic!("{:?}", other),
     }
-    let e = p(&["-mllvm", "-unroll-count=2", "x.pd"]).unwrap_err();
-    assert_eq!(e.message, "unknown argument: '-mllvm -unroll-count=2'");
-    assert_eq!(
-        e.notes,
-        vec!["pdlang's '-mllvm' takes -print-pipeline-passes"]
-    );
+    // Any other `-mllvm` value is LLVM's, checked against it when the compile runs (`mllvm_tests`).
+    match p(&["-mllvm", "-unroll-count=2", "x.pd", "-mllvm", "-no-such"]) {
+        Ok(Parsed::Compile(o)) => assert_eq!(o.llvm_args, ["-unroll-count=2", "-no-such"]),
+        other => panic!("{:?}", other),
+    }
     let e = p(&["-Xclang", "-ast-dump", "x.pd"]).unwrap_err();
     assert_eq!(e.message, "unknown argument: '-Xclang -ast-dump'");
     assert_eq!(

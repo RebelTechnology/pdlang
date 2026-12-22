@@ -37,6 +37,9 @@ pub(crate) struct Options {
     /// as the mid-end pipeline receives it (`pdlang_codegen::midend::prepare`), before the pipeline and
     /// before code generation.
     pub(crate) disable_llvm_passes: bool,
+    /// The `-mllvm <option>` values but `-print-pipeline-passes`, in order: LLVM's own options, which
+    /// the compile sets in a child process (`super::compile_in_child`).
+    pub(crate) llvm_args: Vec<String>,
     pub(crate) target: Target,
     /// The target's LLVM CPU. On the native target `-march=<cpu>` (the last one wins), with that
     /// CPU's default features; `None` = the host's CPU and features (no flag, or `-march=native`).
@@ -372,6 +375,9 @@ OPTIONS:
   -print-pipeline-passes  Print the -O level's LLVM pass pipeline, as opt -passes= takes it,
                           and compile nothing (also -mllvm -print-pipeline-passes). -O0: an
                           empty line.
+  -mllvm <option>         Pass <option> to LLVM's own option parser, as clang does (repeatable,
+                          in order; -mllvm -help-list-hidden lists them): it acts on the mid-end
+                          and the code generator. An option LLVM does not take is an error.
   -Xclang -disable-llvm-passes
                           With -emit-llvm: write the module as that pipeline receives it,
                           before the pipeline and the code generator (also
@@ -1148,6 +1154,7 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
         action: Action::Object,
         emit_llvm: false,
         disable_llvm_passes: false,
+        llvm_args: Vec::new(),
         target: Target::Native,
         cpu: None,
         opt_level: None,
@@ -1209,11 +1216,12 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
             "-S" => o.action = Action::Assembly,
             "-emit-llvm" | "--emit-llvm" => o.emit_llvm = true,
             "-print-pipeline-passes" => print_pipeline = true,
-            // clang passes these to LLVM's and the front end's own option parsers; pdlang takes
-            // the one value of each it implements.
+            // clang passes these to LLVM's and the front end's own option parsers. `-mllvm`'s values
+            // go to LLVM's (checked against it before the compile), `-print-pipeline-passes` being
+            // pdlang's own; `-Xclang` takes the values pdlang implements.
             "-mllvm" => match sep_value(a)?.as_str() {
                 "-print-pipeline-passes" => print_pipeline = true,
-                v => return Err(unknown_passed_argument(a, v, "-print-pipeline-passes")),
+                v => o.llvm_args.push(v.to_string()),
             },
             "-Xclang" => match sep_value(a)?.as_str() {
                 "-disable-llvm-passes" | "-disable-llvm-optzns" => o.disable_llvm_passes = true,
@@ -1416,7 +1424,7 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
     Ok(Parsed::Compile(Box::new(o)))
 }
 
-/// The error for a `-mllvm` / `-Xclang` value (`flag`) pdlang does not take: clang's text for an unknown
+/// The error for an `-Xclang` value (`flag`) pdlang does not take: clang's text for an unknown
 /// argument, with a note naming the values it takes (`known`).
 fn unknown_passed_argument(flag: &str, value: &str, known: &str) -> UsageError {
     UsageError {

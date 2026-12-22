@@ -30,6 +30,8 @@ mod help_tests;
 #[cfg(test)]
 mod irpipe_tests;
 #[cfg(test)]
+mod mllvm_tests;
+#[cfg(test)]
 mod msgdepth_tests;
 pub(crate) mod opts;
 pub(crate) mod soundfile;
@@ -73,6 +75,11 @@ pub(crate) fn run(args: &[String]) -> u8 {
 
 /// [`run`] with the two streams given (the unit tests read them).
 pub(crate) fn run_io(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
+    run_io_as(args, out, err, false)
+}
+
+/// [`run_io`]; `child`: this process is the `-mllvm` compile's child ([`run_child`]), which sets the options.
+fn run_io_as(args: &[String], out: &mut dyn Write, err: &mut dyn Write, child: bool) -> u8 {
     init_all_targets();
     let host = TargetMachine::get_default_triple()
         .as_str()
@@ -96,22 +103,276 @@ pub(crate) fn run_io(args: &[String], out: &mut dyn Write, err: &mut dyn Write) 
             let _ = writeln!(out, "{}", midend::pipeline(level).unwrap_or(""));
             0
         }
+        Ok(Parsed::Compile(o)) if !o.llvm_args.is_empty() && !child => {
+            compile_in_child(args, &o.llvm_args, out, err)
+        }
         // The libraries of the `--ext-path` descriptors decide whether a bare `args` or `default` box is ELSE's (the
         // loader's `pdtree::elseargs`, `pdtree::elsedefault`).
-        Ok(Parsed::Compile(o)) => pdtree::elseargs::with_ext_libraries(
-            pdtree::elseargs::ext_libraries(&o.ext_path),
-            || compile(&o, &host, out, err),
-        ),
-        Err(e) => {
-            plain_error(err, &e.message);
-            for n in &e.notes {
-                for l in render_plain("note", n) {
-                    let _ = writeln!(err, "{}", l);
+        Ok(Parsed::Compile(o)) => {
+            if child {
+                if let Err(e) = compile::set_llvm_options(&o.llvm_args) {
+                    plain_error(err, &e);
+                    return EXIT_ERROR;
                 }
             }
+            pdtree::elseargs::with_ext_libraries(
+                pdtree::elseargs::ext_libraries(&o.ext_path),
+                || compile(&o, &host, out, err),
+            )
+        }
+        Err(e) => usage_error(err, &e),
+    }
+}
+
+/// Print a command-line error and its notes; returns [`EXIT_ERROR`].
+fn usage_error(err: &mut dyn Write, e: &opts::UsageError) -> u8 {
+    plain_error(err, &e.message);
+    for n in &e.notes {
+        for l in render_plain("note", n) {
+            let _ = writeln!(err, "{}", l);
+        }
+    }
+    EXIT_ERROR
+}
+
+/// Written on standard error by [`llvm_options_child`] after it parsed each option of [`llvm_groups`], so the
+/// text LLVM wrote about each is known.
+const LLVM_PARSED_MARK: &str = "\u{1e}pdlang: llvm option parsed";
+
+/// Written on standard output by [`llvm_options_child`] before LLVM's list of its options.
+const LLVM_LIST_MARK: &str = "\u{1e}pdlang: llvm options";
+
+/// A compile with `-mllvm` options (`llvm`, of the driver's `args`): LLVM keeps an option it parsed for the rest of
+/// the process and has no way to set one back to its default, so the compile runs in a child process of the
+/// running `pdlang` ([`run_child`]) and this process's LLVM is left as it was. The options are first checked in
+/// another child ([`llvm_options_child`], [`check_llvm_options`]): LLVM's option parser (as the C API calls it)
+/// ignores an option it does not know without a word, so pdlang checks each name against LLVM's own list, and
+/// refuses one LLVM wrote an error about (a bad value). The children's standard output and error are passed on
+/// whole once each ends, the compile's exit status returned.
+fn compile_in_child(
+    args: &[String],
+    llvm: &[String],
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> u8 {
+    let mut check = vec!["dev".to_string(), "llvm-options".to_string()];
+    check.extend(llvm.iter().cloned());
+    let r = match child_output(&check) {
+        Ok(r) => r,
+        Err(e) => {
+            plain_error(err, &format!("cannot run pdlang's child process: {}", e));
+            return EXIT_ERROR;
+        }
+    };
+    match check_llvm_options(llvm, &r) {
+        LlvmCheck::Pass => {}
+        LlvmCheck::Exited => {
+            // `-mllvm -help`, `-mllvm -version`: LLVM printed and ended the process, as in clang.
+            let _ = out.write_all(&r.stdout);
+            let e =
+                String::from_utf8_lossy(&r.stderr).replace(&format!("{}\n", LLVM_PARSED_MARK), "");
+            let _ = err.write_all(e.as_bytes());
+            return r.status.code().map_or(EXIT_ERROR, |c| c as u8);
+        }
+        LlvmCheck::Refused(e) => return usage_error(err, &e),
+    }
+    let width = diag::terminal_width(
+        std::io::IsTerminal::is_terminal(&std::io::stderr()),
+        std::env::var("COLUMNS").ok().as_deref(),
+    );
+    let mut a = vec![
+        "dev".to_string(),
+        "mllvm-compile".to_string(),
+        width.unwrap_or(0).to_string(),
+    ];
+    a.extend(args.iter().cloned());
+    let r = match child_output(&a) {
+        Ok(r) => r,
+        Err(e) => {
+            plain_error(err, &format!("cannot run pdlang's child process: {}", e));
+            return EXIT_ERROR;
+        }
+    };
+    let _ = out.write_all(&r.stdout);
+    let _ = err.write_all(&r.stderr);
+    match r.status.code() {
+        Some(c) => c as u8,
+        None => {
+            plain_error(err, "the compile's child process was killed by a signal");
             EXIT_ERROR
         }
     }
+}
+
+/// Run the running executable (`pdlang`) on `args`, its standard input empty: its exit status and what it wrote.
+#[cfg(not(test))]
+fn child_output(args: &[String]) -> std::io::Result<std::process::Output> {
+    std::process::Command::new(std::env::current_exe()?)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .output()
+}
+
+#[cfg(test)]
+use mllvm_tests::child_output;
+
+/// `pdlang dev mllvm-compile <width> <args>...`: the driver on `args` in the child process of a compile with
+/// `-mllvm` options ([`compile_in_child`]), which sets them; `<width>` the parent's diagnostic wrap width (0: none).
+pub(crate) fn run_child(args: &[String]) -> u8 {
+    let Some((width, args)) = args.split_first() else {
+        return EXIT_ERROR;
+    };
+    diag::set_wrap_width(width.parse::<usize>().ok().filter(|&w| w > 0));
+    let so = std::io::stdout();
+    let se = std::io::stderr();
+    run_io_as(args, &mut so.lock(), &mut se.lock(), true)
+}
+
+/// `-mllvm` values (`args`) as LLVM reads them: each option with the words after it that do not start with `-`,
+/// its value given apart (`-mllvm -unroll-count -mllvm 2`); a first word that does not start with `-` is alone.
+fn llvm_groups(args: &[String]) -> Vec<&[String]> {
+    let mut g = Vec::new();
+    let mut start = 0;
+    for i in 1..=args.len() {
+        if i == args.len() || args[i].starts_with('-') {
+            g.push(&args[start..i]);
+            start = i;
+        }
+    }
+    g
+}
+
+/// `pdlang dev llvm-options <option>...`: parse each of [`llvm_groups`] with LLVM's option parser, each followed by
+/// [`LLVM_PARSED_MARK`] on standard error, then print [`LLVM_LIST_MARK`] and LLVM's list of every option it takes
+/// (`-help-list-hidden`, which ends the process with status 0). An option that ends the process itself (`-help`)
+/// leaves the mark and the list unwritten.
+pub(crate) fn llvm_options_child(args: &[String]) -> u8 {
+    let parse = |g: &[String]| -> bool {
+        if compile::set_llvm_options(g).is_err() {
+            return false;
+        }
+        compile::codegen_scope(true, || ());
+        true
+    };
+    for g in llvm_groups(args) {
+        if !parse(g) {
+            return EXIT_ERROR;
+        }
+        let mut se = std::io::stderr();
+        let _ = writeln!(se, "{}", LLVM_PARSED_MARK).and_then(|_| se.flush());
+    }
+    let mut so = std::io::stdout();
+    let _ = writeln!(so, "{}", LLVM_LIST_MARK).and_then(|_| so.flush());
+    parse(&["-help-list-hidden".to_string()]);
+    0
+}
+
+/// What [`check_llvm_options`] found.
+#[derive(Debug)]
+enum LlvmCheck {
+    /// Every option is LLVM's and was parsed without an error.
+    Pass,
+    /// An option ended the check's process before LLVM's list (`-help`, `-version`): its output is the answer.
+    Exited,
+    Refused(opts::UsageError),
+}
+
+/// Check the `-mllvm` values `args` against the output of [`llvm_options_child`] on them: each group of
+/// [`llvm_groups`] is an option LLVM lists (`-name` or `--name`, `=value` or one value word after it when the
+/// option takes a value), about which LLVM wrote nothing on standard error.
+fn check_llvm_options(args: &[String], r: &std::process::Output) -> LlvmCheck {
+    let stdout = String::from_utf8_lossy(&r.stdout);
+    let stderr = String::from_utf8_lossy(&r.stderr);
+    let list = stdout
+        .split_once(&format!("{}\n", LLVM_LIST_MARK))
+        .map(|(_, l)| l);
+    let list = match (list, r.status.success()) {
+        (Some(l), true) => l,
+        (None, true) => return LlvmCheck::Exited,
+        (_, false) => {
+            return LlvmCheck::Refused(opts::UsageError {
+                message: format!("cannot check the LLVM options '{}'", mllvm_text(args)),
+                notes: stderr
+                    .lines()
+                    .filter(|l| *l != LLVM_PARSED_MARK && !l.trim().is_empty())
+                    .map(str::to_string)
+                    .collect(),
+            })
+        }
+    };
+    // Each listed option's name and whether it takes a value (`  --name=<uint>  - ...`); a choice of a value is
+    // indented further (`    =name  - ...`).
+    let mut names: BTreeMap<&str, bool> = BTreeMap::new();
+    for l in list.lines() {
+        if !l.starts_with("  -") {
+            continue;
+        }
+        let tok = l
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .trim_start_matches('-');
+        match tok.find(['=', '<']) {
+            Some(i) => names.insert(&tok[..i], true),
+            None => names.insert(tok, false),
+        };
+    }
+    let said: Vec<&str> = stderr.split(&format!("{}\n", LLVM_PARSED_MARK)).collect();
+    let unknown = |v: &str, note: String| {
+        LlvmCheck::Refused(opts::UsageError {
+            message: format!("unknown argument: '-mllvm {}'", v),
+            notes: vec![note],
+        })
+    };
+    for (i, g) in llvm_groups(args).into_iter().enumerate() {
+        let opt = &g[0];
+        if !opt.starts_with('-') {
+            return unknown(
+                opt,
+                format!("'{}' is not an LLVM option, which starts with '-'", opt),
+            );
+        }
+        let (name, eq) = match opt.trim_start_matches('-').split_once('=') {
+            Some((n, _)) => (n, true),
+            None => (opt.trim_start_matches('-'), false),
+        };
+        let Some(&takes) = names.get(name) else {
+            return unknown(
+                opt,
+                format!(
+                    "LLVM has no option '-{}' ('-mllvm -help-list-hidden' lists the options it takes)",
+                    name
+                ),
+            );
+        };
+        if g.len() > 1 && (eq || !takes || g.len() > 2) {
+            let n = if eq || !takes { 1 } else { 2 };
+            return unknown(
+                &g[n],
+                format!("'-mllvm {}' takes no further value", mllvm_text(&g[..n])),
+            );
+        }
+        let text: Vec<String> = said
+            .get(i)
+            .copied()
+            .unwrap_or("")
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .map(|l| format!("LLVM: {}", l.strip_prefix("pdlang: ").unwrap_or(l)))
+            .collect();
+        if !text.is_empty() {
+            return LlvmCheck::Refused(opts::UsageError {
+                message: format!("invalid LLVM option: '-mllvm {}'", mllvm_text(g)),
+                notes: text,
+            });
+        }
+    }
+    LlvmCheck::Pass
+}
+
+/// `args` as given on the command line, each after its `-mllvm` but the first.
+fn mllvm_text(args: &[String]) -> String {
+    args.join(" -mllvm ")
 }
 
 /// The `--version` line: `pdlang version <version> (<commit>)`, the commit's first 12 hex digits and `, dirty`
