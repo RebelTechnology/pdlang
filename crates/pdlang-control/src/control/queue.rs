@@ -914,10 +914,10 @@ pub const THR_FIRED: u32 = 7;
 pub(crate) const THR_CELLS: u32 = 8;
 
 /// One `__delay` (libs/pd/delay.pd, pipe.pd, metro.pd), in creation order.
-#[derive(Clone, Debug, PartialEq, Default)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct QDelay {
     /// The user's object it belongs to (diagnostics / docs).
-    pub(crate) origin: usize,
+    pub(crate) origin: NodeId,
     /// `cDelay_init(.., {float(delay)}f)`: the creation ms (f32).
     pub init_ms: f32,
     /// The creation time unit in ms (1.0 = none, always in hvcc mode; [`super::pd_creation_unit`]): a message set
@@ -951,6 +951,22 @@ pub struct QDelay {
     /// `None` for every proven pool and always in the pd modes. It needs no cell: the generated code's full-pool
     /// branch skips the schedule, as it does for every pool.
     pub silent_cap: Option<String>,
+}
+
+impl Default for QDelay {
+    fn default() -> Self {
+        QDelay {
+            origin: NodeId::new(0),
+            init_ms: 0.0,
+            unit: 0.0,
+            bound: 0,
+            slots: 0,
+            flushed: false,
+            newest_first: false,
+            capped: None,
+            silent_cap: None,
+        }
+    }
 }
 
 impl QDelay {
@@ -1001,7 +1017,7 @@ impl QueuePlan {
                 if let Some((_, cls)) = &d.capped {
                     Some(super::Warning::new(
                         super::warn::DELAY_POOL_CAP,
-                        Some(NodeId::from_untyped(d.origin)),
+                        Some(d.origin),
                         format!(
                             "control: `{}` (node {}): no rule bounds its pending messages, so it keeps \
                              at most {} (a schedule into a full pool is dropped and posts `{}: pending capacity {} \
@@ -1014,7 +1030,7 @@ impl QueuePlan {
                     d.silent_cap.as_ref().map(|cls| {
                         super::Warning::new(
                             super::warn::DELAY_POOL_CAP,
-                            Some(NodeId::from_untyped(d.origin)),
+                            Some(d.origin),
                             format!(
                                 "control: `{}` (node {}): no rule bounds its pending messages by {}, so it keeps \
                                  at most {} as hvcc's `__delay` does (a schedule into a full pool is dropped \

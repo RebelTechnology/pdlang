@@ -1,6 +1,6 @@
 # DESIGN — index newtypes (`NodeId`, `InletIdx`, `OutletIdx`, `CellId`)
 
-Status: a census, the types and a build order; steps 1 (the types), 2 (`OutletIdx`), 3 (`InletIdx`), 4 (`CellId`) and 5 (the `NodeId` flip) are built, and of the node propagation steps 6a (the front end, with the readers of its places map), 6b (the codegen pipeline and the driver), 7 (control's schedule, less the declarations its maps share with the simulators and codegen), 8 (`control/desugar.rs`), 9 (`control/desugar/`), 10 (control's simulators, with the schedule's maps they take whole), 11 (control's libraries, `ext.rs` / `ext_q.rs` among them), 12 (`lower/resolve.rs`), 13 (`lower/eval*`, `lower/sigexpr*`, `lower/filters.rs`, `lower/switch.rs`) and 14 (`lower/unit*`, `lower/delay*`) (section 3), and of step 15's seams 15a (`ControlPlan`'s `line~`, `phasor~`, `osc~` and `sig~` lists and `SigCtl::snaps`), 15b (`QueuePlan`'s `osc_cells`, `phasor_nodes` and `phase_cells`), 15c (`QueuePlan`'s `vline_cells` and the `tab*` and `delr` cells) and 15d (the driver's diagnostic placement). Every place the compiler's Rust carries the index of
+Status: a census, the types and a build order; steps 1 (the types), 2 (`OutletIdx`), 3 (`InletIdx`), 4 (`CellId`) and 5 (the `NodeId` flip) are built, and of the node propagation steps 6a (the front end, with the readers of its places map), 6b (the codegen pipeline and the driver), 7 (control's schedule, less the declarations its maps share with the simulators and codegen), 8 (`control/desugar.rs`), 9 (`control/desugar/`), 10 (control's simulators, with the schedule's maps they take whole), 11 (control's libraries, `ext.rs` / `ext_q.rs` among them), 12 (`lower/resolve.rs`), 13 (`lower/eval*`, `lower/sigexpr*`, `lower/filters.rs`, `lower/switch.rs`) and 14 (`lower/unit*`, `lower/delay*`) (section 3), and of step 15's seams 15a (`ControlPlan`'s `line~`, `phasor~`, `osc~` and `sig~` lists and `SigCtl::snaps`), 15b (`QueuePlan`'s `osc_cells`, `phasor_nodes` and `phase_cells`), 15c (`QueuePlan`'s `vline_cells` and the `tab*` and `delr` cells), 15d (the driver's diagnostic placement) and 15e (the control crate's internal node families). Every place the compiler's Rust carries the index of
 a node, an inlet, an outlet or a run-time queue cell as a bare `usize` / `u32` is counted below, by crate, by kind and
 by the shape that carries it, so that the four index newtypes of `docs/ARCHITECTURE.md` 3.2 row O16 (R1.4 entity ids,
 R2.4) can be built one behaviour-preserving step at a time. Measured on the tree of 2026-12-20.
@@ -1195,17 +1195,52 @@ bridge-script step is regenerated on a newer base rather than rebased: rerun the
    panicking (27,975, 27,975 and 1,434 compiles), `cargo test` the base's count (4,612 passed, 9 ignored), `cargo
    clippy --all-targets` and `cargo fmt --check` clean, no allow added.
 
+   **Seam step 15e built** (the control crate's internal node families, those whose values never leave the crate):
+   `QDelay::origin`, the queue expansion's meta (`QMeta` / `BqMeta`, keyed by node) and the nodes it and the
+   builder make, the bus and init ranks, the load-time fold lists, the loop-cell owner lookup, `wires_in`'s edges
+   and the simulator's depth-refusal and `until` walks hold `NodeId`. `QDelay::origin` first (every reader is in the
+   crate, each a box of the patch), with a hand `impl Default for QDelay` in place of the derive (origin node 0, as
+   the derive's; `NodeId` has no `Default`, 2.2; codegen's pool test calls `QDelay::default()` unchanged); then two
+   hand-read site lists, 22 declarations: `QMeta`'s and `BqMeta`'s key, `bq_rank`'s node and the two `rank`
+   closures, `bq_inits`' `ierr`, the fold lists (`build_queue_with`'s folds and rejected set, `BqRestart::Folds`,
+   `build_queue_marked`'s and `bq_mkfn_domains`' folds tuple, `bq_mkfn_domains`' found list, `bq_fold_next`'s two
+   lists and return, `pd_mark_name_folds`' folds), `bq_loop_cell_refusal`'s owner closure (a `CellId` in, the box's
+   `NodeId` out), `wires_in`'s edge tuple, `fixed_cell`'s sender callback, `depth_refusal`'s count key and best
+   entry and `pd_until_unstopped`'s seen set. The three made-node counters (`expand_queue`'s, `bq_pd_vfold_nodes`'
+   and `bq_hv_tabw_nodes`' `next`) by hand: `n.index.succ()`'s largest, `next.succ()` after each, node 0 on an
+   empty patch as before. Then the script: 5 runs (99 edits: `build_queue.rs` 61, `qsim.rs` 22, `queue_libs.rs`
+   14, `symvals.rs` 2), the last, `--reverse`, clean with no edit; the hand edits beside the counters: the owner
+   closure's cell compare and calls, the fold filter's compares and the identity map the bridges' removal left, and
+   a borrow clippy names. `permanent` (on the files the step's diff edits, the seams excluded) renamed 5 bridges,
+   each a node read as hvcc's parse key (`bq_rank`'s, `bq_inits`', `bq_hv_tabw_nodes`' and `expand_queue`'s
+   fallback key, `expand_queue`'s nesting fallback; `.index()`, the base's number). Left `usize`: `QSim::cell_of`'s
+   key (it holds `STK_OVF_NODE`, a key no node has), `pd_bind_serial`'s node (`plan.rs`, shared with the static
+   schedule), `plain_host` and `sent` (into `QueuePlan` and `host::split_sent_host`), `region_switch_flag` (read by
+   codegen), the `QueuePlan` lists `lower/build.rs` reads and the queue's node records, the GUI and table keys
+   codegen reads, and `pd_load_name_folds`' records (`symvals.rs`); the bridges of `bounds.rs`, `t4.rs` and
+   `rule_t.rs` are `CellId`'s. The sentinel grep on the family's files finds `STK_OVF_NODE` (kept out) and
+   `pd_load_bind_serial`'s serials (a body text, no node); no sentinel reaches a typed declaration. The bridge
+   lines (base / after): `build_queue.rs` 66 / 24, `qsim.rs` 35 / 23, `queue.rs` 2 / 0, `queue_libs.rs` 10 / 0,
+   `symvals.rs` 18 / 17, the tests 0 / 5 (four tests compare a delay's origin with a numbered node). Measured: the
+   diff check with the bridges erased on both sides 446 diff lines in 10 files, the declared types, the counters,
+   the `Default` impl and the tests' node literals. The release irdiffs against the base in hvcc, libpd and pdlang
+   mode `differing=0` (4,817, 6,333 and 6,293 comparisons), the error-text comparison 0 differing, 0 timeout and 0
+   panicking (27,975, 27,975 and 1,434 compiles), `cargo test` the base's count (4,617 passed, 9 ignored), `cargo clippy --all-targets`
+   and `cargo fmt --check` clean, no allow added.
+
    The seams left for step 15, crate-wide (`git grep -c 'from_untyped(\|\.untyped()'` over `crates/` and `src/`,
-   every newtype's bridges): 579 lines in 79 files (625 before step 15d, 638 before step 15c, 652 before step 15b,
-   666 before step 15a, 777 in 94 before step 6a), 456 of them in 43 non-test files; by crate the control crate 421,
-   codegen 151, the front end 6 (`ids.rs` and its tests, the bridge pair's own), the root crate 1, the driver none.
-   The largest: `build_queue.rs` 66, `lower/delay.rs` 48, `qsim.rs` 35, `t4.rs` 29, `desugar/sigscalar_tests.rs` 27,
-   `lower/build.rs` 24, `bounds.rs` 21, `plan.rs` 18, `symvals.rs` 18, `lower/resolve.rs` 17, `rule_t.rs` 16,
-   `sim.rs` 15. The families they meet: what codegen reads of control's plans (`CtlOp`'s nodes and lifted lists,
-   `ThrPlan::node`, the `QueuePlan` lists `lower/build.rs` reads and the queue's node records,
-   `pd_mtab_send_key`, `GuiBox::node` and `host.rs`' listed GUI boxes), the queue builder's fold lists and walk
-   records (`build_queue.rs`), the delay DSP walk (`lower/delay.rs`, `sendrecv.rs`' position), the unit and ext
-   plans (`lower/unit/ext.rs`, `unit.rs`, `unit/region.rs`, `sigexpr.rs`), and the tests' own integers.
+   every newtype's bridges): 517 lines in 81 files (579 before step 15e, 625 before step 15d, 638 before step 15c,
+   652 before step 15b, 666 before step 15a, 777 in 94 before step 6a), 389 of them in 41 non-test files; by crate
+   the control crate 359, codegen 151, the front end 6 (`ids.rs` and its tests, the bridge pair's own), the root
+   crate 1, the driver none. The largest: `lower/delay.rs` 48, `t4.rs` 29, `desugar/sigscalar_tests.rs` 27,
+   `build_queue.rs` 24, `lower/build.rs` 24, `qsim.rs` 23, `bounds.rs` 21, `plan.rs` 18, `symvals.rs` 17,
+   `lower/resolve.rs` 17, `rule_t.rs` 16, `sim.rs` 15. The families they meet: what codegen reads of control's
+   plans (`CtlOp`'s nodes and lifted lists, `ThrPlan::node`, the `QueuePlan` lists `lower/build.rs` reads and the
+   queue's node records, `plain_host`, `region_switch_flag`, `pd_mtab_send_key`, `GuiBox::node` and `host.rs`'
+   listed GUI boxes), the simulator's `cell_of` keys (the overflow cell's key with them), the control crate's cell
+   maps keyed by `u32` (`t4.rs`, `bounds.rs`, `rule_t.rs`), the load-time fold records (`symvals.rs`) and
+   `pd_bind_serial`'s node (`plan.rs`), the delay DSP walk (`lower/delay.rs`, `sendrecv.rs`' position), the unit and
+   ext plans (`lower/unit/ext.rs`, `unit.rs`, `unit/region.rs`, `sigexpr.rs`), and the tests' own integers.
 
 - **Step 15, the end**: the `untyped` bridge pairs are deleted from `ids.rs` and `queue.rs`; the build proves that no
    seam is left. The census run again: every declaration it reads as a node, inlet, outlet or cell carries the newtype,

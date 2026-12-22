@@ -1857,10 +1857,10 @@ pub(crate) fn pd_marked_fold(n: &Node) -> Option<&str> {
 
 /// `p` with each switch box of `folds` (node, name) tagged with the name it holds from the load on
 /// ([`PD_NAME_FOLD_TAG`]); every other box as it is.
-pub(crate) fn pd_mark_name_folds(p: &super::Patch, folds: &[(usize, String)]) -> super::Patch {
+pub(crate) fn pd_mark_name_folds(p: &super::Patch, folds: &[(NodeId, String)]) -> super::Patch {
     let mut q = p.clone();
     for n in q.nodes.iter_mut() {
-        if let Some((_, s)) = folds.iter().find(|(i, _)| *i == n.index.untyped()) {
+        if let Some((_, s)) = folds.iter().find(|(i, _)| *i == n.index) {
             n.body = vec![PD_NAME_FOLD_TAG.to_string(), s.clone()];
         }
     }

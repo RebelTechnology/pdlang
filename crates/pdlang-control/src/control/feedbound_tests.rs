@@ -33,7 +33,7 @@ fn delay_of(pd: &str, origin: usize) -> QDelay {
         let d = q
             .delays
             .iter()
-            .find(|d| d.origin == origin)
+            .find(|d| d.origin == NodeId::from_untyped(origin))
             .expect("the box's delay")
             .clone();
         if let Some(o) = &out {

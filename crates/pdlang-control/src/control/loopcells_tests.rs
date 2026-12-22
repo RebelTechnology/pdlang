@@ -86,7 +86,11 @@ fn a_loop_whose_cells_no_rule_reads_is_accepted() {
     for mode in PD_MODES {
         let q = queue(&patch(&free(), mode)).expect("builds");
         assert!(has_loop(&q), "{:?}: the until is a loop", mode);
-        let pipe = q.delays.iter().find(|d| d.origin == 10).expect("the pipe");
+        let pipe = q
+            .delays
+            .iter()
+            .find(|d| d.origin == NodeId::new(10))
+            .expect("the pipe");
         assert!(pipe.capped.is_none(), "{:?}: {:?}", mode, pipe);
         assert!(pipe.bound <= 8, "{:?}: bound {}", mode, pipe.bound);
     }

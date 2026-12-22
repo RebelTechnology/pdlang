@@ -43,7 +43,7 @@ fn hvcc_capped(pd: &str, origin: usize) {
     let d = q
         .delays
         .iter()
-        .find(|d| d.origin == origin)
+        .find(|d| d.origin == NodeId::from_untyped(origin))
         .expect("the pipe");
     assert_eq!((d.silent_cap.as_deref(), d.slots), (Some("pipe"), 8));
 }

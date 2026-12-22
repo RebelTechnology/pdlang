@@ -680,7 +680,10 @@ fn p78a(mode: CompatMode) -> (QueuePlan, HashMap<u32, (f32, f32)>) {
 
 /// The pipe X of p78a (origin node 17).
 fn pipe_of(q: &QueuePlan) -> usize {
-    q.delays.iter().position(|d| d.origin == 17).expect("pipe")
+    q.delays
+        .iter()
+        .position(|d| d.origin == NodeId::new(17))
+        .expect("pipe")
 }
 
 /// The target whose body is delay `d`'s dispatch.

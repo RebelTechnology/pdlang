@@ -374,10 +374,7 @@ fn stmts_refusal(
         .and_then(|t| t.delay)
         .and_then(|d| sim.delays.get(d as usize));
     match (origin, t) {
-        (Some(d), _) => sim.box_err(
-            NodeId::from_untyped(d.origin),
-            &format!("{}, this box's timer)", what),
-        ),
+        (Some(d), _) => sim.box_err(d.origin, &format!("{}, this box's timer)", what)),
         (None, Some(t)) if t.host.is_some() => {
             diag!("control: {}, a host receiver's)", what)
         }
@@ -947,7 +944,7 @@ fn build_queue_hosts(patch: &Patch, cap: bool) -> Result<QueuePlan, Diag> {
 // target and table is allocated in.
 
 /// The expansion's per-node meta (`queue_libs::expand_queue`: canvas depth, serial key).
-type BqMeta = HashMap<usize, (u32, Vec<usize>)>;
+type BqMeta = HashMap<NodeId, (u32, Vec<usize>)>;
 
 /// One pass's sim and the per-pass lists `share_plan` compares (sig~ / osc~ cells, env~ and snapshot~ targets).
 type BqPass<'q> = (
@@ -1031,8 +1028,8 @@ fn build_queue_with(
     // the probes found with the last ones' receives in the graph; a set still growing after
     // `MKFN_ROUNDS` restarts is open.
     let n0 = sent.len();
-    let mut folds: Vec<(usize, String)> = Vec::new();
-    let mut rejected: HashSet<usize> = HashSet::new();
+    let mut folds: Vec<(NodeId, String)> = Vec::new();
+    let mut rejected: HashSet<NodeId> = HashSet::new();
     let mut cands: Vec<(NodeId, super::elsereceiver::ErSlots)> = Vec::new();
     let mut grown = 0;
     loop {
@@ -1074,7 +1071,7 @@ fn build_queue_with(
 /// What a build's probe generations found that the build starts again with ([`build_queue_with`]).
 enum BqRestart {
     /// Another set of load-time folds (none of the `rejected` boxes).
-    Folds(Vec<(usize, String)>),
+    Folds(Vec<(NodeId, String)>),
     /// ELSE `receiver`s' candidate symbols that their tags lack (`elsereceiver::er_probe_cands`).
     Cands(Vec<(NodeId, super::elsereceiver::ErSlots)>),
 }
@@ -1086,7 +1083,7 @@ fn build_queue_marked(
     sent_host: bool,
     sent: &mut Vec<(usize, String)>,
     cap: bool,
-    folds: (&[(usize, String)], &HashSet<usize>),
+    folds: (&[(NodeId, String)], &HashSet<NodeId>),
 ) -> Result<Result<QueuePlan, BqRestart>, Diag> {
     bq_prechecks(patch)?;
     let g = bq_graph(patch)?;
@@ -1143,8 +1140,8 @@ fn build_queue_marked(
 }
 
 /// The rank of node `i` in the expansion: deeper canvases first, then the serial key.
-fn bq_rank(meta: &BqMeta, i: usize) -> (std::cmp::Reverse<u32>, Vec<usize>) {
-    let (d, k) = meta.get(&i).cloned().unwrap_or((1, vec![i]));
+fn bq_rank(meta: &BqMeta, i: NodeId) -> (std::cmp::Reverse<u32>, Vec<usize>) {
+    let (d, k) = meta.get(&i).cloned().unwrap_or((1, vec![i.index()]));
     (std::cmp::Reverse(d), k)
 }
 
@@ -1254,14 +1251,11 @@ fn bq_graph(patch: &Patch) -> Result<BqGraph, Diag> {
             .or_default()
             .push((e.dst_node, e.dst_inlet));
     }
-    let wires_in = super::qsim::wires_in(p.edges.iter().map(|e| {
-        (
-            e.src_node.untyped(),
-            e.src_outlet,
-            e.dst_node.untyped(),
-            e.dst_inlet,
-        )
-    }));
+    let wires_in = super::qsim::wires_in(
+        p.edges
+            .iter()
+            .map(|e| (e.src_node, e.src_outlet, e.dst_node, e.dst_inlet)),
+    );
     Ok(BqGraph {
         p,
         meta,
@@ -1297,15 +1291,15 @@ fn bq_pd_vfold_nodes(p: &mut Patch) -> usize {
     let mut next = p
         .nodes
         .iter()
-        .map(|n| n.index.untyped() + 1)
+        .map(|n| n.index.succ())
         .max()
-        .unwrap_or(0);
+        .unwrap_or(NodeId::new(0));
     let made = names.len();
     for (k, name) in names.into_iter().enumerate() {
-        let (r, c) = (next, next + 1);
-        next += 2;
+        let (r, c) = (next, next.succ());
+        next = c.succ();
         p.nodes.push(Node {
-            index: NodeId::from_untyped(r),
+            index: r,
             kind: NodeKind::Object,
             name: "r".to_string(),
             args: vec![Arg::Sym(name.clone())],
@@ -1316,16 +1310,16 @@ fn bq_pd_vfold_nodes(p: &mut Patch) -> usize {
             ],
         });
         p.nodes.push(Node {
-            index: NodeId::from_untyped(c),
+            index: c,
             kind: NodeKind::Object,
             name: super::symvals::PD_VFOLD.to_string(),
             args: vec![Arg::Sym(name)],
             body: Vec::new(),
         });
         p.edges.push(Edge {
-            src_node: NodeId::from_untyped(r),
+            src_node: r,
             src_outlet: OutletIdx::new(0),
-            dst_node: NodeId::from_untyped(c),
+            dst_node: c,
             dst_inlet: InletIdx::new(0),
         });
     }
@@ -1370,7 +1364,7 @@ fn bq_buses(g: &BqGraph) -> Result<(BqBuses, Vec<HostParam>), Diag> {
     let BqGraph {
         p, meta, origin, ..
     } = g;
-    let rank = |i: usize| bq_rank(meta, i);
+    let rank = |i: NodeId| bq_rank(meta, i);
     let mut send_name: HashMap<NodeId, String> = HashMap::new();
     let mut bus: HashMap<String, Vec<NodeId>> = HashMap::new();
     // Every `s __hv_<x>out @hv_param` (the MIDI output abstractions' extern sends) is a host output call. `midiout`
@@ -1398,13 +1392,10 @@ fn bq_buses(g: &BqGraph) -> Result<(BqBuses, Vec<HostParam>), Diag> {
             // receive inside an expansion binds at its user object's place, and keeps `rank` within it.
             v.sort_by_key(|i| {
                 let u = origin.get(i).map(|o| o.0).unwrap_or(*i);
-                (
-                    std::cmp::Reverse(pd_bind_serial(p, u.untyped())),
-                    rank((*i).untyped()),
-                )
+                (std::cmp::Reverse(pd_bind_serial(p, u.untyped())), rank(*i))
             });
         } else {
-            v.sort_by_key(|i| rank((*i).untyped()));
+            v.sort_by_key(|i| rank(*i));
         }
     }
     let mut senders: HashSet<String> = send_name.values().cloned().collect();
@@ -1638,7 +1629,7 @@ fn bq_delays(
             }
             delay_of.insert(n.index, delays.len() as u32);
             delays.push(QDelay {
-                origin: org.untyped(),
+                origin: org,
                 init_ms: ms,
                 unit,
                 bound: 0,
@@ -1660,7 +1651,7 @@ fn bq_delays(
             .enumerate()
             .filter(|(_, dl)| {
                 patch
-                    .node(NodeId::from_untyped(dl.origin))
+                    .node(dl.origin)
                     .map(|o| o.kind == NodeKind::Object && o.name == "pipe")
                     .unwrap_or(false)
             })
@@ -1678,52 +1669,43 @@ fn bq_inits(patch: &Patch, g: &BqGraph) -> Result<Vec<NodeId>, Diag> {
     let BqGraph {
         p, meta, origin, ..
     } = g;
-    let rank = |i: usize| bq_rank(meta, i);
+    let rank = |i: NodeId| bq_rank(meta, i);
     let mut inits: Vec<NodeId> = p
         .nodes
         .iter()
         .filter(|n| n.kind == NodeKind::Object && n.name == "loadbang")
         .map(|n| n.index)
         .collect();
-    inits.sort_by_key(|i| rank((*i).untyped()));
+    inits.sort_by_key(|i| rank(*i));
     if patch.compat.rules().order_rules() == OrderRules::Pd {
         // The pd modes: Pd's load-time walk, as the static schedule's `bmc_loadbangs` (no hvcc priorities).
         inits = pd_init_order(&p.pd_canvases, &inits, |i| origin.get(&i).map(|o| o.0));
     } else if inits.len() > 1 {
         // hvcc's init order (hvinit::order_init: descending priority; a loadbang's receive is
         // one canvas deeper than the loadbang, a user `r __hv_init`'s is its own canvas; equal keys keep `rank`).
-        let ierr = |i: usize, why: &str| -> Diag {
-            let org = origin
-                .get(&NodeId::from_untyped(i))
-                .map(|o| o.0)
-                .unwrap_or(NodeId::from_untyped(i));
+        let ierr = |i: NodeId, why: &str| -> Diag {
+            let org = origin.get(&i).map(|o| o.0).unwrap_or(i);
             match patch.node(org) {
-                Some(n) if n.index != NodeId::from_untyped(i) || !is_hv_init_recv(n) => {
-                    cerr(n, why)
-                }
+                Some(n) if n.index != i || !is_hv_init_recv(n) => cerr(n, why),
                 Some(n) => diag!("control: `{}` (node {}): {}", init_class(n), n.index, why)
                     .at_node(n.index, init_class(n)),
-                None => diag!("control: `loadbang` (node {}): {}", i, why)
-                    .at_node(NodeId::from_untyped(i), "loadbang"),
+                None => diag!("control: `loadbang` (node {}): {}", i, why).at_node(i, "loadbang"),
             }
         };
         let mut rx = Vec::new();
         for i in &inits {
             let n = p.node(*i).expect("loadbang");
-            let (d, k) = meta
-                .get(&i.untyped())
-                .cloned()
-                .unwrap_or((1, vec![(*i).untyped()]));
+            let (d, k) = meta.get(i).cloned().unwrap_or((1, vec![(*i).index()]));
             rx.push(InitRx {
                 idx: (*i),
-                explicit: init_priority(n).map_err(|why| ierr((*i).untyped(), why))?,
+                explicit: init_priority(n).map_err(|why| ierr(*i, why))?,
                 rdepth: if is_hv_init_recv(n) { d } else { d + 1 },
                 serial: k,
             });
         }
         let bound = recv_bound(patch).max(recv_bound(p)).max(inits.len());
         inits = order_init(&rx, bound).map_err(|(i, why)| {
-            let d = ierr(i.untyped(), why);
+            let d = ierr(i, why);
             match order_init_code(why) {
                 Some(c) => d.code(c),
                 None => d,
@@ -1872,7 +1854,7 @@ fn bq_mkfn_domains(
     patch: &Patch,
     c: &mut BqCtx,
     params: &[HostParam],
-    folds: (&[(usize, String)], &HashSet<usize>),
+    folds: (&[(NodeId, String)], &HashSet<NodeId>),
 ) -> Result<Result<super::SymTab, BqRestart>, Diag> {
     let mut syms = super::SymTab::default();
     if patch.compat.rules().class_model() == ClassModel::Hvcc
@@ -1938,7 +1920,7 @@ fn bq_mkfn_domains(
             super::range_facts(&ut, &sim.cells, &uext, &ranges)
         };
         let nd = mkfn_domains(&sim.targets, &sim.mkfn.probe_tabs, facts.as_ref());
-        let found: Vec<(usize, Option<String>)> = super::symvals::pd_load_name_folds(
+        let found: Vec<(NodeId, Option<String>)> = super::symvals::pd_load_name_folds(
             &sim.targets,
             &sim.mkfn.probe_tabs,
             facts.as_ref(),
@@ -1946,13 +1928,12 @@ fn bq_mkfn_domains(
         )
         .into_iter()
         .filter(|(i, _)| {
-            !rejected.contains(&i.untyped())
+            !rejected.contains(i)
                 && patch.node(*i).is_some_and(|n| {
-                    tagged.iter().any(|(t, _)| *t == i.untyped())
+                    tagged.iter().any(|(t, _)| t == i)
                         || super::symvals::pd_value_fold_name(patch, n).is_none()
                 })
         })
-        .map(|(i, f)| (i.untyped(), f))
         .collect();
         let last = nd == doms || round + 1 == MKFN_ROUNDS;
         if let Some(next) = bq_fold_next(&found, tagged, last) {
@@ -1987,10 +1968,10 @@ fn bq_mkfn_domains(
 /// probe, which must show its name; any other switch so shown is added. A tagged switch left out of the result is
 /// one the build rejects for good ([`build_queue_with`]).
 fn bq_fold_next(
-    found: &[(usize, Option<String>)],
-    tagged: &[(usize, String)],
+    found: &[(NodeId, Option<String>)],
+    tagged: &[(NodeId, String)],
     last: bool,
-) -> Option<Vec<(usize, String)>> {
+) -> Option<Vec<(NodeId, String)>> {
     let mut next = Vec::new();
     let mut changed = false;
     for (i, s) in tagged {
@@ -3611,9 +3592,7 @@ fn bq_finish(
                 .filter(|t| t.delay == Some(di as u32))
                 .any(|t| touches_delay(&targets, &t.body, di as u32, 0))
         {
-            let n = patch
-                .node(NodeId::from_untyped(dl.origin))
-                .expect("delay origin");
+            let n = patch.node(dl.origin).expect("delay origin");
             let why = match patch.compat.rules().refusal_text() {
                 RefusalText::Hvcc => QUEUE_FLUSH_REFUSAL,
                 RefusalText::PdMode => QUEUE_FLUSH_REFUSAL_PD,
@@ -3636,7 +3615,7 @@ fn bq_finish(
     // drops silently and needs none.
     for d in capped {
         let class = patch
-            .node(NodeId::from_untyped(delays[d].origin))
+            .node(delays[d].origin)
             .map(|n| n.name.clone())
             .unwrap_or_default();
         if patch.compat.rules().clock().is_pd() {
@@ -3994,9 +3973,7 @@ fn bq_delay_bounds(
                     capped.push(d);
                     continue 'proof;
                 }
-                let n = patch
-                    .node(NodeId::from_untyped(delays[d].origin))
-                    .expect("delay origin");
+                let n = patch.node(delays[d].origin).expect("delay origin");
                 return Err(cerr::<Diag>(n, &slots_refusal).id(slots_id));
             }
             if hi == bound {
@@ -4026,13 +4003,11 @@ fn bq_delay_bounds(
             && (pd_pipe.contains(&(d as u32))
                 || (pd_mode
                     && patch
-                        .node(NodeId::from_untyped(delays[d].origin))
+                        .node(delays[d].origin)
                         .is_some_and(|o| o.kind == NodeKind::Object && o.name == "makenote")));
         // The counting walk dispatches a flush 8 times (pend_walk), so a flushed delay keeps 8 slots.
         if delays[d].flushed && *b > HV_DELAY_SLOTS as u32 {
-            let n = patch
-                .node(NodeId::from_untyped(delays[d].origin))
-                .expect("delay origin");
+            let n = patch.node(delays[d].origin).expect("delay origin");
             return Err(cerr::<Diag>(n, &slots_refusal).id(slots_id));
         }
     }
@@ -4094,19 +4069,19 @@ fn bq_loop_cell_refusal(
         return None;
     }
     // The user's box owning cell `c`: its node's, or that of the box a value-object expansion replaced.
-    let owner = |c: u32| -> Option<(String, usize)> {
+    let owner = |c: CellId| -> Option<(String, NodeId)> {
         let n = sim
             .cell_of
             .iter()
-            .filter(|(_, k)| **k == CellId::from_untyped(c))
+            .filter(|(_, k)| **k == c)
             .map(|(n, _)| *n)
             .min()?;
         match sim.origin.get(&NodeId::from_untyped(n)) {
-            Some((org, name)) => Some((name.clone(), (*org).untyped())),
+            Some((org, name)) => Some((name.clone(), *org)),
             None => sim
                 .node(NodeId::from_untyped(n))
                 .ok()
-                .map(|m| (m.name.clone(), m.index.untyped())),
+                .map(|m| (m.name.clone(), m.index)),
         }
     };
     let cause = lw
@@ -4121,12 +4096,10 @@ fn bq_loop_cell_refusal(
                 .filter(|c| !bound_with(Some(&[*c].into_iter().collect())))
                 .collect();
             read.iter()
-                .find_map(|c| owner((*c).untyped()))
-                .or_else(|| l.iter().find_map(|c| owner((*c).untyped())))
+                .find_map(|c| owner(*c))
+                .or_else(|| l.iter().find_map(|c| owner(*c)))
         });
-    let dn = patch
-        .node(NodeId::from_untyped(dl.origin))
-        .expect("delay origin");
+    let dn = patch.node(dl.origin).expect("delay origin");
     Some(match cause {
         Some((name, idx)) => diag!(
             "control: `{}` (node {}): {}",
@@ -4135,7 +4108,7 @@ fn bq_loop_cell_refusal(
             super::bounds::LOOP_CELL_REFUSAL
                 .replace("{}", &format!("`{}` (node {})", dn.name, dn.index))
         )
-        .at_node(NodeId::from_untyped(idx), &name),
+        .at_node(idx, &name),
         None => cerr(dn, super::bounds::LOOP_TABLE_REFUSAL),
     })
 }
@@ -4662,14 +4635,14 @@ fn bq_hv_tabw_nodes(p: &mut Patch, meta: &mut BqMeta, origin: &mut SynOrigin) {
     let mut next = p
         .nodes
         .iter()
-        .map(|n| n.index.untyped() + 1)
+        .map(|n| n.index.succ())
         .max()
-        .unwrap_or(0);
+        .unwrap_or(NodeId::new(0));
     for w in ws {
         let (wd, wk) = meta
-            .get(&w.index.untyped())
+            .get(&w.index)
             .cloned()
-            .unwrap_or((1, vec![w.index.untyped()]));
+            .unwrap_or((1, vec![w.index.index()]));
         let org = origin
             .get(&w.index)
             .cloned()
@@ -4687,14 +4660,14 @@ fn bq_hv_tabw_nodes(p: &mut Patch, meta: &mut BqMeta, origin: &mut SynOrigin) {
         ];
         for (ti, name, arg, inlet) in parts {
             p.nodes.push(Node {
-                index: NodeId::from_untyped(next),
+                index: next,
                 kind: NodeKind::Object,
                 name: name.to_string(),
                 args: arg.into_iter().collect(),
                 body: Vec::new(),
             });
             p.edges.push(Edge {
-                src_node: NodeId::from_untyped(next),
+                src_node: next,
                 src_outlet: OutletIdx::new(0),
                 dst_node: w.index,
                 dst_inlet: inlet,
@@ -4702,8 +4675,8 @@ fn bq_hv_tabw_nodes(p: &mut Patch, meta: &mut BqMeta, origin: &mut SynOrigin) {
             let mut k = wk.clone();
             k.push(ti);
             meta.insert(next, (wd + 1, k));
-            origin.insert(NodeId::from_untyped(next), org.clone());
-            next += 1;
+            origin.insert(next, org.clone());
+            next = next.succ();
         }
     }
 }

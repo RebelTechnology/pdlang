@@ -470,7 +470,7 @@ fn pd_inlet_method_front(mut t: Tmpl, class: &str, sel: &str) -> Tmpl {
 
 /// Per node of the expanded graph: (canvas depth of the graph it is in, parse key)
 /// — hvcc's receiver priority order is (deeper first, then instantiation order).
-type QMeta = HashMap<usize, (u32, Vec<usize>)>;
+type QMeta = HashMap<NodeId, (u32, Vec<usize>)>;
 
 /// Splice every value object and every queue abstraction into `patch`
 /// (expand_values' splice, plus the parse-order metadata).
@@ -482,16 +482,16 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), D
             .nesting
             .get(&n.index)
             .cloned()
-            .unwrap_or((1, n.index.untyped()));
-        meta.insert(n.index.untyped(), (d, vec![s]));
+            .unwrap_or((1, n.index.index()));
+        meta.insert(n.index, (d, vec![s]));
     }
     let mut origin: SynOrigin = HashMap::new();
     let mut next = p
         .nodes
         .iter()
-        .map(|n| n.index.untyped() + 1)
+        .map(|n| n.index.succ())
         .max()
-        .unwrap_or(0);
+        .unwrap_or(NodeId::new(0));
     let mut rounds = 0;
     // The tables a run-time `tabread` may read ([`queue_tabread`]).
     let tdefs = if uses_control_tables(patch) {
@@ -706,9 +706,9 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), D
             .cloned()
             .unwrap_or((x.index, x.name.clone()));
         let (xd, xk) = meta
-            .get(&x.index.untyped())
+            .get(&x.index)
             .cloned()
-            .unwrap_or((1, vec![x.index.untyped()]));
+            .unwrap_or((1, vec![x.index.index()]));
         let n_in = t.n_ports(true);
         let n_out = t.n_ports(false);
         for e in &p.edges {
@@ -743,34 +743,34 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), D
                     continue;
                 }
                 TObj::Obj(name, args) => Node {
-                    index: NodeId::from_untyped(next),
+                    index: next,
                     kind: NodeKind::Object,
                     name: name.clone(),
                     args: args.clone(),
                     body: Vec::new(),
                 },
                 TObj::ObjBody(name, toks) => Node {
-                    index: NodeId::from_untyped(next),
+                    index: next,
                     kind: NodeKind::Object,
                     name: name.clone(),
                     args: toks.iter().map(|t| Arg::Sym(t.clone())).collect(),
                     body: toks.clone(),
                 },
                 TObj::Msg(body) => Node {
-                    index: NodeId::from_untyped(next),
+                    index: next,
                     kind: NodeKind::Placeholder,
                     name: "msg".to_string(),
                     args: Vec::new(),
                     body: body.clone(),
                 },
             };
-            map.insert(ti, NodeId::from_untyped(next));
-            origin.insert(NodeId::from_untyped(next), org.clone());
+            map.insert(ti, next);
+            origin.insert(next, org.clone());
             let mut k = xk.clone();
             k.push(ti);
             meta.insert(next, (xd + 1, k));
             p.nodes.push(node);
-            next += 1;
+            next = next.succ();
         }
         // An outlet's outer connections, in order; one back into the object itself (a pd-mode self-connection)
         // goes where that inlet's template connections go.

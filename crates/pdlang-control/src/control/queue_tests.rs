@@ -298,7 +298,11 @@ fn capacity_refused_at_compile_time() {
             #X obj 10 70 pipe 100;\n#X obj 10 100 print p;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
             #X connect 2 0 3 0;\n";
     let q = qplan(pd);
-    let d = q.delays.iter().find(|d| d.origin == 2).expect("the pipe");
+    let d = q
+        .delays
+        .iter()
+        .find(|d| d.origin == NodeId::new(2))
+        .expect("the pipe");
     assert_eq!((d.silent_cap.as_deref(), d.slots), (Some("pipe"), 8));
     let flushed = format!(
         "{}#X msg 120 40 flush;\n#X obj 120 10 r fl;\n#X connect 5 0 4 0;\n#X connect 4 0 2 0;\n",
