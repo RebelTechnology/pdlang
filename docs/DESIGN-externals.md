@@ -2896,6 +2896,28 @@ row, `EXTRT_ABI` 4.
    float probes for `outshapes`, `factor`'s powers of two that reach each length 1 to 24; `outshapes` inside a
    `letshapes` entry), `control/ext.rs` (that entry's parse), pdlang-else's manifest, descriptors and rows. No runtime
    or codegen change.
+
+   **Step 2 built.** The manifest line is `outprobes <class> <selector> <vector>;<vector>...`, read as a `msgheap`
+   line is (`<k>*<atom>` words, each selector of a class once) and only for a class its manifest lists under
+   `outshapes`; `measure_outshapes` sends its messages into the first inlet of one more instance (`outprobe_set`),
+   after the `sends` probes' instances, and the generator's `--class` form takes them as `--outprobe`. Measured:
+   `factor`'s `sends` probes alone reach `list:f4`, `list:f6` (the stream's 60 and 144), `float:f1` (1.5) and
+   `list:f10` (100000), and its powers of two 2^0 to 2^24 the other 21 lengths, 25 shapes on the outlet. Two changes
+   from the design. `listspread` needs the line too: its `sends` probes reach `bang:-` only from its last outlet (the
+   stream's floats, clipped to the last), never from another, so its manifest sends it the floats 1 to 8 (a bang
+   from each outlet of every row); no probe sends it a symbol. And a row's shapes are not only the row's runs of the
+   class's: `measure_letshapes` measures `outshapes <entries>` after the row's `sends` with `measure_outshapes` at
+   the row's points and the row's inlet values (`row_inlet_values`), and the reader requires it on every row of a
+   class with the `outshapes` line and refuses it on a class without, naming the row; the class's line is read
+   before the rows, which `LetShape::outshapes` holds over the row's outlets, and `ext_arms` takes the box's
+   (`ExtClass::box_lets`). The descriptor stays at format 16: a reader of format 16 without the row's entry refuses
+   the row as a malformed `sends` (measured on an earlier build with pdlang-else's new `listspread.desc`), so no box
+   builds on a misread; `factor.desc` reads as it did. A `list:f1` arm (a prime) sends its one float as a message
+   box's `list 7` does, printed `fac: 7` as Pd prints it. pdlang-else's rows `pel_fac_a` (1, 7, 12, 65536),
+   `pel_fac_24` (2^24: 24 twos), `pel_fac_prime` (1048583, a prime, then 1048584), `pel_lsp_a` (`listspread 3`),
+   `pel_lsp_d` (no argument, two outlets: a bang clipped to the last, an index 0 clipped to 1) and `pel_lsp_1`
+   (`listspread 1`: atoms past its one outlet dropped) are exact and line-exact vs libpd running ELSE's C in both pd
+   modes, the first and the fourth also linked with the library; no other descriptor of either library moved.
 3. *Symbol atoms that echo, and run-time selectors: `symbol2any`, then `break`, `listfunnel`.* `harness/ext_descgen.py`
    (`s` / `c` / `n`; `measure_symatoms` admitting a slot whose messages are its outlets' `outshapes`, so
    `symbol2any`'s `symbol` slot is admitted), `control/ext_q.rs` (`QAtom::Id` arms, the table entries of a box's
