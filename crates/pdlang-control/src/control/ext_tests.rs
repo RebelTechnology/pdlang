@@ -5215,7 +5215,10 @@ fn an_outshapes_line_gives_each_outlets_messages() {
         ]
     );
     assert!(s[0].is_empty() && s[0].floats() == Some(0));
-    assert_eq!((s[1].len(), s[1].floats(), s[1].makes_symbol()), (4, None, false));
+    assert_eq!(
+        (s[1].len(), s[1].floats(), s[1].makes_symbol()),
+        (4, None, false)
+    );
     assert!(s[2].makes_symbol());
     let e = parse_descriptor(
         &float2bits_text("0=list:f32").replace("format             16", "format             15"),
@@ -5237,7 +5240,10 @@ fn an_outshapes_line_gives_each_outlets_messages() {
         ("1=list:f1", "outlet 1 is past the class's 1 outlet(s)"),
         ("0=list:f1 0=sign:f1", "outlet 0 is given twice"),
         ("0=list:f1,list:f1", "the shape `list:f1` is given twice"),
-        ("0=list:f65", "the shape `list:f65` has 65 atoms, past the 64 of one"),
+        (
+            "0=list:f65",
+            "the shape `list:f65` has 65 atoms, past the 64 of one",
+        ),
     ] {
         let e = parse_descriptor(&float2bits_text(line))
             .unwrap_err()
@@ -5249,9 +5255,16 @@ fn an_outshapes_line_gives_each_outlets_messages() {
             e
         );
     }
-    let many = (0..33).map(|k| format!("s{}:f1", k)).collect::<Vec<_>>().join(",");
+    let many = (0..33)
+        .map(|k| format!("s{}:f1", k))
+        .collect::<Vec<_>>()
+        .join(",");
     let e = parse_descriptor(&float2bits_text(&format!("0={}", many)))
         .unwrap_err()
         .into_text();
-    assert!(e.contains("outlet 0 has 33 shapes, past the 32 of one outlet"), "{}", e);
+    assert!(
+        e.contains("outlet 0 has 33 shapes, past the 32 of one outlet"),
+        "{}",
+        e
+    );
 }

@@ -227,7 +227,13 @@ fn selector_bytes(f: &str) -> String {
     f.lines()
         .filter(|l| l.contains("%xo.se") && l.contains("icmp eq i8"))
         .map(|l| {
-            let v: i64 = l.rsplit(", ").next().unwrap_or("").trim().parse().expect("a byte");
+            let v: i64 = l
+                .rsplit(", ")
+                .next()
+                .unwrap_or("")
+                .trim()
+                .parse()
+                .expect("a byte");
             if v == 0 {
                 '\0'
             } else {

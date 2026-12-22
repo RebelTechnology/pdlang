@@ -3965,7 +3965,10 @@ fn parse_outshapes(v: &str, outlets: usize) -> Result<Vec<(usize, Vec<OutShape>)
                     runs.push(a.ok_or_else(form)?);
                 }
             }
-            let s = OutShape { sel: sel.to_string(), atoms: runs };
+            let s = OutShape {
+                sel: sel.to_string(),
+                atoms: runs,
+            };
             if s.len() > OUTSHAPE_ATOMS_MAX {
                 return Err(diag!(
                     "`{}`: the shape `{}` has {} atoms, past the {} of one",

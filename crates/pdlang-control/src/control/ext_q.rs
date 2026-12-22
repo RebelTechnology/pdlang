@@ -145,7 +145,9 @@ fn shape_message(sel: &str, nfloats: usize, param: u32) -> Vec<QAtom> {
         ("bang", 0) => vec![QAtom::Bang],
         ("list", 0) => vec![QAtom::Sym("list".to_string())],
         ("float", 1) | ("list", _) => floats.collect(),
-        _ => std::iter::once(QAtom::Sym(sel.to_string())).chain(floats).collect(),
+        _ => std::iter::once(QAtom::Sym(sel.to_string()))
+            .chain(floats)
+            .collect(),
     }
 }
 
@@ -1450,12 +1452,19 @@ impl<'a> QSim<'a> {
             if list.is_some() || *kind == Let::Signal || !wired(self, OutletIdx::new(outlet)) {
                 continue;
             }
-            if let Some((_, os)) = cls.outshapes.iter().find(|(o, _)| *o == outlet).filter(|_| shaped) {
+            if let Some((_, os)) = cls
+                .outshapes
+                .iter()
+                .find(|(o, _)| *o == outlet)
+                .filter(|_| shaped)
+            {
                 for s in os {
                     if s.makes_symbol() {
                         return Err(cerr(n, PD_EXT_OUTLET_MADE_REFUSAL));
                     }
-                    let nfloats = s.floats().ok_or_else(|| cerr::<Diag>(n, PD_EXT_OUTLET_REFUSAL))?;
+                    let nfloats = s
+                        .floats()
+                        .ok_or_else(|| cerr::<Diag>(n, PD_EXT_OUTLET_REFUSAL))?;
                     shapes.push((outlet, nfloats, Some(s.sel.clone())));
                 }
                 continue;

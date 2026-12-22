@@ -3423,9 +3423,12 @@ fn float2bits_outlet_has_an_arm_per_shape_with_its_selector() {
                  #X obj 0 0 print sgn;\n#X obj 0 0 print rej;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
                  #X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 3 1 5 0;\n#X connect 3 2 6 0;\n\
                  #X connect 3 3 7 0;\n";
+    // each arm of a call: its outlet, its selector, its count
+    type ShapeArms<'a> = Vec<(usize, Option<&'a str>, u32)>;
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
-        let q = queue(&pt(one, mode)).unwrap_or_else(|e| panic!("{:?}: does not lower: {}", mode, e));
-        let calls: Vec<(u32, Vec<(usize, Option<&str>, u32)>)> = q.targets[0]
+        let q =
+            queue(&pt(one, mode)).unwrap_or_else(|e| panic!("{:?}: does not lower: {}", mode, e));
+        let calls: Vec<(u32, ShapeArms)> = q.targets[0]
             .body
             .iter()
             .filter_map(|s| match s {
@@ -3477,7 +3480,8 @@ fn float2bits_outlet_has_an_arm_per_shape_with_its_selector() {
 fn an_outshape_with_a_made_symbol_is_refused_by_name() {
     float2bits_classes();
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
-        let wired = "#X obj 0 0 loadbang;\n#X msg 0 0 split;\n#X obj 0 0 pfxf2bn;\n#X obj 0 0 print f2b;\n\
+        let wired =
+            "#X obj 0 0 loadbang;\n#X msg 0 0 split;\n#X obj 0 0 pfxf2bn;\n#X obj 0 0 print f2b;\n\
                      #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
         let e = refusal(&pt(wired, mode));
         assert!(
