@@ -2107,7 +2107,7 @@ FascinationMachine none of the three (`census3.out`). The three close three rows
 
 ## 9. Reblocking `switch~` and resampling `block~` (design)
 
-Status: design and measurement; of the build steps, SW1, SW2, SW3, RS1, RS2 and RS3 are built (9.3); down-sampling is designed in 9.6 (steps DS1-DS3), of which DS1 is built. A new section, not a subsection of 2.4: 2.4 is the cut of a
+Status: design and measurement; of the build steps, SW1, SW2, SW3, RS1, RS2 and RS3 are built (9.3); down-sampling is designed in 9.6 (steps DS1-DS3), all three built. A new section, not a subsection of 2.4: 2.4 is the cut of a
 region, and both shapes below reuse that cut unchanged; what they add is a gate around the run (9.3, SW1-SW3) and a rate
 change at the region's edges (RS1-RS3). pdlang files are as the tree stood when this section was written; Pd files are cited
 as `src/<file>.c` of Pd 0.56-5 (`f009fd8d`, `sh harness/pd_src.sh`), every cited line opened. Measured against libpd
@@ -2497,8 +2497,20 @@ document, `docs/STATUS.md`, `docs/OBJECTS.md`, the family. Rows: `pdsm_16d2h` (`
 `pdsm_1d2` (`block~ 1 1 0.5`, 32 runs of one sample, a `rpole~ 0.5` and a pass-through); each measured against libpd
 before it is pinned.
 
+*DS2 built.* `resampling` takes `D` a power of two up to 64 with overlap 1 at every power-of-two `N`, so `N D < 64`
+too (DS3 below takes the rest): its test asks `N` to be a power of two in place of `N D = 64`. Nothing else changed:
+`params` already gave such a canvas period 1 and `Shape::runs` `64 / (N D)` runs a tick, and `emit` already looped
+the runs as RS2's over the tick's `R = 64 / D` words, run `k` at words `k N`, the inlet's decimation and the outlet's
+up-sampling (DS1) at the tick's edges. So `block~ 16 1 0.5`, `8 1 0.25` and `1 1 0.5` moved from "resamples down" to
+built shapes. The window refusal below `N = 64` holds unchanged at several runs a tick ("inside a `block~` canvas
+that resamples down to a block length of 16, below one tick (64), is not built"). Rows (`tests/cases/dsblock.mk`,
+each patch the probe's own, whose libpd render is the probe's `pd.f32`): `pdsm_16d2h` (the `rpole~ 0.5` carries its
+state across the two runs), `pdsm_8d4o`, `pdsm_16d2b` (751 print lines, one `bang` a tick) and `pdsm_1d2`, every one
+exact and trace-exact vs libpd in both pd modes.
+
 **DS3. The latency ring (`N > R`).** `resampling` takes every power-of-two `N` with `N D > 64`, addressed as RS3's
-`ring_up` with `R` words a tick; "resamples down" then has no site. Files: `lower/unit/region.rs`,
+`ring_up` with `R` words a tick; "resamples down" stays the text of the down-sampling shapes still refused (*DS3
+built*). Files: `lower/unit/region.rs`,
 `lower/unit/region_tests.rs` (1654-1656 become built shapes), `lower/switch/blocksafe_tests.rs` (103: its
 `block~ 256 1 0.5` lowers, so its fixture takes a shape still refused, `block~ 256 1 0.3`, its assertion the
 power-of-two text, and `block~ 256 1 0.5` joins the shapes that lower), this document, `docs/STATUS.md`, `docs/OBJECTS.md`, the family. Rows: `pdsm_64d2h` (`pds_64h`,
@@ -2508,6 +2520,24 @@ latency 64), `pdsm_32d4h` (`pds_q32`), `pdsm_64d2o` (`pds_osc64`, the generators
 measured: RS3's `prsm_256u2f` was exact in neither pd mode, each with its `tests/deviations.tsv` line; in pdlang
 mode DESIGN-compat.md `fft-float`).
 
+*DS3 built.* The same test of `resampling` takes `N D > 64`: `params` already gave the period `N D / 64` and `emit`
+already addressed such a region as RS3's `ring_up` with `R` words a tick (the tick's slot modulo the period, the
+tick's `R` decimated words at `R t`, the run every `N D / 64` ticks over the ring oldest-first), so no other code
+changed and an input is heard `N D - 64` parent samples late, as Pd's. `block~ 64 1 0.5`, `128 1 0.5`, `256 1 0.5`,
+`64 1 0.25` and `32 1 0.25` moved from "resamples down" to built shapes, and a transform lowers at `N >= 64`.
+"resamples down" keeps a site: the down-sampling shapes still refused, a `D` above 64 (`block~ 64 1 0.0078125`), an
+overlap above 1 (`block~ 128 2 0.5`) and an `N` that is no power of two (`block~ 192 1 0.5`), each with its arguments in
+the text ("`block~ 192 1 0.5`: a `block~` that resamples down (an argument below 1) is not built"); a `D` that is no power of two keeps its
+own text (`block~ 64 1 0.3`, `256 1 0.3`: "resamples down by 3, a factor that is not a power of two, ..."). Rows:
+`pdsm_64d2h`, `pdsm_32d4h`, `pdsm_64d2o` (the generators heard from tick 0), `pdsm_256d2` (latency 448),
+`pdsm_64d64` (`R = 1`, period 64, latency 4032) and `pdsm_64d2b` (376 print lines, one `bang` every 2 ticks), every
+one exact and trace-exact vs libpd in both pd modes; `pdsm_64d2f`'s left channel (the transform) is 191.32 dB in
+libpd mode and 138.00 dB in pdlang mode, its right channel exact and its trace line-exact, so its rows check `snr`
+at 180 and 130 dB, each with its `tests/deviations.tsv` line (libpd mode: the cancelling transform's results round
+to other binary32 neighbours than Pd's, as `prsm_256u2f`; pdlang mode: `fft-float`). Release IR of every corpus, probe and
+suite row against the tree before DS2 and DS3: in libpd and pdlang mode only the 11 new rows differ (no row lifted or
+moved; `p238l_down` and `p238m_nested`'s `samplerate~` unchanged), in hvcc mode none.
+
 ### 9.4 Shapes that stay refused
 
 | Shape | Why |
@@ -2515,7 +2545,7 @@ mode DESIGN-compat.md `fft-float`).
 | A bang into any `switch~` | `block_bang` runs outside the tick grid, reads the inlet buffer in storage order and, below one tick, rotates the positions (`psw_bang24`, `psw_n16`). A patch source of a bang is refused at compile time (`SWITCH_BANG_REFUSAL`); a host bang into the host-only receive of a region `switch~` or of one below one tick is refused at the call (`pdlang_send` answers 0; SW2, SW1). Below one tick the compile-time refusal holds also on a canvas with no state |
 | A run-time `set` | resizes the rings and the period at run time (`d_ugen.c:1130-1158` runs at DSP start only) |
 | A `switch~` period not a power of two | `u_phase & (period - 1)` is no tick phase (`psw_p3`) |
-| Down-sampling (`block~ N 1 1/D`) with `N D != 64` | designed in 9.6, DS1 (`N == R`, one run a tick) built: the other shapes keep "resamples down" until their step (DS2 `N < R`, DS3 `N > R`); a `D` that is no power of two or above 64, every refusal of 9.6 "Kept refused" and the window classes below `N = 64` (DS1 built) stay |
+| Down-sampling (`block~ N 1 1/D`) with `D` above 64, an overlap above 1 or `N` no power of two | 9.6, DS1-DS3 built for `D` a power of two up to 64 and any power-of-two `N`: these shapes keep "resamples down", a `D` that is no power of two its own text; every refusal of 9.6 "Kept refused" and the window classes below `N = 64` (DS1 built) stay |
 | Up-sampling at a block size that is no power of two | Pd's `max(R, N)` rings with a rounded-down period are not modelled; `block~ 192 1 4` crashes the libpd render |
 | Resampling with overlap above 1, or inside a `switch~` | no corpus row; the ring heads of 9.2 and the resampler state interact untested |
 | An offset argument (`region.rs:698-699`) | no corpus row; shifts the phase of the bash (`d_ugen.c:1130-1158`) |
