@@ -202,3 +202,118 @@ fn a_symbol_call_is_one_call_fs_with_a_constant_array() {
         );
     }
 }
+
+/// ELSE's `float2bits` (its `outshapes` line, format 16), registered from a directory of its own.
+fn float2bits_class() {
+    let d = std::env::temp_dir().join(format!("pdlang_qgen_f2b_{}", std::process::id()));
+    std::fs::create_dir_all(&d).expect("temp dir");
+    let text = "format             16\nclass              float2bits\nsetup              float2bits_setup\n\
+                library            test\npd                 0.56-5 f009fd8d  extrt 1\n\
+                creation           A_DEFFLOAT\ninlets             c c:float\noutlets            c:anything\n\
+                methods            bang float split() set(F)\nsize               80\nheap_ctor          const 0\n\
+                heap_msg           0\nclocks             0\nalloc_in_perform   no\nemits_from_perform no\n\
+                variadic           none\nsends              bang=0:1 float=0:1 split=0:3 set=none\n\
+                outshapes          0=list:f32,mantissa:f23,exponent:f8,sign:f1\n";
+    std::fs::write(d.join("float2bits.desc"), text).expect("write");
+    ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], &["float2bits"]).expect("loads");
+}
+
+/// `0.5` then `split` from a loadbang into float2bits, its outlet into a `print`.
+const F2B: &str = "#N canvas 0 0 450 300 12;\n#X obj 0 0 loadbang;\n#X msg 0 30 0.5 \\, split;\n\
+#X obj 0 60 float2bits;\n#X obj 0 90 print f2b;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
+
+/// The selector bytes an atom hook compares, in order, as characters (`\0` for the NUL).
+fn selector_bytes(f: &str) -> String {
+    f.lines()
+        .filter(|l| l.contains("%xo.se") && l.contains("icmp eq i8"))
+        .map(|l| {
+            let v: i64 = l.rsplit(", ").next().unwrap_or("").trim().parse().expect("a byte");
+            if v == 0 {
+                '\0'
+            } else {
+                (v as u8) as char
+            }
+        })
+        .collect()
+}
+
+/// A call whose arms have selectors (float2bits' four shapes) is one `pdlang_ext_call_a` with the atom hook, and the
+/// module imports no `pdlang_ext_call_f`: the hook takes the selector and the symbol array beside the floats, each arm
+/// compares its outlet and count and then its selector byte by byte with constants (`list`, `mantissa`, `exponent`,
+/// `sign`, each up to its NUL), with no call of a libc string function. Both calls (`0.5` and `split`) pass a null
+/// symbol array.
+#[test]
+fn a_shape_arm_call_is_one_call_a_with_inline_selector_compares() {
+    float2bits_class();
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let ir = ir(F2B, mode);
+        assert_eq!(
+            ir.matches("call i32 @pdlang_ext_call_a(").count(),
+            2,
+            "{:?}\n{}",
+            mode,
+            ir
+        );
+        assert!(!ir.contains("@pdlang_ext_call_f("), "{:?}\n{}", mode, ir);
+        assert!(!ir.contains("@pdlang_ext_call_fs("), "{:?}\n{}", mode, ir);
+        assert!(
+            ir.contains(
+                "declare i32 @pdlang_ext_call_a(ptr, ptr, ptr, ptr, i32, i32, i32, ptr, ptr)"
+            ),
+            "{:?}\n{}",
+            mode,
+            ir
+        );
+        assert!(
+            !ir.contains("strcmp") && !ir.contains("memcmp") && !ir.contains("bcmp"),
+            "{:?}",
+            mode
+        );
+        for k in 0..2 {
+            let name = format!("pdlang_q_xo{}", k);
+            let at = ir
+                .find(&format!("define internal void @{}(", name))
+                .unwrap_or_else(|| panic!("no {}", name));
+            assert!(
+                ir[at..].starts_with(&format!(
+                    "define internal void @{}(ptr %0, i32 %1, i32 %2, i32 %3, ptr %4, i32 %5, ptr %6, ptr %7)",
+                    name
+                )),
+                "{:?}\n{}",
+                mode,
+                &ir[at..at + 120]
+            );
+            let f = body(&ir, &name);
+            assert_eq!(
+                selector_bytes(f),
+                "list\0mantissa\0exponent\0sign\0",
+                "{:?}\n{}",
+                mode,
+                f
+            );
+        }
+        assert!(
+            ir.matches(", ptr null)").count() >= 2,
+            "{:?}: each call's symbol array is null\n{}",
+            mode,
+            ir
+        );
+    }
+}
+
+/// A patch whose external sends floats only (`pfxsplit`) keeps the float hook: `pdlang_ext_call_f`, a hook of six
+/// parameters, no selector compare, and no import of `pdlang_ext_call_a`.
+#[test]
+fn a_float_only_call_keeps_the_float_hook() {
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let ir = ir(&patch(&[0, 1]), mode);
+        assert!(ir.contains("call i32 @pdlang_ext_call_f("), "{:?}", mode);
+        assert!(!ir.contains("pdlang_ext_call_a"), "{:?}", mode);
+        assert!(
+            ir.contains("define internal void @pdlang_q_xo0(ptr %0, i32 %1, i32 %2, i32 %3, i32 %4, ptr %5)"),
+            "{:?}",
+            mode
+        );
+        assert!(!ir.contains("%xo.se"), "{:?}", mode);
+    }
+}
