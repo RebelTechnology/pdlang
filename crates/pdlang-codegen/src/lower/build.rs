@@ -2683,26 +2683,27 @@ fn bgm_osc_steps<'ctx>(
             pd_slot[i] && patch.node(*ni).map(|n| n.name == "osc~").unwrap_or(false)
         })
         .collect();
-    // A pd slot in a reblocked canvas with an overlap `O` and an up-sampling `U` steps at the canvas's rate, `O U` times
-    // the patch's (`unit::region::rate_factor`): its step and the 1-word bound below take `sr * O U`, as Pd's `osc_dsp` /
-    // `phasor_dsp` read the canvas's `s_sr` (`src/d_osc.c` 116, 254).
-    let rate: Vec<usize> = oscs_order
+    // A pd slot in a reblocked canvas with an overlap `O`, an up-sampling `U` and a down-sampling `D` steps at the
+    // canvas's rate, `O U / D` times the patch's (`unit::region::rate_factor`): its step and the 1-word bound below take
+    // `sr * O U / D` (exact, every factor a power of two), as Pd's `osc_dsp` / `phasor_dsp` read the canvas's `s_sr`
+    // (`src/d_osc.c` 116, 254).
+    let rate: Vec<super::unit::region::Rate> = oscs_order
         .iter()
         .enumerate()
         .map(|(i, (ni, _))| {
             if pd_slot[i] {
                 super::unit::region::rate_factor(patch, *ni)
             } else {
-                1
+                super::unit::region::Rate::ONE
             }
         })
         .collect();
     let slot_sr = |i: usize| {
-        if rate[i] > 1 {
+        if !rate[i].is_one() {
             builder
                 .build_float_mul(
                     sr,
-                    sr.get_type().const_float(rate[i] as f64),
+                    sr.get_type().const_float(rate[i].factor()),
                     "osc_canvas_sr",
                 )
                 .unwrap()
@@ -2727,7 +2728,10 @@ fn bgm_osc_steps<'ctx>(
                     .edges
                     .iter()
                     .any(|e| e.dst_node == (*ni) && e.dst_inlet == InletIdx::new(0))
-                && pd_osc_1word_exact(*freq, max_sr.saturating_mul(rate[i] as u32))
+                && pd_osc_1word_exact(
+                    *freq,
+                    max_sr.saturating_mul(rate[i].num as u32) / rate[i].den as u32,
+                )
         })
         .collect();
     if pd_osc1.iter().any(|b| *b) {
@@ -2745,7 +2749,7 @@ fn bgm_osc_steps<'ctx>(
     // that canvas 64 / N times a tick (`src/d_osc.h` 121-125). The kernels read N from module named
     // metadata (kernels.rs `PD_OSC_SUB_MD`), added only when such a slot exists.
     for (i, (ni, _)) in oscs_order.iter().enumerate() {
-        if !pd_osc[i] || pd_osc1[i] || rate[i] != 1 {
+        if !pd_osc[i] || pd_osc1[i] || !rate[i].is_one() {
             continue;
         }
         if let Some(n) = super::unit::region::sub_tick_of_canvas(patch, ni.canvas()) {
@@ -3625,16 +3629,17 @@ fn bgm_filt_pd<'ctx>(
         i32t,
         ..
     } = ir;
-    // A filter in a reblocked canvas with an overlap `O` and an up-sampling `U` takes its coefficient from the canvas's
-    // rate, `O U` times the patch's (`unit::region::rate_factor`), as Pd's `siglop_dsp` / `sighip_dsp` / `sigbp_dsp` /
-    // `slop_tilde_dsp` / `sigvcf_dsp` read the canvas's `s_sr`; every per-sample and queue-driven coefficient reads the
-    // slot's `k`, made from this rate. `O U` is a power of two, so `sr * O U` is exact.
+    // A filter in a reblocked canvas with an overlap `O`, an up-sampling `U` and a down-sampling `D` takes its
+    // coefficient from the canvas's rate, `O U / D` times the patch's (`unit::region::rate_factor`), as Pd's
+    // `siglop_dsp` / `sighip_dsp` / `sigbp_dsp` / `slop_tilde_dsp` / `sigvcf_dsp` read the canvas's `s_sr`; every
+    // per-sample and queue-driven coefficient reads the slot's `k`, made from this rate. Each factor is a power of two,
+    // so `sr * O U / D` is exact.
     let o = super::unit::region::rate_factor(patch, lops_order[i].0);
-    let sr = if o > 1 && *kind != FilterKind::Samphold {
+    let sr = if !o.is_one() && *kind != FilterKind::Samphold {
         builder
             .build_float_mul(
                 sr,
-                sr.get_type().const_float(o as f64),
+                sr.get_type().const_float(o.factor()),
                 &format!("filt{}_canvas_sr", i),
             )
             .unwrap()

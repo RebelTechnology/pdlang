@@ -44,6 +44,8 @@ use super::super::{
 use super::fft::{elem, for_range, load_f, store_f};
 use super::nest;
 use super::{TickEnv, UnitBody, UnitCall, UnitClass, UnitPlan, TICK};
+use inkwell::types::{FloatType, IntType};
+use inkwell::values::FloatValue;
 use inkwell::FloatPredicate;
 use pdlang_front::diag;
 use pdlang_front::diag::{Code, Diag};
@@ -555,13 +557,16 @@ pub(in crate::lower) fn ran_this_tick<'ctx>(
 /// What a lowered region is: its `block~` box, the canvas and the block shape.
 #[derive(Clone, Debug)]
 pub(in crate::lower) struct Shape {
-    /// Pd's block length `N` in samples (a multiple of 64).
+    /// Pd's block length `N` in samples (a multiple of 64, or a power of two below 64 when the canvas down-samples).
     pub(in crate::lower) n: usize,
     /// The ticks between two runs, `N / overlap / 64`.
     pub(in crate::lower) period: usize,
     /// The up-sampling factor `U` ([`resampling`]): 1, or a power of two with overlap 1 and period `N / 64 U` (1
     /// where that is below 1).
     pub(in crate::lower) up: usize,
+    /// The down-sampling factor `D` ([`resampling`]): 1, or a power of two up to 64 with overlap 1, `U = 1` and
+    /// `N D = 64`.
+    pub(in crate::lower) down: usize,
     /// The canvas's signal `inlet~` nodes and `outlet~` nodes, in node order: the unit's inputs and outputs. After the
     /// `inlet~`s (the first [`Shape::lets`]) come the senders of [`Shape::fed`], each once: the unit's input there is
     /// the signal into that `tabsend~`.
@@ -682,9 +687,9 @@ pub(in crate::lower) fn blocks_of(patch: &Patch, k: usize) -> Vec<&pdparse::Node
         .collect()
 }
 
-/// The block length, ticks per run and up-sampling factor ([`resampling`]) of the region `b` makes, or the refusal of
-/// its arguments.
-fn params(b: &pdparse::Node) -> Result<(usize, usize, usize), Diag> {
+/// The block length, ticks per run and up- and down-sampling factors ([`resampling`]) of the region `b` makes, or the
+/// refusal of its arguments.
+fn params(b: &pdparse::Node) -> Result<(usize, usize, usize, usize), Diag> {
     let mut v = [0f64; 4];
     for (i, a) in b.args.iter().enumerate().take(4) {
         match a {
@@ -708,6 +713,21 @@ fn params(b: &pdparse::Node) -> Result<(usize, usize, usize), Diag> {
     }
     let calc = if v[0] < 0.0 { 0 } else { v[0] as i64 };
     let n = if calc == 0 { 64 } else { calc };
+    let overlap = if v[1] < 1.0 { 1 } else { v[1] as i64 };
+    // A down-sampling canvas runs below one tick's 64 samples: its block size is [`resampling`]'s to take or refuse.
+    if down_factor(v[2]) > 1 {
+        let (up, down) = resampling(b, v[2], n, overlap)?;
+        if v[3] != 0.0 {
+            return Err(err(b, "a `block~` with an offset argument is not built"));
+        }
+        // Pd's `period = calcsize * downsample / (64 * overlap * upsample)`, at least 1 (`src/d_ugen.c:1138-1144`).
+        return Ok((
+            n as usize,
+            (n as usize * down / 64).max(1),
+            up,
+            down,
+        ));
+    }
     if n < 64 || n % 64 != 0 {
         return Err(err(
             b,
@@ -719,7 +739,6 @@ fn params(b: &pdparse::Node) -> Result<(usize, usize, usize), Diag> {
             ),
         ));
     }
-    let overlap = if v[1] < 1.0 { 1 } else { v[1] as i64 };
     if ![1, 2, 4].contains(&overlap) {
         return Err(err(
             b,
@@ -740,7 +759,7 @@ fn params(b: &pdparse::Node) -> Result<(usize, usize, usize), Diag> {
             ),
         ));
     }
-    let up = resampling(b, v[2], n, overlap)?;
+    let (up, _) = resampling(b, v[2], n, overlap)?;
     if v[3] != 0.0 {
         return Err(err(b, "a `block~` with an offset argument is not built"));
     }
@@ -749,18 +768,45 @@ fn params(b: &pdparse::Node) -> Result<(usize, usize, usize), Diag> {
         n as usize,
         (n as usize / overlap as usize / 64 / up).max(1),
         up,
+        1,
     ))
 }
 
-/// The up-sampling factor `U` of a `block~ N O` whose third argument is `f`: 1 for none (0 or 1, Pd's `block_set`,
-/// `src/d_ugen.c:182-191`), or a power of two above 1 with overlap 1, the `inlet~`s making `R = 64 U` samples from
-/// the parent's 64 each tick: the canvas runs `R / N` times a tick (`N <= R`) or once every `N / R` ticks (`N > R`);
-/// the refusal of every other resampling.
-fn resampling(b: &pdparse::Node, f: f64, n: i64, overlap: i64) -> Result<usize, Diag> {
+/// The down-sampling factor Pd's `block_set` makes of a third argument `f` between 0 and 1: `1.0 / f` of the binary32
+/// argument widened, truncated (`src/d_ugen.c:190`, so `0.4` is 2); 1 for every other `f`.
+fn down_factor(f: f64) -> usize {
+    if f > 0.0 && f < 1.0 {
+        (1.0 / (f as f32 as f64)) as usize
+    } else {
+        1
+    }
+}
+
+/// The up- and down-sampling factors `(U, D)` of a `block~ N O` whose third argument is `f`: `(1, 1)` for none (0 or
+/// 1, Pd's `block_set`, `src/d_ugen.c:182-191`); `U` a power of two above 1 with overlap 1, the `inlet~`s making
+/// `R = 64 U` samples from the parent's 64 each tick: the canvas runs `R / N` times a tick (`N <= R`) or once every
+/// `N / R` ticks (`N > R`); or `D` ([`down_factor`]) a power of two up to 64 with overlap 1 and `N D = 64`, the
+/// `inlet~`s decimating the parent's 64 samples to `R = 64 / D` and the canvas running once a tick. The refusal of
+/// every other resampling.
+fn resampling(b: &pdparse::Node, f: f64, n: i64, overlap: i64) -> Result<(usize, usize), Diag> {
     if f == 0.0 || f == 1.0 {
-        return Ok(1);
+        return Ok((1, 1));
     }
     if f < 1.0 {
+        let down = down_factor(f);
+        if down > 1 && !down.is_power_of_two() {
+            return Err(err(
+                b,
+                &format!(
+                    "`block~ {} {} {}`: a `block~` that resamples down by {}, a factor that is not a power of two, is not \
+                     built (Pd posts \"block~: downsampling not a power of 2\" and runs the canvas unresampled)",
+                    n, overlap, f, down
+                ),
+            ));
+        }
+        if (2..=64).contains(&down) && overlap == 1 && n * down as i64 == 64 {
+            return Ok((1, down));
+        }
         return Err(err(
             b,
             &format!(
@@ -799,7 +845,7 @@ fn resampling(b: &pdparse::Node, f: f64, n: i64, overlap: i64) -> Result<usize, 
             ),
         ));
     }
-    Ok(up as usize)
+    Ok((up as usize, 1))
 }
 
 /// Is canvas `k` the canvas `c` or a canvas below it? A canvas whose owner chain the front end did not record counts as
@@ -1177,7 +1223,7 @@ pub(in crate::lower) fn shape_of(patch: &Patch, b: &pdparse::Node) -> Option<Sha
     if !is_region_block(b) {
         return None;
     }
-    let (n, period, up) = params(b).ok()?;
+    let (n, period, up, down) = params(b).ok()?;
     let canvas = canvas_of(b.index);
     let lets = |name: &str| {
         let mut v: Vec<NodeId> = patch
@@ -1215,6 +1261,7 @@ pub(in crate::lower) fn shape_of(patch: &Patch, b: &pdparse::Node) -> Option<Sha
         n,
         period,
         up,
+        down,
         ins,
         outs,
         lets: n_lets,
@@ -1237,37 +1284,61 @@ pub(in crate::lower) fn region_of_canvas(patch: &Patch, c: usize) -> Option<(Nod
 }
 
 impl Shape {
-    /// The canvas's overlap `O`: `N / (64 period)`, 1 for an up-sampling canvas (whose period is 1 also where `N <
-    /// 64 U`).
+    /// The canvas's overlap `O`: `N / (64 period)`, 1 for a resampling canvas (an up-sampling one's period is 1 also
+    /// where `N < 64 U`, and a down-sampling one's `N` is below `64 period`).
     pub(in crate::lower) fn overlap(&self) -> usize {
-        if self.up > 1 {
+        if self.up > 1 || self.down > 1 {
             1
         } else {
             self.n / (self.period * TICK as usize)
         }
     }
 
-    /// The runs a tick of an up-sampling canvas, `R / N` with `R = 64 U` (Pd's `frequency`, `src/d_ugen.c:1140-1145`,
-    /// the count `block_epilog` runs the body for, `:321-336`); 1 for every other region.
+    /// The runs a tick of a resampling canvas, `R / N` with `R = 64 U / D` (Pd's `frequency`,
+    /// `src/d_ugen.c:1140-1145`, the count `block_epilog` runs the body for, `:321-336`); 1 for every other region.
     pub(in crate::lower) fn runs(&self) -> usize {
-        (TICK as usize * self.up / self.n).max(1)
+        (TICK as usize * self.up / (self.n * self.down)).max(1)
     }
 
-    /// The canvas's sample rate as a multiple of the parent's, `O U` (`srate = parent_srate * realoverlap * upsample /
-    /// downsample`, `src/d_ugen.c:1143`): both factors are powers of two.
-    pub(in crate::lower) fn rate(&self) -> usize {
-        self.overlap() * self.up
+    /// The canvas's sample rate as a ratio of the parent's, `O U / D` (`srate = parent_srate * realoverlap * upsample
+    /// / downsample`, `src/d_ugen.c:1143`): every factor is a power of two.
+    pub(in crate::lower) fn rate(&self) -> Rate {
+        Rate {
+            num: self.overlap() * self.up,
+            den: self.down,
+        }
     }
 }
 
-/// The rate factor of node `i`: [`Shape::rate`] of the reblocked canvas that holds it (in the canvas or a plain
-/// sub-patch below it), the multiple of the parent's sample rate at which Pd runs its signal objects (the overlap and the
-/// up-sampling are powers of two, `block_set`, `src/d_ugen.c` 193-207, and down-sampling is not built, so it is an
-/// integer); 1 outside every region.
-pub(in crate::lower) fn rate_factor(patch: &Patch, i: NodeId) -> usize {
+/// A canvas's sample rate as a ratio `num / den` of the patch's ([`Shape::rate`]): `O U` and `D`, powers of two, at
+/// most one of them above 1.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::lower) struct Rate {
+    pub(in crate::lower) num: usize,
+    pub(in crate::lower) den: usize,
+}
+
+impl Rate {
+    /// The patch's own rate.
+    pub(in crate::lower) const ONE: Rate = Rate { num: 1, den: 1 };
+
+    /// `num / den`, exact (both are powers of two).
+    pub(in crate::lower) fn factor(self) -> f64 {
+        self.num as f64 / self.den as f64
+    }
+
+    pub(in crate::lower) fn is_one(self) -> bool {
+        self.num == self.den
+    }
+}
+
+/// The rate of node `i`: [`Shape::rate`] of the reblocked canvas that holds it (in the canvas or a plain sub-patch
+/// below it), the ratio to the parent's sample rate at which Pd runs its signal objects (the overlap, the up- and the
+/// down-sampling are powers of two, `block_set`, `src/d_ugen.c` 193-207); [`Rate::ONE`] outside every region.
+pub(in crate::lower) fn rate_factor(patch: &Patch, i: NodeId) -> Rate {
     tabsig::region_canvas(patch, i)
         .and_then(|c| region_of_canvas(patch, c))
-        .map_or(1, |(_, s)| s.rate())
+        .map_or(Rate::ONE, |(_, s)| s.rate())
 }
 
 /// The unit class of the region `block~` box `node` makes.
@@ -1334,11 +1405,11 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), Diag> 
     if c == 0 {
         return Ok(());
     }
-    let (n, _, up) = params(b)?;
+    let (n, _, up, down) = params(b)?;
     // A `line~` counts its ramp in runs at the canvas's rate (`control::line_block`), which takes the overlap alone.
     if let Some(l) = signal
         .iter()
-        .filter(|s| up > 1 && s.name == "line~")
+        .filter(|s| (up > 1 || down > 1) && s.name == "line~")
         .min_by_key(|s| s.index)
     {
         return Err(err_naming(
@@ -1349,6 +1420,30 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), Diag> 
                 l.index
             ),
             &[l.index],
+        ));
+    }
+    // A down-sampling canvas's block is below one tick: the classes that keep a window of the canvas's block or of the
+    // parent's 64 samples (the block units, the table and signal sends and receives) are built at `N >= 64` only.
+    if let Some(w) = signal
+        .iter()
+        .filter(|s| {
+            n < TICK as usize
+                && (region_unit_ok(&s.name)
+                    || matches!(
+                        s.name.as_str(),
+                        "tabsend~" | "tabreceive~" | "send~" | "s~" | "receive~" | "r~"
+                    ))
+        })
+        .min_by_key(|s| s.index)
+    {
+        return Err(err_naming(
+            b,
+            &format!(
+                "`{}` (node {}) inside a `block~` canvas that resamples down to a block length of {}, below one tick \
+                 (64), is not built (its window there is not modelled)",
+                w.name, w.index, n
+            ),
+            &[w.index],
         ));
     }
     sendrecv_refusal(p, b, c, n)?;
@@ -1939,7 +2034,7 @@ pub(in crate::lower) fn alloc<'ctx>(
     // The unit's inputs past the `inlet~`s are the senders' inputs of the fed receivers, kept in their copies instead.
     // A `lin` inlet's ring has one word more, its interpolation's state ([`Resample::Lin`]). An up-sampling canvas
     // that runs several times a tick has `inlet~` / `outlet~` rings of the tick's `R = N runs` inner samples (Pd's
-    // `max(R, N)`, `src/g_io.c:258`).
+    // `max(R, N)`, `src/g_io.c:258`). A down-sampling canvas's `lin` outlet keeps its state in one more word.
     let words = n * body.runs;
     let ins = (0..n_in.min(body.in_keys.len()))
         .map(|e| {
@@ -1948,7 +2043,10 @@ pub(in crate::lower) fn alloc<'ctx>(
         })
         .collect();
     let outs = (0..n_out)
-        .map(|p| ring_of(format!("reg{}_out{}", r, p), words))
+        .map(|p| {
+            let lin = body.down > 1 && body.out_methods.get(p) == Some(&Resample::Lin);
+            ring_of(format!("reg{}_out{}", r, p), words + usize::from(lin))
+        })
         .collect();
     // The inner units' buffers are written in full by their segment or kernel before anything reads them: no zeroing.
     let (mut unit_in, mut unit_out, mut taps, mut scratch) =
@@ -2135,11 +2233,15 @@ pub(in crate::lower) struct Body {
     overlap: usize,
     /// [`Shape::up`].
     up: usize,
+    /// [`Shape::down`].
+    down: usize,
     /// [`Shape::runs`]: the `inlet~` and `outlet~` rings hold `N runs` words, the samples of one tick when `N <= R`,
     /// of a period's ticks when the canvas runs once every several.
     runs: usize,
     /// With an up-sampling: the method of each `inlet~` ([`Resample`]), in the order of [`Body::in_keys`].
     methods: Vec<Resample>,
+    /// With a down-sampling: the method of each `outlet~` ([`Resample`]), in the order of [`Body::trees`].
+    out_methods: Vec<Resample>,
     /// With a rate above the patch's ([`Shape::rate`]): the oscillator slots of the signal-frequency `osc~` /
     /// `phasor~` boxes of the graph, whose per-sample step scale [`emit`] divides by the rate (the scale is one value
     /// per mode in the ctx).
@@ -2324,12 +2426,17 @@ impl Body {
             filt_slots_of(g, &mut filt_slots, &mut filt_nodes);
         }
         // At rate 1 the canvas runs at the patch's rate: the step scale stays.
-        if sh.rate() == 1 {
+        if sh.rate().is_one() {
             rate_slots.clear();
         }
         let methods = sh.ins[..sh.lets]
             .iter()
             .map(|i| patch.node(*i).map_or(Resample::Hold, Resample::of))
+            .collect();
+        let out_methods = sh
+            .outs
+            .iter()
+            .map(|o| patch.node(*o).map_or(Resample::Hold, Resample::of))
             .collect();
         let mut ctl = Vec::new();
         for t in &trees {
@@ -2399,8 +2506,10 @@ impl Body {
             bangs: sh.bangs.clone(),
             overlap: sh.overlap(),
             up: sh.up,
+            down: sh.down,
             runs: sh.runs(),
             methods,
+            out_methods,
             rate_slots,
             osc_slots,
             filt_slots,
@@ -2577,13 +2686,54 @@ fn switch_on<'ctx>(env: &TickEnv<'_, 'ctx>, body: &Body) -> Option<IntValue<'ctx
     })
 }
 
-/// The inlet stores of an up-sampling region: each `inlet~`'s ring gets the `R = 64 U` samples its [`Resample`] makes
-/// from the tick's 64 at the parent rate, word `i` from parent sample `j = i / U` at place `k = i mod U`. `lin` follows
-/// the `-ffast-math` libpd build's `upsampling_perform_linear` operation for operation: the fraction `f = (k + 1) / U`
-/// (exact, `U` a power of two), and unless it is a whole sample (`k = U - 1`, Pd's `frac = 1`: the sample `+ 0.0`), the
-/// binary32 product `f * x[j]` widened and added in binary64 to `x[j - 1] * (1 - f)`, rounded to binary32 once;
-/// `x[-1]` is the previous tick's `x[63]`, kept in the ring's last word (0 at load, as Pd's zeroed buffer). A ring of
-/// `N > R` words takes the tick's `R` words from word `at` on (an i32), the whole ring otherwise.
+/// One output sample of Pd's linear up-sampler, `upsampling_perform_linear` (`src/d_resample.c:72-98`) as the
+/// `-ffast-math` libpd build computes it, operation for operation, at place `k` (an i32) of `U` between the previous
+/// input sample `a` and this one `x`: the fraction `f = (k + 1) / U` (exact, `U` a power of two), and unless it is a
+/// whole sample (`whole`, `k = U - 1`, Pd's `frac = 1`: the sample `+ 0.0`), the binary32 product `f * x` widened and
+/// added in binary64 to `a * (1 - f)`, rounded to binary32 once. `pfx` names the values.
+fn lin_point<'ctx>(
+    builder: &Builder<'ctx>,
+    (f32t, f64t, i32t): (FloatType<'ctx>, FloatType<'ctx>, IntType<'ctx>),
+    (a, x): (FloatValue<'ctx>, FloatValue<'ctx>),
+    (k, whole): (IntValue<'ctx>, IntValue<'ctx>),
+    up: u64,
+    pfx: &str,
+) -> FloatValue<'ctx> {
+    let nm = |s: &str| format!("{}.{}", pfx, s);
+    let k1 = builder
+        .build_int_add(k, i32t.const_int(1, false), &nm("k1"))
+        .unwrap();
+    let k1 = builder
+        .build_unsigned_int_to_float(k1, f32t, &nm("k1f"))
+        .unwrap();
+    let f = builder
+        .build_float_mul(k1, f32t.const_float(1.0 / up as f64), &nm("f"))
+        .unwrap();
+    let fb = builder.build_float_mul(f, x, &nm("fb")).unwrap();
+    let fb = builder.build_float_ext(fb, f64t, &nm("fbd")).unwrap();
+    let fd = builder.build_float_ext(f, f64t, &nm("fd")).unwrap();
+    let om = builder
+        .build_float_sub(f64t.const_float(1.0), fd, &nm("om"))
+        .unwrap();
+    let ad = builder.build_float_ext(a, f64t, &nm("ad")).unwrap();
+    let fa = builder.build_float_mul(ad, om, &nm("fa")).unwrap();
+    let sum = builder.build_float_add(fb, fa, &nm("sum")).unwrap();
+    let lin = builder.build_float_trunc(sum, f32t, &nm("lin")).unwrap();
+    let same = builder
+        .build_float_add(x, f32t.const_zero(), &nm("x0"))
+        .unwrap();
+    builder
+        .build_select(whole, same, lin, &nm("v"))
+        .unwrap()
+        .into_float_value()
+}
+
+/// The inlet stores of a resampling region. Up-sampling: each `inlet~`'s ring gets the `R = 64 U` samples its
+/// [`Resample`] makes from the tick's 64 at the parent rate, word `i` from parent sample `j = i / U` at place
+/// `k = i mod U`; `lin` is [`lin_point`], `x[-1]` the previous tick's `x[63]`, kept in the ring's last word (0 at
+/// load, as Pd's zeroed buffer). Down-sampling: each ring gets the `R = 64 / D` samples `x[0], x[D], ...`, whatever
+/// the `inlet~`'s method (`downsampling_perform_0`, `src/d_resample.c:9-24`, `:135-143`). A ring of `N > R` words takes
+/// the tick's `R` words from word `at` on (an i32), the whole ring otherwise.
 fn resample_ins<'ctx>(
     env: &TickEnv<'_, 'ctx>,
     body: &Body,
@@ -2594,6 +2744,40 @@ fn resample_ins<'ctx>(
     let (ctx, builder, func) = (env.ctx, env.builder, env.func);
     let (f32t, f64t, i32t) = (ctx.f32_type(), ctx.f64_type(), ctx.i32_type());
     let (n, up) = ((body.n * body.runs) as u64, body.up as u64);
+    if body.down > 1 {
+        let count = if at.is_some() {
+            TICK / body.down as u64
+        } else {
+            n
+        };
+        let shift = i32t.const_int(body.down.trailing_zeros() as u64, false);
+        for (e, inp) in ins.iter().enumerate().take(rt.ins.len()) {
+            let ring = rt.ins[e];
+            for_range(
+                ctx,
+                builder,
+                func,
+                &format!("reg.dec{}", e),
+                i32t.const_zero(),
+                i32t.const_int(count, false),
+                &mut |i| {
+                    let j = builder.build_left_shift(i, shift, "reg.dec.j").unwrap();
+                    let x = load_f(
+                        builder,
+                        f32t,
+                        elem(builder, f32t, *inp, j, "reg.dec.xp"),
+                        "reg.dec.x",
+                    );
+                    let w = match at {
+                        Some(at) => builder.build_int_add(at, i, "reg.dec.w").unwrap(),
+                        None => i,
+                    };
+                    store_f(builder, elem(builder, f32t, ring, w, "reg.dec.p"), x);
+                },
+            );
+        }
+        return;
+    }
     let count = if at.is_some() { TICK * up } else { n };
     let shift = i32t.const_int(up.trailing_zeros() as u64, false);
     let mask = i32t.const_int(up - 1, false);
@@ -2659,32 +2843,7 @@ fn resample_ins<'ctx>(
                             .build_select(at0, state, older, "reg.up.a")
                             .unwrap()
                             .into_float_value();
-                        let k1 = builder
-                            .build_int_add(k, i32t.const_int(1, false), "reg.up.k1")
-                            .unwrap();
-                        let k1 = builder
-                            .build_unsigned_int_to_float(k1, f32t, "reg.up.k1f")
-                            .unwrap();
-                        let f = builder
-                            .build_float_mul(k1, f32t.const_float(1.0 / up as f64), "reg.up.f")
-                            .unwrap();
-                        let fb = builder.build_float_mul(f, x, "reg.up.fb").unwrap();
-                        let fb = builder.build_float_ext(fb, f64t, "reg.up.fbd").unwrap();
-                        let fd = builder.build_float_ext(f, f64t, "reg.up.fd").unwrap();
-                        let om = builder
-                            .build_float_sub(f64t.const_float(1.0), fd, "reg.up.om")
-                            .unwrap();
-                        let ad = builder.build_float_ext(a, f64t, "reg.up.ad").unwrap();
-                        let fa = builder.build_float_mul(ad, om, "reg.up.fa").unwrap();
-                        let sum = builder.build_float_add(fb, fa, "reg.up.sum").unwrap();
-                        let lin = builder.build_float_trunc(sum, f32t, "reg.up.lin").unwrap();
-                        let same = builder
-                            .build_float_add(x, f32t.const_zero(), "reg.up.x0")
-                            .unwrap();
-                        builder
-                            .build_select(whole, same, lin, "reg.up.v")
-                            .unwrap()
-                            .into_float_value()
+                        lin_point(builder, (f32t, f64t, i32t), (a, x), (k, whole), up, "reg.up")
                     }
                 };
                 let w = match at {
@@ -2716,10 +2875,13 @@ fn resample_ins<'ctx>(
     }
 }
 
-/// The tick's output of an up-sampling region: each outlet ring decimated to the parent's 64 samples, word `U j` to
-/// sample `j` (`downsampling_perform_0`, `src/d_resample.c:9-24`: Pd decimates whatever the `outlet~`'s argument),
-/// then the whole ring zeroed (`voutlet_doepilog_resample`, `src/g_io.c:498-512`). A ring of `N > R` words gives the
-/// tick's `R` words from word `at` on (an i32) and zeroes those.
+/// The tick's output of a resampling region, then the tick's `R` words of each outlet ring zeroed
+/// (`voutlet_doepilog_resample`, `src/g_io.c:498-512`). Up-sampling: each ring decimated to the parent's 64 samples,
+/// word `U j` to sample `j` (`downsampling_perform_0`, `src/d_resample.c:9-24`: Pd decimates whatever the `outlet~`'s
+/// argument). Down-sampling: the tick's `R = 64 / D` words up-sampled to 64 by the `outlet~`'s [`Resample`]
+/// (`resampleto_dsp`, `src/d_resample.c:192-213`), sample `j` from word `i = j / D` at place `k = j mod D`; `lin` is
+/// [`lin_point`] from word `i - 1`, the previous tick's last word kept in the ring's word past its `N runs` (0 at
+/// load). A ring of `N > R` words gives the tick's `R` words from word `at` on (an i32) and zeroes those.
 fn decimate_outs<'ctx>(
     env: &TickEnv<'_, 'ctx>,
     body: &Body,
@@ -2729,6 +2891,10 @@ fn decimate_outs<'ctx>(
 ) {
     let (ctx, builder, func) = (env.ctx, env.builder, env.func);
     let (f32t, i32t) = (ctx.f32_type(), ctx.i32_type());
+    if body.down > 1 {
+        upsample_outs(env, body, rt, outs, at);
+        return;
+    }
     let shift = i32t.const_int(body.up.trailing_zeros() as u64, false);
     let words = match at {
         Some(_) => TICK * body.up as u64,
@@ -2773,6 +2939,125 @@ fn decimate_outs<'ctx>(
     }
 }
 
+/// [`decimate_outs`] of a down-sampling region.
+fn upsample_outs<'ctx>(
+    env: &TickEnv<'_, 'ctx>,
+    body: &Body,
+    rt: &RegionRt<'ctx>,
+    outs: &[PointerValue<'ctx>],
+    at: Option<IntValue<'ctx>>,
+) {
+    let (ctx, builder, func) = (env.ctx, env.builder, env.func);
+    let (f32t, f64t, i32t) = (ctx.f32_type(), ctx.f64_type(), ctx.i32_type());
+    let down = body.down as u64;
+    let r = TICK / down;
+    let len = (body.n * body.runs) as u64;
+    let shift = i32t.const_int(down.trailing_zeros() as u64, false);
+    let mask = i32t.const_int(down - 1, false);
+    let word = |i: IntValue<'ctx>, name: &str| match at {
+        Some(at) => builder.build_int_add(at, i, name).unwrap(),
+        None => i,
+    };
+    for (p, o) in outs.iter().enumerate() {
+        let ring = rt.outs[p];
+        let method = body.out_methods.get(p).copied().unwrap_or(Resample::Hold);
+        for_range(
+            ctx,
+            builder,
+            func,
+            &format!("reg.ups{}", p),
+            i32t.const_zero(),
+            i32t.const_int(TICK, false),
+            &mut |j| {
+                let i = builder.build_right_shift(j, shift, false, "reg.ups.i").unwrap();
+                let k = builder.build_and(j, mask, "reg.ups.k").unwrap();
+                let x = load_f(
+                    builder,
+                    f32t,
+                    elem(builder, f32t, ring, word(i, "reg.ups.w"), "reg.ups.xp"),
+                    "reg.ups.x",
+                );
+                let v = match method {
+                    Resample::Hold => x,
+                    Resample::Pad => {
+                        let first = builder
+                            .build_int_compare(IntPredicate::EQ, k, i32t.const_zero(), "reg.ups.k0")
+                            .unwrap();
+                        builder
+                            .build_select(first, x, f32t.const_zero(), "reg.ups.pad")
+                            .unwrap()
+                            .into_float_value()
+                    }
+                    Resample::Lin => {
+                        let whole = builder
+                            .build_int_compare(IntPredicate::EQ, k, mask, "reg.ups.whole")
+                            .unwrap();
+                        let at0 = builder
+                            .build_int_compare(IntPredicate::EQ, i, i32t.const_zero(), "reg.ups.i0")
+                            .unwrap();
+                        let im = builder
+                            .build_int_sub(i, i32t.const_int(1, false), "reg.ups.im1")
+                            .unwrap();
+                        let im = builder
+                            .build_select(at0, i32t.const_zero(), im, "reg.ups.im")
+                            .unwrap()
+                            .into_int_value();
+                        let older = load_f(
+                            builder,
+                            f32t,
+                            elem(builder, f32t, ring, word(im, "reg.ups.wm"), "reg.ups.ap"),
+                            "reg.ups.a1",
+                        );
+                        let state = load_f(
+                            builder,
+                            f32t,
+                            elem(builder, f32t, ring, i32t.const_int(len, false), "reg.ups.sp"),
+                            "reg.ups.s",
+                        );
+                        let a = builder
+                            .build_select(at0, state, older, "reg.ups.a")
+                            .unwrap()
+                            .into_float_value();
+                        lin_point(builder, (f32t, f64t, i32t), (a, x), (k, whole), down, "reg.ups")
+                    }
+                };
+                store_f(builder, elem(builder, f32t, *o, j, "reg.ups.op"), v);
+            },
+        );
+        if method == Resample::Lin {
+            let last = load_f(
+                builder,
+                f32t,
+                elem(
+                    builder,
+                    f32t,
+                    ring,
+                    word(i32t.const_int(r - 1, false), "reg.ups.lw"),
+                    "reg.ups.lp",
+                ),
+                "reg.ups.l",
+            );
+            store_f(
+                builder,
+                elem(builder, f32t, ring, i32t.const_int(len, false), "reg.ups.sp"),
+                last,
+            );
+        }
+        let dst = match at {
+            Some(at) => elem(builder, f32t, ring, at, "reg.ups.z"),
+            None => ring,
+        };
+        builder
+            .build_memset(
+                dst,
+                4,
+                ctx.i8_type().const_zero(),
+                i32t.const_int(r * 4, false),
+            )
+            .unwrap();
+    }
+}
+
 /// Emit one tick of region `body` over the ring state `rt`: `ins` are the tick's input vectors, `outs` its output vectors.
 pub(in crate::lower) fn emit<'ctx>(
     env: &TickEnv<'_, 'ctx>,
@@ -2781,8 +3066,8 @@ pub(in crate::lower) fn emit<'ctx>(
     ins: &[PointerValue<'ctx>],
     outs: &[PointerValue<'ctx>],
 ) {
-    // A signal-frequency pd oscillator of a canvas at `O U` times the patch's rate steps by `in * conv` with Pd's
-    // `conv` at the canvas's rate: `(float)(1 / (sr * O U))`, exactly the patch rate's scale times `1 / (O U)` (a power
+    // A signal-frequency pd oscillator of a canvas at `O U / D` times the patch's rate steps by `in * conv` with Pd's
+    // `conv` at the canvas's rate: `(float)(D / (sr * O U))`, exactly the patch rate's scale times `D / (O U)` (a power
     // of two).
     let scaled: Vec<OscInstance<'ctx>>;
     let local;
@@ -2792,7 +3077,7 @@ pub(in crate::lower) fn emit<'ctx>(
         let inv = env
             .ctx
             .f32_type()
-            .const_float(1.0 / (body.overlap * body.up) as f64);
+            .const_float(body.down as f64 / (body.overlap * body.up) as f64);
         scaled = env
             .oscs
             .iter()
@@ -2841,9 +3126,14 @@ pub(in crate::lower) fn emit<'ctx>(
     // 0, the window and the add head start at word 0 (at `k N` for run `k` of several). With `N > R` (`ring_up`) the
     // slot counts the ticks modulo the period, as a plain region's: the tick's `R` resampled words go at the slot's `R`
     // words, the run reads the ring oldest-first and adds at the slot's words, and each tick decimates and zeroes them.
-    let up = body.up > 1;
+    // A down-sampling region is addressed the same way with `R = 64 / D`, its edges run the other way.
+    let up = body.up > 1 || body.down > 1;
     let ring_up = up && body.period > 1;
-    let step = if ring_up { TICK * body.up as u64 } else { TICK };
+    let step = if ring_up {
+        TICK * body.up as u64 / body.down as u64
+    } else {
+        TICK
+    };
     let slots = if ring_up {
         body.period as u64
     } else {
