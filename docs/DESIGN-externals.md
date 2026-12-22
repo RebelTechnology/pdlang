@@ -2810,9 +2810,10 @@ of that size (1,614-1,624 ns), and about 0.001% of a 64-sample tick at 48 kHz pe
 search is byte compares over rodata, no soft-double).
 
 **The descriptor: an `outshapes` line, format 16.** `outshapes <outlet>=<shape>[,<shape>...] ...`, a shape
-`<selector>:<atoms>`, `<atoms>` the atoms in order as run-length entries, `f<n>` floats, `s<n>` symbols the class was
-given, `c<name>` one constant symbol of its C, `n<n>` symbols it made, `-` none (`0=list:f32,mantissa:f23,
-exponent:f8,sign:f1` for `float2bits`). The generator writes it only for a class its library's manifest lists under
+`<selector>:<atoms>`, `<atoms>` the atoms in order as run-length entries joined by `+`, `f<n>` floats, `s<n>` symbols
+the class was given, `c<name>` one constant symbol of its C, `n<n>` symbols it made, `-` none (`0=list:f32,mantissa:f23,
+exponent:f8,sign:f1` for `float2bits`; `tag:s1+ck+f1` a symbol given, the constant `k`, a float: the `+` keeps a
+`c<name>` from running into the next entry). The generator writes it only for a class its library's manifest lists under
 `outshapes <class>` (`MANIFEST_CLASS_KEYS`, `harness/ext_descgen.py`), as `symatoms` and `listsends` are opted in, so no
 other descriptor of this tree, ELSE's or cyclone's moves (each library's `make check-descriptors`). `measure_outshapes`
 runs the class's method probes and its `sends` sequence with the driver printing each atom's type (a `-t` option of
@@ -2858,7 +2859,7 @@ row, `EXTRT_ABI` 4.
 **Build steps.**
 
 1. *The atom hook and constant selectors: `float2bits`.* Owns `externals/extrt/extrt.c` (`pdlang_ext_outa_fn`,
-   `S.couta`, `emit`, `pdlang_ext_call_a`, the four entries' save and restore), a new `externals/test_extrt_callsel.c`
+   `extrt_couta`, `emit`, `pdlang_ext_call_a`, the four entries' save and restore), a new `externals/test_extrt_callsel.c`
    and its lines in `tests/tools/extlib.sh`, `harness/ext_descgen_driver.c` (`-t`), `harness/ext_descgen.py`
    (`outshapes`, `measure_outshapes`, `LATER_KEYS`) and `harness/test_ext_descgen.py`,
    `crates/pdlang-control/src/control/ext.rs` (`KEYS`, `FORMAT_MAX`, `ExtClass::outshapes`) and `ext_tests.rs`,
@@ -2873,6 +2874,24 @@ row, `EXTRT_ABI` 4.
    their `-extlib` rows; unit tests: a shape arm's IR (one `pdlang_ext_call_a`, the selector compares, no
    `pdlang_ext_call_f`), a float-only patch's IR unchanged, the reference machine's selector arms. Its pd-mode irdiffs:
    the new rows `tag=new`, `differing-outside-new=0`; hvcc mode `differing=0`.
+
+   **Step 1 built.** As designed, with two changes. The atom hook is not a member of the state's header: it is the
+   runtime's per-thread `extrt_couta`, saved, set and restored by each entry as the header's `cout` is, because a
+   member grows `struct extrt` (312 to 320 bytes on x86-64, 208 to 216 on wasm32 and thumbv7em, measured with
+   `sizeof` in a unit including `extrt.c` on each target) and with it every patch's externals block
+   (`EXTRT_RECORDS_*`, `control/ext.rs`), so the block of every patch with a C external would move; outside it no
+   block moves. And a shape's atom runs are joined by `+` (above). The generator measures `float2bits`
+   `0=list:f32,mantissa:f23,exponent:f8,sign:f1`, its only descriptor change in either library (each library's
+   `make check-descriptors`); `test_ext_descgen.py`'s two-class fixture gives `0=list:f4,hi:f2,lo:f2,tag:s1+ck+f1,made:n1`
+   and the refusal of a selector holding `:`. pdlang-else's rows `pel_fb_split` (0.5 into `float2bits`, then `split`),
+   `pel_fb_route` (-2, then `split`, through `route mantissa exponent sign`), `pel_fb_set` (`set 3` then a bang into
+   `float2bits 1`) and `pel_fb_rin` (1.5 into the right inlet, then `split`) are exact and line-exact vs libpd running
+   ELSE's C in both pd modes, and the first two also linked with the library (native, wasm32 bit for bit,
+   thumbv7em linked). The thumbv7em IR of `pel_fb_route` holds no `strcmp`: each shape arm's selector is an inline
+   chain of byte compares (`xo.sel` blocks) against the module's constant, and the object's `strcmp` is the runtime's
+   own. `externals/test_extrt_callsel.c` (in `make -C tests extlib`) runs `float2bits`' four messages through the
+   hook, a float call nested in it keeping its own hook, a symbol atom's name, a pointer atom dropped with one post
+   and a message of 70 atoms clipped to 64.
 2. *Several float shapes on one outlet: `factor`, `listspread`.* `harness/ext_descgen.py` (a manifest line of extra
    float probes for `outshapes`, `factor`'s powers of two that reach each length 1 to 24; `outshapes` inside a
    `letshapes` entry), `control/ext.rs` (that entry's parse), pdlang-else's manifest, descriptors and rows. No runtime

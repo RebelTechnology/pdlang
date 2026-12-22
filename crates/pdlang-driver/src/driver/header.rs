@@ -359,6 +359,11 @@ const EXT_IMPORTS: &[(&str, &str, &str)] = &[
         "As pdlang_ext_call_f, for a message with a symbol atom: atom i is the symbol syms[i] (looked up in the ctx's symbol table at the call) when that is not NULL, else the float argv[i]. A runtime without this entry fails the link naming it.",
     ),
     (
+        "pdlang_ext_call_a",
+        "int pdlang_ext_call_a(void *block, void *ud, void (*outa)(void *ud, int inst, int outlet, int mode, const char *sel, int argc, const float *argv, const char *const *syms), void (*post)(void *ud, int level, const char *line), int inst, int method, int argc, const float *argv, const char *const *syms);",
+        "As pdlang_ext_call_fs, for a method whose outlet sends messages under selectors of its own: outa, the module's hook, gets each message's selector, its floats (0 at a symbol) and, when an atom is a symbol, syms with its name (NULL at a float; NULL when every atom is a float). A runtime without this entry fails the link naming it.",
+    ),
+    (
         "pdlang_ext_shape_drop",
         "void pdlang_ext_shape_drop(void *block, int inst, int outlet);",
         "Called by outf for a message of a float count its outlet's downstream does not take: posts the drop once per instance.",

@@ -9,7 +9,10 @@
 //! `post` of the method calls `pr`, which hands the line to the host's print hook with the dispatch's print time.
 //! A call whose message holds a constant symbol (`pique`'s table names) calls `pdlang_ext_call_fs` instead, with one
 //! more argument: a private constant array of a pointer per atom, null at a float and at a symbol its name, a private
-//! constant C string (docs/DESIGN-externals.md 2.12).
+//! constant C string (docs/DESIGN-externals.md 2.12). A call whose outlet sends messages under constant selectors
+//! (`float2bits`' `mantissa`: arms of a selector, [`QExtArm::sel`]) calls `pdlang_ext_call_a`, the same arguments and
+//! the symbol array (null for floats only), with the atom hook, which gets each message's selector as well
+//! (docs/DESIGN-externals.md 2.13).
 
 use super::{
     entry_alloca, pd_q_ins, print_call_args, qt_add, qt_load, qw, qwc, AddressSpace, Builder,
@@ -261,30 +264,47 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
     /// The outlet hook of one call site: `void (ptr ud, i32 inst, i32 outlet, i32 mode, i32 argc, ptr argv)` running the
     /// arm whose outlet and float count match the message, if any (an outlet nothing is connected to has no arm: its
     /// messages go nowhere, as in Pd). A message from an outlet with an arm that matches none of them is dropped with
-    /// the runtime's post ([`EXT_SHAPE_DROP`]).
+    /// the runtime's post ([`EXT_SHAPE_DROP`]). A call with an arm of a selector ([`QExtArm::sel`]) has the atom hook's
+    /// signature instead, `void (ptr ud, i32 inst, i32 outlet, i32 mode, ptr sel, i32 argc, ptr argv, ptr syms)`
+    /// (`pdlang_ext_call_a`): such an arm also compares the message's selector with its own, byte by byte against
+    /// constants up to the terminating NUL (no libc call, and no byte read past the first that differs); an arm of no
+    /// selector keeps its outlet and count test.
     fn ext_out_fn(&self, arms: &[QExtArm]) -> FunctionValue<'ctx> {
         let b = self.builder;
         let llctx = self.module.get_context();
-        let (i32t, f32t) = (llctx.i32_type(), llctx.f32_type());
+        let (i8t, i32t, f32t) = (llctx.i8_type(), llctx.i32_type(), llctx.f32_type());
         let ptrt = llctx.ptr_type(AddressSpace::default());
-        let f = self.ext_new_fn(
-            "pdlang_q_xo",
-            &[
+        let shaped = arms.iter().any(|a| a.sel.is_some());
+        let params: Vec<inkwell::types::BasicMetadataTypeEnum<'ctx>> = if shaped {
+            vec![
+                ptrt.into(),
+                i32t.into(),
+                i32t.into(),
+                i32t.into(),
+                ptrt.into(),
+                i32t.into(),
+                ptrt.into(),
+                ptrt.into(),
+            ]
+        } else {
+            vec![
                 ptrt.into(),
                 i32t.into(),
                 i32t.into(),
                 i32t.into(),
                 i32t.into(),
                 ptrt.into(),
-            ],
-        );
+            ]
+        };
+        let f = self.ext_new_fn("pdlang_q_xo", &params);
         let saved = b.get_insert_block();
         let entry = llctx.append_basic_block(f, "entry");
         b.position_at_end(entry);
         let g = self.ext_cb_gen(f);
         let outlet = f.get_nth_param(2).unwrap().into_int_value();
-        let argc = f.get_nth_param(4).unwrap().into_int_value();
-        let argv = f.get_nth_param(5).unwrap().into_pointer_value();
+        let (argc_at, argv_at) = if shaped { (5, 6) } else { (4, 5) };
+        let argc = f.get_nth_param(argc_at).unwrap().into_int_value();
+        let argv = f.get_nth_param(argv_at).unwrap().into_pointer_value();
         let done = llctx.append_basic_block(f, "done");
         for a in arms {
             let run = llctx.append_basic_block(f, "arm");
@@ -306,7 +326,38 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                 )
                 .unwrap();
             let both = b.build_and(o, n, "xo.m").unwrap();
-            b.build_conditional_branch(both, run, next).unwrap();
+            if let Some(s) = &a.sel {
+                // the selector: each byte of `s` and its NUL against the message's, the first difference to `next`
+                let mut chk = llctx.append_basic_block(f, "xo.sel");
+                b.build_conditional_branch(both, chk, next).unwrap();
+                let sel = f.get_nth_param(4).unwrap().into_pointer_value();
+                for (i, byte) in s.bytes().chain(std::iter::once(0)).enumerate() {
+                    b.position_at_end(chk);
+                    // SAFETY: the bytes before `i` equal `s`'s, none of them NUL, so byte `i` is inside the
+                    // runtime's NUL-terminated selector.
+                    let p = unsafe {
+                        b.build_in_bounds_gep(i8t, sel, &[i32t.const_int(i as u64, false)], "xo.sp")
+                    }
+                    .unwrap();
+                    let c = b.build_load(i8t, p, "xo.sc").unwrap().into_int_value();
+                    let eq = b
+                        .build_int_compare(
+                            inkwell::IntPredicate::EQ,
+                            c,
+                            i8t.const_int(byte as u64, false),
+                            "xo.se",
+                        )
+                        .unwrap();
+                    chk = if byte == 0 {
+                        run
+                    } else {
+                        llctx.append_basic_block(f, "xo.sel")
+                    };
+                    b.build_conditional_branch(eq, chk, next).unwrap();
+                }
+            } else {
+                b.build_conditional_branch(both, run, next).unwrap();
+            }
             b.position_at_end(run);
             let mut loc: HashMap<u32, FloatValue<'ctx>> = HashMap::new();
             for i in 0..a.nfloats {
@@ -592,10 +643,20 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                 .iter()
                 .any(Option::is_some)
                 .then(|| self.ext_sym_array(syms));
-            let name = if sym_arr.is_some() {
+            // a call with an arm of a selector runs on the atom hook (`pdlang_ext_call_a`, docs/DESIGN-externals.md
+            // 2.13), its symbol array passed as `_call_fs` passes it (null for a call of floats only)
+            let shaped = arms.iter().any(|a| a.sel.is_some());
+            let name = if shaped {
+                "pdlang_ext_call_a"
+            } else if sym_arr.is_some() {
                 "pdlang_ext_call_fs"
             } else {
                 "pdlang_ext_call_f"
+            };
+            let sym_arr = if shaped {
+                Some(sym_arr.unwrap_or_else(|| ptrt.const_null()))
+            } else {
+                sym_arr
             };
             let mut params: Vec<inkwell::types::BasicMetadataTypeEnum<'ctx>> = vec![
                 ptrt.into(),
