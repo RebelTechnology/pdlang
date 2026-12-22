@@ -563,9 +563,9 @@ fn with_fields_patch<R>(f: impl FnOnce(&Where) -> R) -> R {
 
 fn edge(src: usize, outlet: OutletIdx, dst: usize, inlet: InletIdx) -> pdlang_front::diag::Edge {
     pdlang_front::diag::Edge {
-        src: NodeId::from_untyped(src),
+        src: NodeId::new(src),
         outlet,
-        dst: NodeId::from_untyped(dst),
+        dst: NodeId::new(dst),
         inlet,
     }
 }
@@ -842,7 +842,7 @@ fn a_queue_cause_is_put_first_by_its_fields() {
             assert_eq!(set.text(), unset.text());
             assert_eq!(field_mismatch(&set), None, "{}", set.text());
             let d = from_lowering_queue(&stat, Some(&set), w);
-            let p = &w.places[&n];
+            let p = &w.places[&NodeId::new(n)];
             assert_eq!(d.pos, Some((p.line, p.col)), "{}", set.text());
             assert!(
                 d.notes
@@ -911,7 +911,7 @@ fn a_text_is_placed_by_its_fields_alone() {
 
 /// `d` with `inside` set to box `m` of class `x` and its text kept (a text that already holds the note).
 fn inside_set(mut d: Diag, m: usize, x: &str) -> Diag {
-    d.links.get_or_insert_with(Default::default).inside = Some((NodeId::from_untyped(m), x.into()));
+    d.links.get_or_insert_with(Default::default).inside = Some((NodeId::new(m), x.into()));
     d
 }
 

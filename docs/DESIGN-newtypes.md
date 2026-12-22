@@ -1,6 +1,6 @@
 # DESIGN — index newtypes (`NodeId`, `InletIdx`, `OutletIdx`, `CellId`)
 
-Status: a census, the types and a build order; steps 1 (the types), 2 (`OutletIdx`), 3 (`InletIdx`), 4 (`CellId`) and 5 (the `NodeId` flip) are built, and of the node propagation steps 6b (the codegen pipeline and the driver, the front end left), 7 (control's schedule, less the declarations its maps share with the simulators and codegen), 8 (`control/desugar.rs`), 9 (`control/desugar/`), 10 (control's simulators, with the schedule's maps they take whole), 11 (control's libraries, `ext.rs` / `ext_q.rs` among them), 12 (`lower/resolve.rs`), 13 (`lower/eval*`, `lower/sigexpr*`, `lower/filters.rs`, `lower/switch.rs`) and 14 (`lower/unit*`, `lower/delay*`) (section 3). Every place the compiler's Rust carries the index of
+Status: a census, the types and a build order; steps 1 (the types), 2 (`OutletIdx`), 3 (`InletIdx`), 4 (`CellId`) and 5 (the `NodeId` flip) are built, and of the node propagation steps 6a (the front end, with the readers of its places map), 6b (the codegen pipeline and the driver), 7 (control's schedule, less the declarations its maps share with the simulators and codegen), 8 (`control/desugar.rs`), 9 (`control/desugar/`), 10 (control's simulators, with the schedule's maps they take whole), 11 (control's libraries, `ext.rs` / `ext_q.rs` among them), 12 (`lower/resolve.rs`), 13 (`lower/eval*`, `lower/sigexpr*`, `lower/filters.rs`, `lower/switch.rs`) and 14 (`lower/unit*`, `lower/delay*`) (section 3). Every place the compiler's Rust carries the index of
 a node, an inlet, an outlet or a run-time queue cell as a bare `usize` / `u32` is counted below, by crate, by kind and
 by the shape that carries it, so that the four index newtypes of `docs/ARCHITECTURE.md` 3.2 row O16 (R1.4 entity ids,
 R2.4) can be built one behaviour-preserving step at a time. Measured on the tree of 2026-12-20.
@@ -1056,11 +1056,52 @@ bridge-script step is regenerated on a newer base rather than rebased: rerun the
    panicking (27,924, 27,924 and 1,434 compiles), `cargo test` the base's count (4,594 passed, 9 ignored), `cargo
    clippy --all-targets` and `cargo fmt --check` clean, no allow added.
 
+   **Step 6a built** (the front end, `crates/pdlang-front/src/`, with the readers of its exports): its node
+   declarations are `NodeId`. Two hand-read site lists typed 42 declarations: `splice_child`'s and `splice_child_s5`'s
+   sub-patch box, inlet and outlet box lists, their signal predicates, their `out_of` / `expand_dst` /
+   `ctl_edges` closures and their kept, dead and dropped lists; `pd_sig_let_messages`' lets and forward list; both
+   flattenings' (`pdparse.rs`' and the tree loader's) restore lists, x-ordered let lists, let predicates and drop
+   lists; `LoadInfo::places` and `places::build`'s map, keyed by a box's node, with the driver's copies (its load
+   record's, `Where::places`, `object_places`, `objects_for_places`' map); the flat file's node-to-record map.
+   The hand edits: both flattenings take their canvas id in place of its first node index, so their `SUB_BASE`
+   arithmetic (17 lines) reads `NodeId::in_canvas` and `NodeId::ordinal` and the child's id is the counter's;
+   both flat parsers number their nodes with `NodeId::succ`; `BoxAt::node` returns `Option<NodeId>`
+   (`in_canvas(0, k)` for a flat patch, `ordinal()` for a nested one), the place builder's ordinal check reads
+   `ordinal()`, the flat map is filled through `in_canvas(0, k)` (the front end's non-test `SUB_BASE` arithmetic
+   is left only in `ids.rs`' methods); codegen's `gui_host_opts` passes `BoxAt::node`
+   to control's `GuiBox::node` (`usize`) through a bridge. Then the script: 5 runs (190 edits: `pdparse.rs` 108,
+   `pdtree.rs` 29, `pdtree/places.rs` 4, `boxindex_tests.rs` 4, codegen's `abi/hostgui.rs` 2, the driver's
+   `diag.rs` 21, `mod.rs` 6, `help.rs` 3 and its tests 13), the last, `--reverse`, clean with no edit; `permanent`
+   renamed 60 bridges, every one a test's integer (`pdtree.rs`' tests 24, `pdlex.rs`' 4, the driver's tests 11,
+   the front end's other test files 21). Not nodes, kept `usize`: `Connect::src` / `dst`, `root_connect`'s and
+   `SignalIntoControl`'s ends (ordinals of their canvas, as the `#X connect` record writes them), `Frame::meta`
+   (x and file-order serial), `nesting`'s value (depth and serial), the clone origins (text offsets),
+   `Saved::by_box` (a record index), the canvas ids and the inlet counts. No sentinel in the edited files (the two
+   lines the grep finds are `MAX_CANVASES` and an atom position). The census's non-test node rows of the front end
+   went from 32 to 12, each left a misread above. The bridge lines (base / after): `pdparse.rs` 55 / 0, `pdtree.rs`
+   38 / 0, `pdtree/places.rs` 6 / 0, `pdlex.rs` 4 / 0, the front end's tests 25 / 5 (`ids_tests.rs`' own), the front
+   end 129 / 6; the driver 34 / 46 (`driver/diag.rs` 13 / 33, `driver/mod.rs` 11 / 11, `driver/help.rs` 0 / 2, its
+   tests 10 / 0), codegen's `abi/hostgui.rs` 1 / 1. The driver's left are one family, its diagnostic placement:
+   `Diagnostic::node` / `trigger`, the `Lead`, `Fields` and `CauseFields` records' node halves, the node numbers
+   `node_refs` and `objects_for_places` read from a message's text and the neutralising walk's (`neutralise_target`,
+   `below`, `more_refusals`), all `usize`, reading the typed places map and `Diag` / `Warning` fields at the bridge.
+   Measured: the diff check with the bridges erased on both sides 1,003 diff lines in 11 files, the declared types
+   and the 2.3 method sites. The release irdiffs against the base in hvcc, libpd and pdlang mode `differing=0`
+   (4,817, 6,333 and 6,293 comparisons), the error-text comparison 0 differing, 0 timeout and 0 panicking (27,924,
+   27,924 and 1,434 compiles), `cargo test` the base's count (4,598 passed, 9 ignored), `cargo clippy --all-targets`
+   and `cargo fmt --check` clean, no allow added.
+
    The seams left for step 15, crate-wide (`git grep -c 'from_untyped(\|\.untyped()'` over `crates/` and `src/`,
-   every newtype's bridges): 777 lines in 94 files (826 in 98 before this step), 622 of them in 49 non-test files;
-   by crate the control crate 434, codegen 178, the front end 129 (step 6a's), the driver 34, the root crate 2. The
-   largest: `build_queue.rs` 75, `pdparse.rs` 55, `lower/delay.rs` 48, `pdtree.rs` 38, `qsim.rs` 35, `t4.rs` 29,
-   `lower/build.rs` 29, `lower/rt.rs` 26, `lower/resolve.rs` 22, `plan.rs` 21, `bounds.rs` 21.
+   every newtype's bridges): 666 lines in 82 files (777 in 94 before step 6a), 541 of them in 46 non-test files;
+   by crate the control crate 434, codegen 178, the driver 46, the front end 6 (`ids.rs` and its tests, the bridge
+   pair's own), the root crate 2. The largest: `build_queue.rs` 75, `lower/delay.rs` 48, `qsim.rs` 35,
+   `driver/diag.rs` 33, `t4.rs` 29, `lower/build.rs` 29, `desugar/sigscalar_tests.rs` 28, `lower/rt.rs` 26,
+   `lower/resolve.rs` 22, `plan.rs` 21, `bounds.rs` 21. The families they meet: what codegen reads of control's
+   plans (`CtlOp`'s nodes, `ControlPlan`'s oscillator, signal, phasor and lifted lists, `SigCtl::snaps`, the
+   `QueuePlan` lists, `pd_mtab_send_key`, `GuiBox::node` and `host.rs`' listed GUI boxes), the queue builder's fold
+   lists and walk records (`build_queue.rs`), the delay DSP walk (`lower/delay.rs`, `sendrecv.rs`' position), the
+   unit and ext plans (`lower/unit/ext.rs`, `unit.rs`, `unit/region.rs`, `sigexpr.rs`), the driver's diagnostic
+   placement above, and the tests' own integers.
 
 - **Step 15, the end**: the `untyped` bridge pairs are deleted from `ids.rs` and `queue.rs`; the build proves that no
    seam is left. The census run again: every declaration it reads as a node, inlet, outlet or cell carries the newtype,

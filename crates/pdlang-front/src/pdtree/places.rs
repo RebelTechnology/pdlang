@@ -9,7 +9,7 @@
 
 use super::{boxindex, CanvasId, ItemKind, PdFile, Role};
 use crate::pdparse::NodeId;
-use crate::pdparse::{Patch, SUB_BASE};
+use crate::pdparse::Patch;
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
@@ -81,18 +81,18 @@ impl BoxAt {
     /// The index of the box's node in `patch`, the patch the same load made (its flat numbering, or the file-order
     /// position its `nesting` records, as [`build`] places nodes), or `None` for a box the lowering has no node of
     /// (a sub-canvas's `restore`, a record no node is made from).
-    pub fn node(&self, patch: &Patch) -> Option<usize> {
+    pub fn node(&self, patch: &Patch) -> Option<NodeId> {
         let (c, k, ordinal, serial) = self.at;
         if patch.nesting.is_empty() {
-            return (c == 0 && k == ordinal && patch.node(NodeId::from_untyped(k)).is_some())
-                .then_some(k);
+            let n = NodeId::in_canvas(0, k);
+            return (c == 0 && k == ordinal && patch.node(n).is_some()).then_some(n);
         }
         let s = serial?;
         patch
             .nesting
             .iter()
-            .find(|(i, &(_, p))| p == s && (**i).untyped() % SUB_BASE == ordinal)
-            .map(|(i, _)| (*i).untyped())
+            .find(|(i, &(_, p))| p == s && i.ordinal() == ordinal)
+            .map(|(i, _)| *i)
     }
 }
 
@@ -336,7 +336,7 @@ pub(crate) fn build(
     patch: &Patch,
     vf: &PdFile,
     origin: impl Fn(usize) -> Option<Origin>,
-) -> BTreeMap<usize, Place> {
+) -> BTreeMap<NodeId, Place> {
     let mut out = BTreeMap::new();
     // node index -> record of `vf`
     let serial: Vec<usize> = if patch.nesting.is_empty() {
@@ -351,17 +351,17 @@ pub(crate) fn build(
         return out;
     }
     let vf_nodes = Nodes::of(vf);
-    // a flat file's node ordinal -> its record
-    let flat_recs: HashMap<usize, usize> = vf_nodes
+    // a flat file's node (its root canvas ordinal) -> its record
+    let flat_recs: HashMap<NodeId, usize> = vf_nodes
         .ordinals
         .iter()
         .filter(|(_, &(c, _))| c == 0)
-        .map(|(&ri, &(_, k))| (k, ri))
+        .map(|(&ri, &(_, k))| (NodeId::in_canvas(0, k), ri))
         .collect();
     let mut cache: HashMap<*const PdFile, Nodes> = HashMap::new();
     for n in &patch.nodes {
         let vrec = if flat {
-            match flat_recs.get(&n.index.untyped()) {
+            match flat_recs.get(&n.index) {
                 Some(&r) => r,
                 None => continue,
             }
@@ -375,7 +375,7 @@ pub(crate) fn build(
                 None => continue,
             }
         };
-        if vf_nodes.ordinals.get(&vrec).map(|&(_, k)| k) != Some(n.index.untyped() % SUB_BASE) {
+        if vf_nodes.ordinals.get(&vrec).map(|&(_, k)| k) != Some(n.index.ordinal()) {
             continue;
         }
         let vit = vf_nodes
@@ -457,7 +457,7 @@ pub(crate) fn build(
         }
         path.reverse();
         out.insert(
-            n.index.untyped(),
+            n.index,
             Place {
                 file: f.path.clone(),
                 ordinal,

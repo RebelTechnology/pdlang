@@ -282,10 +282,12 @@ fn a_node_with_no_box_keeps_the_unplaced_form() {
     let base = pdlang_front::pdparse::SUB_BASE;
     // the sub-patch's `lop~` is placed; no box has the index one past the sub-patch's last box
     assert_eq!(
-        info.places.get(&(base + 1)).map(|p| p.class.as_str()),
+        info.places
+            .get(&(NodeId::new(base + 1)))
+            .map(|p| p.class.as_str()),
         Some("lop~")
     );
-    assert!(!info.places.contains_key(&(base + 3)));
+    assert!(!info.places.contains_key(&(NodeId::new(base + 3))));
     let tree = pdlang_front::pdtree::PdFile::parse(&path, &text);
     let w = Where {
         file: &path,
@@ -318,7 +320,7 @@ fn a_node_with_no_box_keeps_the_unplaced_form() {
         &pdlang_front::diag::Diag::from(
             format!("lop~ (node {}) feeds `dac~` (node 2)", base + 1).as_str(),
         )
-        .at_node(NodeId::from_untyped(base + 1), "lop~"),
+        .at_node(NodeId::new(base + 1), "lop~"),
         &w,
     );
     assert_eq!(x.pos, Some((5, 14)));
