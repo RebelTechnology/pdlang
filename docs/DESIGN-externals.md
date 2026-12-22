@@ -2926,7 +2926,9 @@ row, `EXTRT_ABI` 4.
    `symbol2any`'s `symbol` slot is admitted), `control/ext_q.rs` (`QAtom::Id` arms, the table entries of a box's
    constant symbols, `PD_EXT_OUTLET_MADE_REFUSAL`), `control/symvals.rs` (`SymTab` order), `lower/queue_gen.rs`
    (`pdlang_qsymsort`), `lower/queue_gen/ext.rs` (the search), their tests; then the list and `anything` classes
-   (`delace`, `unmerge`, `routeall`, `changed`, `listspread`'s symbols) behind 2.12's atoms past atom 0.
+   (`delace`, `unmerge`, `routeall`, `changed`, `listspread`'s symbols) behind 2.12's atoms past atom 0. `break` and
+   `listfunnel`: "Step 3 for `break` and `listfunnel` (design)" below (names past atom 0, names as constants in the
+   arms, `break`'s `echoparts` line).
 
    **Step 3 for `symbol2any` (design).** *Pd, measured* (libpd running ELSE's `symbol2any.c`, both pd modes; probes
    kept outside the tree, a loadbang sending each name, then a bang, into `[symbol2any]` wired to `[print s2a]`, or
@@ -3053,6 +3055,197 @@ row, `EXTRT_ABI` 4.
    their format (`ext_tests.rs`), the reference machine's echo, route and `t a a`, the empty symbol and the refused
    names (`ext_q_tests.rs`), the given-selector arm's IR (`queue_gen/ext_tests.rs`), the generator's selector
    classes, `outshape_fits` and the heap share (`test_ext_descgen.py`). Left in this step: `break` and `listfunnel`.
+
+   **Step 3 for `break` and `listfunnel` (design).** *Pd, measured* (libpd running ELSE's `break.c` and cyclone's
+   `listfunnel.c`, both pd modes; probes kept outside the tree, a loadbang into a message box of the inputs below,
+   `\,` between them, into the class wired to a `[print]`; Pd posts no error in any). `[break -]`: `-a 1 2 -b x 3 -c`
+   prints `-a 1 2`, `-b x 3`, `-c` (each part `outlet_anything` with its first atom as the selector, `break.c` 30-67);
+   `foo 1 -b 2` `foo 1`, `-b 2` (the first part keeps the message's selector, which is never tested); `foo -b` `foo`,
+   `-b`; the list `1 2 -b 3` `1 2`, `-b 3`; `list -b 3` only `-b 3` (a first part of no atom under `list` is not sent,
+   49-57); `-a -b -c` `-a`, `-b`, `-c`; `-a` itself; `symbol -x` `-x`, an `anything` of no atom, and `symbol foo` `symbol
+   foo` (`break_symbol` tests the name, 19-28); `5` `5`; a bang `bang` (Pd's `pd_defaultbang` calls the `anything`
+   method of a class with no `list` one, with the selector `bang`, `src/m_class.c` 303-308 at f009fd8d; a list of two
+   or more atoms likewise reaches it under `list`, `pd_defaultlist` 374-415); `[symbol(` `symbol ` (the empty
+   symbol); `[5(` into `[$1 -b 2(` `5`, `-b 2`. `[break]` (no creation symbol) passes each message on whole: `-a 1 2 -b x
+   3 -c`, `symbol foo`, `1 2 -b`, `5`, `bang`. `[break s]`: `a 1 symbol x 2 s 3` prints `a 1`, `symbol x` (the part
+   `symbol x 2` reaches `print`'s symbol method, as from a message box), `s 3`, and `a sym` `a`, `sym` (a prefix test:
+   `strncmp` over the creation symbol's length); `[break --]`: `-a --b 1 --c` `-a`, `--b 1`, `--c`, and `x -y --` `x
+   -y`, `--`. `[listfunnel]`: `1 foo 3` prints `0 1`, `1 foo`, `2 3` (`listfunnel_list` to `_anything`, one `list
+   <index> <atom>` per atom, the atom copied whole, `listfunnel.c` 45-63, 81-85); `foo 1 2` `0 foo`, `1 1`, `2 2`;
+   `symbol bar` `0 bar`; `5` `0 5`; `list a 7` `0 a`, `1 7`; a bang and the empty list nothing (`pd_defaultbang` calls
+   the `list` method of a class that has one, here with no atom); through `[route 0 1 2]`, `1 foo 3` prints `r0: 1`,
+   `r1: foo`, `r2: 3`. `[listfunnel 10]`: `1 2` `10 1`, `11 2`; after `offset 3`, `a b` `3 a`, `4 b`, and `4.5` `3
+   4.5`. So every symbol either class sends is the selector or an atom of the message the same call got, sent on (no
+   `gensym` of new text, no state holding a name): `break`'s messages are runs of that message, `listfunnel`'s an
+   index and one of its atoms. pdlang refuses each of these patches at the class's input in both pd modes with
+   `PD_EXT_MSG_REFUSAL`, but the float-only ones: `5` and `-2.5` into `[break -]` (its `c:list1` outlet's one-float
+   arm) and `1 2 3`, `7`, `offset 2`, `8 9` into `[listfunnel]` (`0 1`, `1 2`, `2 3`, `0 7`, `2 8`, `3 9`: its `c:list2`
+   arm) build and are exact and line-exact vs libpd running the C in both pd modes. `listfunnel`'s
+   `list=0:unbounded anything=0:unbounded` bounds nothing the queue builds (no caller reads
+   `ExtClass::messages_per_call`; an arm runs once per message, whatever their number), and stays: a call carries at
+   most 256 atoms (`EXT_CALL_MAX_FLOATS`), so it sends at most 256 messages.
+
+   *The constant messages downstream, measured.* Every name these classes send is a constant of the patch (a run-time
+   symbol into a C external is refused before the call), so an arm can send its message on as a message box of the
+   same constants does. A vanilla probe of those messages from message boxes (`-a 1 2`, `-b x 3`, `symbol x 2`, `list 1
+   foo`, `list -b 3`, `sym`, `list 1 2` into `[print]`; `list 0 1`, `list 1 foo`, `list 2 3` into `[route 0 1 2]`) is
+   exact and line-exact vs libpd in both pd modes today. So, unlike `symbol2any` (whose bang sends again a name an
+   earlier call gave, an id of the plan's table), these classes' arms carry their names as constants: no table entry,
+   no search, and each consumer of a constant message takes them.
+
+   *The descriptor lines, measured* (the generator's `--class` form on each class's C with `--outshapes --symatoms`).
+   `listfunnel`: `symatoms symbol=0 anything=0`, `outshapes 0=list:f2,list:f1+s1,list:f1+canything`; `break`: `symatoms
+   symbol=0` with the note ``symatoms `anything`: not admitted: `x 1 2 3` into `break `: it sends `x 1 2 3` from outlet
+   0, no shape of its `outshapes` entry`` and `outshapes 0=float:f1,symbol:s1,anything:f3,anything:f9,anything:-`. Both
+   misread the `anything` slot: `method_probes` sends it under the selector `anything`, which `outshape_runs`' second
+   run does not rename (it renames the atoms after the selector), so the echoed selector reads as a constant of the C.
+   With that slot probed under `x` (a name that is no method, as `symatoms_probes` picks it), the rename applied to the
+   selector too and `x` among `measure_outshapes`' given names (a prototype kept outside the tree), `listfunnel`
+   measures `outshapes 0=list:f2,list:f1+s1` and `break` (the empty creation vector) `0=float:f1,symbol:s1,(s):f3,
+   (s):f9,(s):-`, each `symatoms symbol=0 anything=0`; no descriptor of either library moves (no class listed under
+   `outshapes` has an `anything` method). `break`'s manifest vectors are the empty one alone, so no probe cuts a
+   message; given `--args x` and the probe `y 1 x 2 xa 3 b`, its line grows a shape per cut (`y:f1+s1+f1+s1+f1+s1`,
+   `y:f1+s1`, `(n):f1+s1`, ...: the creation symbol is not renamed, the second run cuts elsewhere and its names read
+   as made). `break`'s shapes are those of the message it got, which no finite line holds: `listfunnel` takes the
+   `outshapes` line, `break` a new one (below).
+
+   *Input atoms.* 2.12's `symatoms` admits a name at atom 0 of the `symbol` and `anything` slots. Both classes take a
+   name at any atom: `listfunnel`'s `list` slot (`1 foo 3`, `list a 7`) and `anything` slot (`a b`), `break`'s
+   `anything` slot (`-a 1 2 -b x 3 -c`). A new entry form `<slot>=*`, every atom of the slot's messages, which
+   `parse_symatoms` (`control/ext.rs`) reads as the atoms 0 to 255 (`EXT_CALL_MAX_FLOATS`), so `ExtClass::symbol_atoms`,
+   `resolve_in` and `slot_symbol_call` (`control/ext_q.rs`), which test each symbol atom's index against it, take it
+   unchanged; the runtime's atom loop (`call_atoms_on`, `externals/extrt/extrt.c`, behind `pdlang_ext_call_fs` and
+   `_call_a`) already makes atom `i` a symbol wherever `syms[i]` is set. `measure_symatoms` (`SYMATOMS_SLOTS` gaining
+   `list`) writes `*` for a slot where, beside today's probes, a name at each atom of `SEND_LISTS`' short list fits
+   (`list x 2 3`, `list 1 x 3`, `list 1 2 x`, `list x y z`; `x y 2`, `x 1 y`, `x y z` for `anything`), `outshape_fits`
+   taking the set of names a probe gave, and `0` where only atom 0 does. A reader of format 17 refuses `*` as a
+   malformed entry: a line holding one is format 18 (`FORMAT_MAX` 18, the generator's `desc_text`).
+
+   *The arms: names as constants.* `QExtArm` (`control/queue.rs`) gains `syms: Vec<Option<String>>`, as
+   `QStmt::ExtCall` has: empty for an arm of floats (every arm built today, so every plan and its IR stay as they are),
+   else one entry per atom, `Some(name)` at an atom that is that constant name; `nfloats` stays the hook's `argc`, a
+   name's slot bound to no local. The arm's message is the one a message box of those atoms sends (`shape_message`
+   with names: `list 1 foo` the atoms `1 foo`, a list led by a name keeping `list`), `QExtArm::takes` and `walk_ext`
+   match the names, and `ExtHost` answers a call's messages with their names (`call_msg`: outlet, selector, atoms; its
+   default from `call_sel` with none). `ext_out_fn` (`lower/queue_gen/ext.rs`): an arm with `syms` tests a non-null
+   `syms` and per atom a null entry at a float, and at a name the entry's bytes against the constant's up to its NUL
+   (the selector's inline `xo.sel` compare, per atom, no libc); an arm without keeps today's null test. The call runs
+   on `pdlang_ext_call_a` as a shape arm's does: no runtime, header or ABI change. The builders that copy an arm
+   (`control/build_queue.rs` three, `bounds.rs`, `qsim.rs`) copy `syms`.
+
+   *`listfunnel`: an `s` atom, one arm per name.* For a shape holding `s` atoms `ext_arms` builds one arm per
+   assignment of the box's names to them: its creation symbols and every constant name of every call into it (an
+   `anything` call's selector, a symbol atom, `symbol`'s name, the empty one of `[symbol(`), the set
+   `intern_box_names` / `intern_call_names` collect for `symbol2any`, so an echo of an earlier call's name is covered
+   too. For `[1 foo 3(` the arms are `list:f2` (sending `0 1` and `2 3` on, as today) and `list` of a float and `foo`. A
+   `c<name>` atom is that constant; an `n` atom stays `PD_EXT_OUTLET_MADE_REFUSAL`. Each arm holds its own downstream,
+   so more than 64 arms on one outlet of a call is refused naming the box with a new `PD_EXT_ECHO_REFUSAL`: ``a message
+   into a C external that sends the names it was given on, for which an outlet would need more than 64 arms, is not
+   lowered in libpd / pdlang mode``.
+
+   *`break`: an `echoparts` line, format 19.* `echoparts <outlet>...`: each message the class sends from that outlet on
+   a method call is a part of the message the call got, written as atoms with its selector first (`float 5`, `list 1 2
+   -b 3`, `symbol -x`, `bang`, as `pd_typedmess` and Pd's defaults hand the method its selector), a part a run of them
+   that starts at the selector or a symbol atom and ends before a symbol atom or at the end, sent with its first atom as
+   the selector. The generator writes it only for a class its manifest lists under `echoparts <class>`
+   (`MANIFEST_CLASS_KEYS`), that class's `outprobes` lines read as for `outshapes`: `measure_echoparts` sends the
+   `sends` sequence, the method probes and the `outprobes` messages on each creation vector, each call between two
+   marks (as `measure_symatoms` does), with the driver's `-t`, and writes an outlet where every message out of it is a
+   part of its call's message (types and values: a float's `%.9g`, a name's text); a message that is no part is a note
+   naming it, and no line is written. The outlet's token stays (`c:list1`), and for a listed class `symatoms_fits`
+   takes a part as fitting and `measure_symatoms` adds the forms Pd's defaults send its `anything` method (`bang`,
+   `list 1 2 3`, `list x 1`), so `break` measures `symatoms symbol=0 anything=*`. The compiler reads the line into
+   `ExtClass::echoparts` (`KEYS` `("echoparts", 19)`, `FORMAT_MAX` 19; an outlet past the class's, given twice or with
+   an `outshapes` entry too is refused naming the key); the generator's `LATER_KEYS` gains `echoparts` 19.
+
+   *`break`'s input: Pd's defaults.* `resolve_floats` refuses a bang or a list of two or more atoms into a class with an
+   `anything` method and no `bang` / `list` one. For a class whose `symatoms` admits `anything=0` (and each name of the
+   list), `resolve_in` calls slot 4 with `bang` or `list` as atom 0 and the list's atoms after it, which the runtime's
+   `call_index` hands the method (`call_any`), as `pd_defaultbang` / `pd_defaultlist` do; a float and a one-atom list
+   keep their `float` / `symbol` calls. A class without the line keeps the refusal (`robin`, `router`, `changed`,
+   `selector`).
+
+   *`break`'s arms: the parts.* On a method call of a box with an `echoparts` outlet, `ext_arms` builds one arm per
+   distinct part of that call's message (k symbol atoms past the selector give at most (k+1)(k+2)/2: ten for `-a 1 2
+   -b x 3 -c`), its selector the part's first atom (`QExtSel::Const`), its atoms the part's (floats bound, names in
+   `syms`), its message the part as a message box sends it (`-b x 3`, `symbol x 2`, `list 1 2`, a bang for `bang`). The
+   arms are a superset (`[break -]` sends three of the ten): a part the class does not send costs code, never a
+   message, and a message no arm matches takes today's drop post (`ext-outlet-shape`), which the `echoparts`
+   measurement keeps to the parts. A float call (method 1) keeps today's token arm, so `pel_c_break` (floats into
+   `[break]`) and every module that builds today stay byte for byte. More than 64 arms (ten symbol atoms give 66), or
+   a part of more than 64 atoms (the hook's buffer, `PDLANG_EXT_OUTLET_MAX`, clips it), is `PD_EXT_ECHO_REFUSAL`.
+
+   *Downstream.* An arm's message is constant but for its floats (the arm's locals), so the queue's `emit` hands it to
+   what takes that message from a message box (`print` and `route` measured above; `t a`, `sel` with symbol cases, the
+   `list` objects, `s`, a message box's `$k`, another C external through `resolve_in`), each refusing what it refuses
+   of a message box; no run-time id is made, so no `QUEUE_SYMID_REFUSAL` is reached.
+
+   *Names refused at build time.* None by their text: a part's selector spelling `bang`, `float`, `symbol` or `list`
+   is a constant selector, which the queue sends as `pd_typedmess` does (`symbol x 2` above), unlike `symbol2any`'s
+   run-time selector, so `echo_name_admitted` stays `symbol2any`'s (its `echo` is an `(s)` shape's). Refused: a
+   run-time symbol into either box (the queue's own check, as `p384c_onebang_refused_runsym`), `PD_EXT_ECHO_REFUSAL`
+   above, and what 2.12 refuses (neither class has a proxy inlet).
+
+   *Build steps*, each one task, A before B (B's arms are A's):
+
+   A. *`listfunnel`: names past atom 0 and `s` atoms as constants.* Files (each grepped at this tree):
+   `harness/ext_descgen.py` (`outshape_runs` and `measure_outshapes`' given names: the `anything` slot under `x`,
+   renamed; `SYMATOMS_SLOTS`, `symatoms_probes`, `measure_symatoms`: `list` and the `*` probes; `outshape_fits`: a set of
+   names; `desc_text`: format 18 for `=*`) and `harness/test_ext_descgen.py` (a fixture as `listfunnel` measuring `list=*
+   anything=*` and `0=list:f2,list:f1+s1`; `synsb`'s and `synecho`'s lines as now); `crates/pdlang-control/src/control/
+   ext.rs` (`parse_symatoms`: `*`; `FORMAT_MAX` 18) and `ext_tests.rs` (`a_newer_format_is_refused_before_any_key_check`
+   at 19, "reads (18)"); `control/queue.rs` (`QExtArm::syms`, `takes`, `walk_ext`, `ExtHost::call_msg`);
+   `control/ext_q.rs` (`ext_arms`: the names' arms, `shape_message` with names, `PD_EXT_ECHO_REFUSAL`) and
+   `ext_q_tests.rs`; `control/build_queue.rs`, `bounds.rs`, `qsim.rs` (`syms` copied);
+   `crates/pdlang-codegen/src/lower/queue_gen/ext.rs` (`ext_out_fn`: the per-atom tests) and its `ext_tests.rs`;
+   `crates/pdlang-driver/src/driver/extpath_tests.rs` (`a_used_descriptor_of_a_newer_format_is_refused_naming_both_formats`
+   at 19, "reads (18)"); docs/STATUS.md, docs/OBJECTS.md, `ci/cyclone.pin`. In pdlang-cyclone: `manifest.txt`
+   (`outshapes listfunnel`, `symatoms listfunnel`), `descriptors/listfunnel.desc` (format 18, `symatoms symbol=0 list=*
+   anything=*`, `outshapes 0=list:f2,list:f1+s1`), its rows (`tests/pd/`, `tests/suite/cases/cyclone.mk` by
+   `scripts/gen_suite.py`) and `docs/EXTERNALS.md`'s `listfunnel` sentence. Rows (`p386` free in pdlang-cyclone's
+   `tests/`): `p386a_listfunnel_mix` (`1 foo 3`), `p386b_listfunnel_any` (`foo 1 2`, `symbol bar`, `5`, a bang, the empty
+   list, `list a 7`), `p386c_listfunnel_off` (`listfunnel 10`, `1 2`, `offset 3`, `a b`, `4.5`), `p386d_listfunnel_route`
+   (`1 foo 3` through `route 0 1 2`) and `p386e_listfunnel_float` (floats only, built today), exact and line-exact vs
+   libpd running cyclone's C in both pd modes, the first also linked with the library (`-extlib`); refused:
+   `p386f_listfunnel_refused_runsym` (a `makefilename` name through `symbol $1`: the queue's own text) and
+   `p386g_listfunnel_refused_names` (a list of 64 distinct names: 65 arms, `PD_EXT_ECHO_REFUSAL`). Tests that pin
+   today's refusals: of `git grep -n 'a message into a C external other than'` (the `loop~` row of `tests/cases/xmeth.mk`,
+   `pfxavg~`'s in `lower/unit/ext.rs`, pdlang-else's `pel_v_refused_changed` and `pel_v_refused_selector_main`) none
+   is of a class with a `symatoms` line, so none moves; `symatoms_admit_a_constant_name_into_the_symbol_and_anything_slots`
+   (`ext_q_tests.rs`) keeps its `anything=0` refusals. *Definition of Done:* the rows pass (the refused ones naming
+   the text); `bash ci/gate.sh cyclone-ext` at the moved pin, no other descriptor of either library moved (each
+   library's `make check-descriptors`); the pd-mode irdiffs `differing-outside-new=0` with the new rows `tag=new`,
+   hvcc mode `differing=0`; unit tests: `*`'s parse and format, a name arm's IR (the per-atom tests, no search), a
+   float-only call's IR unchanged, the reference machine's `list 1 foo`.
+
+   B. *`break`: the `echoparts` line and Pd's defaults.* Files: `harness/ext_descgen.py` (`echoparts`,
+   `measure_echoparts`, `MANIFEST_CLASS_KEYS`, `outprobes` read for it, `symatoms_fits` taking a part, the default-form
+   probes, `LATER_KEYS` 19) and `harness/test_ext_descgen.py` (a fixture as `break` written `echoparts 0`, one sending a
+   part under another selector: no line); `control/ext.rs` (`KEYS`, `FORMAT_MAX` 19, `ExtClass::echoparts`) and
+   `ext_tests.rs` (the newer-format test at 20); `control/ext_q.rs` (`resolve_floats` / `resolve_in`: a bang and a list
+   into slot 4; `ext_arms`: the parts' arms) and `ext_q_tests.rs`; `driver/extpath_tests.rs` (at 20); docs/STATUS.md,
+   docs/OBJECTS.md, `ci/else.pin`. In pdlang-else: `manifest.txt` (`echoparts break`, `symatoms break`, `break`'s vectors
+   `-;x;xy`, `outprobes break y 1 x 2 xa 3 b;x;1 x;x x` and `outprobes break list 1 2 x 3;x 3`: the cuts at a one- and a
+   two-byte prefix, a list's empty first part), `descriptors/break.desc` (regenerated: format 19, `symatoms symbol=0
+   anything=*`, `echoparts 0`), `scripts/gen_suite.py` (the refused rows' `tests/suite/deviations.tsv` entries), its rows
+   and `docs/INVENTORY.md`. Rows (`pel_brk_` free): `pel_brk_a` (`-a 1 2 -b x 3 -c`), `pel_brk_first` (`foo 1 -b 2`, `foo
+   -b`, `1 2 -b 3`, `list -b 3`, `-a -b -c`, `-a`), `pel_brk_slot` (`symbol -x`, `symbol foo`, `5`, a bang, `[symbol(`),
+   `pel_brk_none` (`[break]`), `pel_brk_kw` (`[break s]`, `[break --]`) and `pel_brk_dollar` (`[5(` into `[$1 -b 2(`),
+   exact and line-exact vs libpd running ELSE's C in both pd modes, the first also `-extlib`; refused:
+   `pel_brk_refused_runsym` (the queue's own text) and `pel_brk_refused_parts` (ten symbol atoms past the selector: 66
+   arms, `PD_EXT_ECHO_REFUSAL`); `pel_c_break` passes unchanged. Tests that pin today's refusals: none of the grep's
+   (above) moves, the routes holding only for a class admitting `anything=0`. *Definition of Done:* the rows pass;
+   `bash ci/gate.sh else-ext` at the moved pin, no other descriptor moved; the pd-mode irdiffs
+   `differing-outside-new=0`, the new rows `tag=new` and `pel_c_break` not differing, hvcc mode `differing=0`; unit
+   tests: `echoparts`' parse and format, the ten part arms of `-a 1 2 -b x 3 -c` (by IR), the two routes, a float call's
+   IR unchanged.
+
+   What stays refused after both: a run-time symbol into either class (the run-time symbol pool, DESIGN-symbols.md S6),
+   a call needing more than 64 arms on an outlet, and the census's other echo classes (`delace`, `unmerge`,
+   `routeall`, `listspread`'s symbols, `changed`, `hot`, `routetype`), each lifted by its own manifest lines on A's `*`
+   and arms; `changed`, `robin` and `router` also need a float routed to `anything` under `float` (they have neither a
+   `float` nor a `list` method: `pd_defaultfloat`, m_class.c 338-352), a route beside B's that their own step adds;
+   `limit` waits for step 4.
 4. *The clock and perform forms: `limit`.* `pdlang_ext_clock_fire_a` and `pdlang_ext_perform_a` in
    `externals/extrt/extrt.c`, `ext_clock_targets` (`control/ext_q.rs`) and the clock call in `lower/queue_gen/ext.rs`,
    `header.rs`, docs/STATE-ABI.md.
