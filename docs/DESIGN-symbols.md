@@ -132,6 +132,7 @@ Each class names its census count (ELSE boxes with such an edge).
 | file names and paths (`openpanel`, `soundfiler`, `text define read` / `write`) | none | excluded (docs/VANILLA-SCOPE.md "Files") |
 | dynamic patching (`obj`, `connect` messages to a canvas; 2) | none | excluded: needs the Pd editor |
 | a list leaving an abstraction (11 + 9) | whatever its consumer at the use site needs (pdlang inlines abstractions, so the use site decides) | |
+| a symbol out of a C external's outlet | an id of the static table, docs/DESIGN-externals.md 2.13 | a symbol the external makes at run time, until S6 |
 
 **makefilename.** Finite when its input set is: constants and creation arguments; a float whose run-time range the
 queue's interval analysis bounds to `n` integers (Rule I's `Iv` / `range_walk`, control/range.rs, extended to
