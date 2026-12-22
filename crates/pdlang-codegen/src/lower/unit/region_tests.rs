@@ -285,8 +285,12 @@ fn resampling_and_an_offset_are_refused() {
     for mode in MODES {
         assert_named(&refusal(&step("block~ 256 1 3", "0.5"), mode), "resamples");
         assert_named(
-            &refusal(&step("block~ 256 1 0.5", "0.5"), mode),
+            &refusal(&step("block~ 256 2 0.5", "0.5"), mode),
             "resamples",
+        );
+        assert_named(
+            &refusal(&step("block~ 256 1 0.5 32", "0.5"), mode),
+            "offset",
         );
         assert_named(&refusal(&step("block~ 256 1 1 32", "0.5"), mode), "offset");
         assert_named(
@@ -1714,13 +1718,48 @@ fn a_down_sampling_lin_outlet_takes_pds_arithmetic() {
 }
 
 #[test]
+fn a_down_sampling_block_runs_several_times_a_tick_or_once_every_period() {
+    // `N D < 64`: the canvas runs `64 / (N D)` times a tick over the tick's `R = 64 / D` decimated samples, with no
+    // latency. `N D > 64`: it runs once every `N D / 64` ticks over its `N`-word ring, the input heard `N D - 64` parent
+    // samples late (Pd's latency, measured in libpd). Either way the outlet repeats each inner sample `D` times (`hold`,
+    // no method) or follows it by `D - 1` zeros (`pad`).
+    for mode in MODES {
+        for (block, d, lat) in [
+            ("block~ 16 1 0.5", 2, 0),
+            ("block~ 8 1 0.25", 4, 0),
+            ("block~ 1 1 0.5", 2, 0),
+            ("block~ 64 1 0.5", 2, 64),
+            ("block~ 128 1 0.5", 2, 192),
+            ("block~ 256 1 0.5", 2, 448),
+            ("block~ 64 1 0.25", 4, 192),
+        ] {
+            let (l, r) = render(&step(block, "0.5"), mode, 640);
+            for (s, v) in l.iter().enumerate() {
+                let want = if s < lat { 0.0 } else { 0.5 };
+                assert_eq!(*v, want, "{mode:?} {block} sample {s}");
+            }
+            assert_eq!(l, r);
+            for method in ["hold", "pad", ""] {
+                let (l, _) = render(&counter_out(block, method), mode, 640);
+                for (s, v) in l.iter().enumerate() {
+                    let want = if s < lat || (method == "pad" && (s - lat) % d != 0) {
+                        0.0
+                    } else {
+                        ((s - lat) / d * d + 1) as f32
+                    };
+                    assert_eq!(*v, want, "{mode:?} {block} {method} sample {s}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn the_resampling_shapes_not_built_keep_their_refusals() {
     for mode in MODES {
         for (block, cause) in [
-            ("block~ 128 1 0.5", "resamples down"),
-            ("block~ 256 1 0.5", "resamples down"),
-            ("block~ 64 1 0.25", "resamples down"),
-            ("block~ 16 1 0.5", "resamples down"),
+            ("block~ 192 1 0.5", "resamples down"),
+            ("block~ 8 2 0.25", "resamples down"),
             (
                 "block~ 64 1 0.3",
                 "resamples down by 3, a factor that is not a power of two",
@@ -1772,24 +1811,31 @@ fn the_resampling_shapes_not_built_keep_their_refusals() {
             &refusal(&line.replace("block~ 128 1 2", "block~ 32 1 0.5"), mode),
             "inside a `block~` canvas that resamples",
         );
-        // A down-sampling canvas below one tick refuses the classes that keep a window of a block.
-        for class in ["rfft~", "tabreceive~ t"] {
-            let win = text(
-                "#X obj 10 10 sig~ 1;\n",
-                &format!(
-                    "#X obj 10 10 inlet~;\n#X obj 10 40 {};\n#X obj 10 70 outlet~;\n#X obj 100 10 block~ 32 1 0.5;\n\
-                     #X connect 1 0 2 0;\n",
-                    class
-                ),
-                "#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
-            );
-            assert_named(
-                &refusal(&win, mode),
-                &format!(
-                    "(node {}) inside a `block~` canvas that resamples down to a block length of 32",
-                    SUB_BASE + 1
-                ),
-            );
+        // A down-sampling canvas below one tick refuses the classes that keep a window of a block, at one run a tick
+        // and at several; from one tick up a transform there lowers.
+        for (n, block) in [(32, "block~ 32 1 0.5"), (16, "block~ 16 1 0.5")] {
+            for class in ["rfft~", "tabreceive~ t"] {
+                let win = text(
+                    "#X obj 10 10 sig~ 1;\n",
+                    &format!(
+                        "#X obj 10 10 inlet~;\n#X obj 10 40 {};\n#X obj 10 70 outlet~;\n#X obj 100 10 {};\n\
+                         #X connect 1 0 2 0;\n",
+                        class, block
+                    ),
+                    "#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+                );
+                assert_named(
+                    &refusal(&win, mode),
+                    &format!(
+                        "(node {}) inside a `block~` canvas that resamples down to a block length of {}",
+                        SUB_BASE + 1,
+                        n
+                    ),
+                );
+                if class == "rfft~" {
+                    lower(&win.replace(block, "block~ 64 1 0.5"), mode).expect("builds");
+                }
+            }
         }
     }
 }

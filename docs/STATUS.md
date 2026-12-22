@@ -839,7 +839,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `block~ N [overlap]` in pd modes over `osc~` `phasor~` `noise~` `sig~` `cos~`, binops, `sqrt~` `rsqrt~` `clip~` `expr~`, FFTs, `framp~`: N-64 delay | PASS |
 | A `set` into a sub-canvas `block~`, a float into a region binop's right inlet, only load time sends (`loadbang` `s` `r` `;`): as arguments | PASS |
 | `block~ N 1 U` (U, N 2^k, N>=64) in pd modes: U x rate, 64U/N runs a tick or 1 per N/64U, `inlet~` `hold` `pad` `lin`, `outlet~` decimating | PASS |
-| `block~ N 1 1/D` (D 2^k<=64, N D=64) in pd modes: rate/D, one run a tick, `inlet~` decimating, `outlet~` `hold` `pad` `lin` up-sampling | PASS |
+| `block~ N 1 1/D` (D<=64, N 2^k) in pd modes: rate/D, 64/ND runs/tick or 1 per ND/64, ND-64 late, `inlet~` decimating, `outlet~` `hold` `pad` `lin` | PASS |
 | The same through a nameless `floatatom` or two `r` of one name that reach apart (libpd / pdlang; a static-route `floatatom` stays refused) | PASS |
 | The same with a number box receiving the name the patch also sends to, under the default receive rule (a readout, I07L) | PASS |
 | The same with a GUI receive that is a host entry (`--host-receive-all`, named, an IEM GUI), two `r` into one sink, a `set` into the `floatatom` | refused |
@@ -887,7 +887,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A float into the main inlet of `vd~` / `delread4~` in libpd / pdlang mode: a constant delay (message-driven `sig~`); hvcc mode drops it | PASS |
 | A float into a main inlet of `env~` `log~` `biquad~` `dac~` `s~` `throw~` `delwrite~`, `dac~` inlets 1.., no signal there (libpd / pdlang): Pd scalar | PASS |
 | A float into the main inlet of `tabwrite~`, `tabsend~`, `vsnapshot~`, `writesf~` (libpd / pdlang) | refused |
-| `block~` in pd modes: root, N not 64k/2^k<64, overlap 3, hop<64, down N D!=64, N!=2^k resample/FFT, offset, run-time `set`, nested, `tabwrite~` | refused |
+| `block~` in pd modes: root, N not 64k/2^k<64, overlap 3, hop<64, down D>64/O>1, N!=2^k resample/FFT, offset, run-time `set`, nested, `tabwrite~` | refused |
 | `clip~` in libpd / pdlang mode with a missing bound as Pd's 0 (no argument: zeros, one argument: the upper bound is 0) | PASS |
 | `clip~` in libpd / pdlang mode with a lower bound above the upper one (arguments, `clip~ 0.25`, floats, a region): Pd's `CLIP_DO` | PASS |
 | `clip~` in libpd / pdlang mode with a float into its main inlet and no signal there: a `sig~` (loadbang, host, `metro`), bounds by message | PASS |

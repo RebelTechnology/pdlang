@@ -564,8 +564,8 @@ pub(in crate::lower) struct Shape {
     /// The up-sampling factor `U` ([`resampling`]): 1, or a power of two with overlap 1 and period `N / 64 U` (1
     /// where that is below 1).
     pub(in crate::lower) up: usize,
-    /// The down-sampling factor `D` ([`resampling`]): 1, or a power of two up to 64 with overlap 1, `U = 1` and
-    /// `N D = 64`.
+    /// The down-sampling factor `D` ([`resampling`]): 1, or a power of two up to 64 with overlap 1, `U = 1` and `N` a
+    /// power of two, period `N D / 64` (1 where that is below 1).
     pub(in crate::lower) down: usize,
     /// The canvas's signal `inlet~` nodes and `outlet~` nodes, in node order: the unit's inputs and outputs. After the
     /// `inlet~`s (the first [`Shape::lets`]) come the senders of [`Shape::fed`], each once: the unit's input there is
@@ -714,7 +714,8 @@ fn params(b: &pdparse::Node) -> Result<(usize, usize, usize, usize), Diag> {
     let calc = if v[0] < 0.0 { 0 } else { v[0] as i64 };
     let n = if calc == 0 { 64 } else { calc };
     let overlap = if v[1] < 1.0 { 1 } else { v[1] as i64 };
-    // A down-sampling canvas runs below one tick's 64 samples: its block size is [`resampling`]'s to take or refuse.
+    // A down-sampling canvas takes any power-of-two block size, below one tick's 64 samples too: [`resampling`]'s to
+    // take or refuse.
     if down_factor(v[2]) > 1 {
         let (up, down) = resampling(b, v[2], n, overlap)?;
         if v[3] != 0.0 {
@@ -780,9 +781,10 @@ fn down_factor(f: f64) -> usize {
 /// The up- and down-sampling factors `(U, D)` of a `block~ N O` whose third argument is `f`: `(1, 1)` for none (0 or
 /// 1, Pd's `block_set`, `src/d_ugen.c:182-191`); `U` a power of two above 1 with overlap 1, the `inlet~`s making
 /// `R = 64 U` samples from the parent's 64 each tick: the canvas runs `R / N` times a tick (`N <= R`) or once every
-/// `N / R` ticks (`N > R`); or `D` ([`down_factor`]) a power of two up to 64 with overlap 1 and `N D = 64`, the
-/// `inlet~`s decimating the parent's 64 samples to `R = 64 / D` and the canvas running once a tick. The refusal of
-/// every other resampling.
+/// `N / R` ticks (`N > R`); or `D` ([`down_factor`]) a power of two up to 64 with overlap 1 and `N` a power of two,
+/// the `inlet~`s decimating the parent's 64 samples to `R = 64 / D`: the canvas runs `R / N` times a tick (`N <= R`)
+/// or once every `N D / 64` ticks (`N > R`), its input then heard `N D - 64` parent samples late. The refusal of every
+/// other resampling.
 fn resampling(b: &pdparse::Node, f: f64, n: i64, overlap: i64) -> Result<(usize, usize), Diag> {
     if f == 0.0 || f == 1.0 {
         return Ok((1, 1));
@@ -799,7 +801,7 @@ fn resampling(b: &pdparse::Node, f: f64, n: i64, overlap: i64) -> Result<(usize,
                 ),
             ));
         }
-        if (2..=64).contains(&down) && overlap == 1 && n * down as i64 == 64 {
+        if (2..=64).contains(&down) && overlap == 1 && (n as u64).is_power_of_two() {
             return Ok((1, down));
         }
         return Err(err(
