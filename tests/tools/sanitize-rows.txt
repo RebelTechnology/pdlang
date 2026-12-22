@@ -431,6 +431,8 @@ pmz_a-libpd
 pnsq_a_timer-libpd
 # nestmn
 pnst_osc32in16-libpd
+# nestreg
+p385_g128-libpd
 # nestwrite
 pnw_ctlsub-libpd
 # nomethod
