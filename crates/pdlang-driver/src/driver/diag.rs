@@ -67,10 +67,10 @@ pub(crate) struct Diagnostic {
     /// present only when there is one.
     pub(crate) help: Vec<String>,
     /// The node of the loaded patch the diagnostic is placed at (a lowering refusal's box); not printed.
-    pub(crate) node: Option<usize>,
+    pub(crate) node: Option<NodeId>,
     /// For the run-time queue's cause of a static refusal ([`from_lowering_queue`]): the node of the static
     /// refusal's box, which a note names; not printed.
-    pub(crate) trigger: Option<usize>,
+    pub(crate) trigger: Option<NodeId>,
     /// The box the diagnostic is placed at, as data: JSON's `box` object ([`render_json`]); the text form says the
     /// same in its notes.
     pub(crate) place: Option<BoxPlace>,
@@ -503,8 +503,7 @@ pub(crate) struct Where<'a> {
 /// `node N` -> `object M` for every node number with a place in the canvas of node `at` (the box the diagnostic is
 /// placed at: one flattened canvas, `SUB_BASE` numbers each), `M` its box's ordinal there; any other `node N` (a
 /// box of another canvas, which `object M` would not say) is left as it is.
-fn objects_for_places(msg: &str, places: &BTreeMap<NodeId, Place>, at: usize) -> String {
-    let sub = pdlang_front::pdparse::SUB_BASE;
+fn objects_for_places(msg: &str, places: &BTreeMap<NodeId, Place>, at: NodeId) -> String {
     let mut out = String::new();
     let mut rest = msg;
     while let Some(i) = rest.find("node ") {
@@ -513,10 +512,11 @@ fn objects_for_places(msg: &str, places: &BTreeMap<NodeId, Place>, at: usize) ->
         let after = &tail[5..];
         let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
         match digits
-            .parse::<usize>()
+            .parse::<u32>()
             .ok()
-            .filter(|n| n / sub == at / sub)
-            .and_then(|n| places.get(&NodeId::from_untyped(n)))
+            .map(NodeId::from_u32)
+            .filter(|n| n.canvas() == at.canvas())
+            .and_then(|n| places.get(&n))
         {
             Some(p) => {
                 out.push_str(&format!("object {}", p.ordinal));
@@ -687,7 +687,7 @@ struct NodeRef {
     start: usize,
     end: usize,
     class: Option<(String, bool)>,
-    node: usize,
+    node: NodeId,
 }
 
 /// Every `node N` reference in `text`, in order.
@@ -700,7 +700,8 @@ fn node_refs(text: &str) -> Vec<NodeRef> {
         let digits = text[after..]
             .find(|c: char| !c.is_ascii_digit())
             .map_or(text.len(), |k| k + after);
-        let Ok(node) = text[after..digits].parse::<usize>() else {
+        // A number past every node index (`NodeId` holds a `u32`) names no node: not a reference.
+        let Ok(node) = text[after..digits].parse::<u32>().map(NodeId::from_u32) else {
             continue;
         };
         // A word that ends in `node` (`subnode 3`) is not a reference.
@@ -744,7 +745,7 @@ fn node_refs(text: &str) -> Vec<NodeRef> {
 }
 
 /// `` `C` (node N) `` (`C (node N)` without the backticks).
-fn class_ref(class: &str, ticks: bool, node: usize) -> String {
+fn class_ref(class: &str, ticks: bool, node: NodeId) -> String {
     if ticks {
         format!("`{}` (node {})", class, node)
     } else {
@@ -754,7 +755,7 @@ fn class_ref(class: &str, ticks: bool, node: usize) -> String {
 
 /// The `(inside `X`, node M)` notes in `text` the run-time queue adds to a refusal of a node of a library expansion:
 /// each note's span, `X` (the user's box the expansion replaced) and `M`.
-fn inside_notes(text: &str) -> Vec<(usize, usize, String, usize)> {
+fn inside_notes(text: &str) -> Vec<(usize, usize, String, NodeId)> {
     let mut out = Vec::new();
     let mut from = 0;
     while let Some(i) = text[from..].find(" (inside `").map(|i| i + from) {
@@ -767,7 +768,7 @@ fn inside_notes(text: &str) -> Vec<(usize, usize, String, usize)> {
         let Some(d) = text[c..].find(')').map(|k| k + c) else {
             continue;
         };
-        if let Ok(m) = text[c..d].parse::<usize>() {
+        if let Ok(m) = text[c..d].parse::<u32>().map(NodeId::from_u32) {
             out.push((i, d + 1, text[a..b].to_string(), m));
         }
     }
@@ -789,19 +790,16 @@ fn other_class(c: &str, ticks: bool, p: &Place) -> bool {
 /// later segment's those of the refusal the warning quotes ([`quoted_lead`]).
 #[derive(Clone, Default)]
 struct Lead {
-    head: Option<(usize, String)>,
-    inside: Option<(usize, String)>,
-    parts: Vec<(usize, usize)>,
+    head: Option<(NodeId, String)>,
+    inside: Option<(NodeId, String)>,
+    parts: Vec<(NodeId, NodeId)>,
 }
 
 impl Lead {
     fn of(d: &Diag) -> Lead {
         Lead {
-            head: d
-                .node
-                .map(|n| n.untyped())
-                .zip(d.class.as_deref().map(String::from)),
-            inside: d.inside().map(|(m, x)| (m.untyped(), x.to_string())),
+            head: d.node.zip(d.class.as_deref().map(String::from)),
+            inside: d.inside().map(|(m, x)| (m, x.to_string())),
             parts: Vec::new(),
         }
     }
@@ -810,39 +808,25 @@ impl Lead {
     /// (`inside`), where its site set them.
     fn of_warning(w: &pdlang_control::control::Warning) -> Lead {
         Lead {
-            head: w
-                .node
-                .map(|n| n.untyped())
-                .zip(w.class.as_deref().map(String::from)),
-            inside: w
-                .inside
-                .as_ref()
-                .map(|(m, x)| ((*m).untyped(), x.to_string())),
+            head: w.node.zip(w.class.as_deref().map(String::from)),
+            inside: w.inside.as_ref().map(|(m, x)| (*m, x.to_string())),
             parts: Vec::new(),
         }
     }
 
     /// The placed message box whose `;` part the lowering made box `n` of.
-    fn part_box(&self, n: usize, w: &Where) -> Option<usize> {
+    fn part_box(&self, n: NodeId, w: &Where) -> Option<NodeId> {
         self.parts
             .iter()
             .find(|&&(k, _)| k == n)
             .map(|&(_, m)| m)
-            .filter(|m| {
-                w.places
-                    .get(&NodeId::from_untyped(*m))
-                    .is_some_and(|p| p.class == "msg")
-            })
+            .filter(|m| w.places.get(m).is_some_and(|p| p.class == "msg"))
     }
 }
 
 /// The [`Diag::send_parts`] of `d` and of each cause it joins.
-fn send_parts_all(d: &Diag) -> Vec<(usize, usize)> {
-    let mut out: Vec<(usize, usize)> = d
-        .send_parts()
-        .iter()
-        .map(|&(n, m)| (n.untyped(), m.untyped()))
-        .collect();
+fn send_parts_all(d: &Diag) -> Vec<(NodeId, NodeId)> {
+    let mut out: Vec<(NodeId, NodeId)> = d.send_parts().to_vec();
     if let Some(c) = d.cause.as_deref() {
         out.extend(send_parts_all(c));
     }
@@ -857,18 +841,18 @@ fn send_parts_all(d: &Diag) -> Vec<(usize, usize)> {
 /// its words (a backticked name there may be a send's name, `` `a` (node 1) ``), but for an unplaced `` `s` ``, a
 /// send made of a `;` part: its message box (`lead.parts`). With the text, the node and class its leading
 /// reference was made, when it was rewritten.
-fn user_segment(seg: &str, w: &Where, lead: &Lead) -> (String, Option<(usize, String)>) {
+fn user_segment(seg: &str, w: &Where, lead: &Lead) -> (String, Option<(NodeId, String)>) {
     let mut text = seg.to_string();
     let mut head = None;
     let h = node_refs(&text).into_iter().next().filter(|r| r.start == 0);
     if let (Some(h), Some((n, c))) = (h, &lead.head) {
         if let Some((_, ticks)) = h.class.as_ref().filter(|_| h.node == *n) {
-            let placed = w.places.get(&NodeId::from_untyped(*n));
+            let placed = w.places.get(n);
             if placed.is_none_or(|p| other_class(c, *ticks, p)) {
                 if let Some((m, x)) = lead
                     .inside
                     .as_ref()
-                    .filter(|(m, _)| w.places.contains_key(&NodeId::from_untyped(*m)))
+                    .filter(|(m, _)| w.places.contains_key(m))
                 {
                     // The box the expansion replaced: the note is the reference.
                     let note = format!(" (inside `{}`, node {})", x, m);
@@ -894,8 +878,8 @@ fn user_segment(seg: &str, w: &Where, lead: &Lead) -> (String, Option<(usize, St
     }
     // A later `` `s` `` with no box, a send made of a message box's `;` part (a user's `s` box is placed).
     for r in node_refs(&text).into_iter().filter(|r| r.start > 0).rev() {
-        let sent = matches!(&r.class, Some((c, true)) if c == "s")
-            && !w.places.contains_key(&NodeId::from_untyped(r.node));
+        let sent =
+            matches!(&r.class, Some((c, true)) if c == "s") && !w.places.contains_key(&r.node);
         if let Some(m) = sent.then(|| lead.part_box(r.node, w)).flatten() {
             text.replace_range(r.start..r.end, &class_ref("msg", true, m));
         }
@@ -978,7 +962,7 @@ fn user_nodes(text: &str, d: Option<&Diag>, w: &Where) -> String {
 
 /// [`user_nodes`], with the node and class the box the text is about (the leading reference of its first segment,
 /// after a leading `control: `) was made, when [`user_segment`] rewrote it.
-fn user_nodes_head(text: &str, d: Option<&Diag>, w: &Where) -> (String, Option<(usize, String)>) {
+fn user_nodes_head(text: &str, d: Option<&Diag>, w: &Where) -> (String, Option<(NodeId, String)>) {
     user_nodes_by(text, w, |at| segment_lead(text, at, d))
 }
 
@@ -989,7 +973,7 @@ fn warning_nodes(
     text: &str,
     wn: &pdlang_control::control::Warning,
     w: &Where,
-) -> (String, Option<(usize, String)>) {
+) -> (String, Option<(NodeId, String)>) {
     user_nodes_by(text, w, |at| {
         if at == 0 {
             Lead::of_warning(wn)
@@ -1004,7 +988,7 @@ fn user_nodes_by(
     text: &str,
     w: &Where,
     lead_at: impl Fn(usize) -> Lead,
-) -> (String, Option<(usize, String)>) {
+) -> (String, Option<(NodeId, String)>) {
     let lead = usize::from(text.trim_start().starts_with("control: "));
     let mut out = String::new();
     let mut head = None;
@@ -1040,10 +1024,10 @@ fn user_nodes_by(
 /// the run-time queue's cause of it (`cause`). `None` (`false`) where unset.
 #[derive(Clone, Copy, Default)]
 struct Fields<'a> {
-    head: Option<(usize, &'a str)>,
-    edge: Option<(usize, usize, usize)>,
+    head: Option<(NodeId, &'a str)>,
+    edge: Option<(NodeId, NodeId, usize)>,
     driven: Option<&'a str>,
-    edge_src: Option<usize>,
+    edge_src: Option<NodeId>,
     expr_at: Option<Loc>,
     not_a_number: bool,
     cause: CauseFields<'a>,
@@ -1064,18 +1048,18 @@ fn ends_not_a_number(d: &Diag) -> bool {
 /// made boxes of the user's files, [`user_nodes`]).
 #[derive(Clone, Copy, Default)]
 struct CauseFields<'a> {
-    head: Option<(usize, &'a str)>,
-    inside: Option<(usize, &'a str)>,
-    edge: Option<(usize, usize)>,
+    head: Option<(NodeId, &'a str)>,
+    inside: Option<(NodeId, &'a str)>,
+    edge: Option<(NodeId, NodeId)>,
     user: bool,
 }
 
 impl<'a> CauseFields<'a> {
     fn of(c: &'a Diag) -> CauseFields<'a> {
         CauseFields {
-            head: c.node.map(|n| n.untyped()).zip(c.class.as_deref()),
-            inside: c.inside().map(|(m, x)| (m.untyped(), x)),
-            edge: c.edge().map(|e| (e.src.untyped(), e.dst.untyped())),
+            head: c.node.zip(c.class.as_deref()),
+            inside: c.inside(),
+            edge: c.edge().map(|e| (e.src, e.dst)),
             user: false,
         }
     }
@@ -1085,17 +1069,14 @@ impl<'a> CauseFields<'a> {
     /// placed under its class, else a box of another class that took the node's number (as [`user_segment`] reads
     /// it); with no box, the source box of its connection, else its destination, the first of them placed and not
     /// `t`.
-    fn place<'p>(self, t: usize, w: &Where<'p>) -> Option<(usize, &'p Place)> {
+    fn place<'p>(self, t: NodeId, w: &Where<'p>) -> Option<(NodeId, &'p Place)> {
         let (n, p) = match (self.head, self.edge) {
             (Some((n, class)), _) => {
-                let placed = w.places.get(&NodeId::from_untyped(n));
+                let placed = w.places.get(&n);
                 match placed {
                     Some(p) if p.class == class => (n, p),
                     _ if self.user => match self.inside.and_then(|(m, x)| {
-                        w.places
-                            .get(&NodeId::from_untyped(m))
-                            .filter(|p| p.class == x)
-                            .map(|p| (m, p))
+                        w.places.get(&m).filter(|p| p.class == x).map(|p| (m, p))
                     }) {
                         Some(b) => b,
                         None => (n, placed.filter(|p| other_class(class, true, p))?),
@@ -1107,7 +1088,7 @@ impl<'a> CauseFields<'a> {
                 return [src, dst]
                     .into_iter()
                     .filter(|&n| n != t)
-                    .find_map(|n| w.places.get(&NodeId::from_untyped(n)).map(|p| (n, p)));
+                    .find_map(|n| w.places.get(&n).map(|p| (n, p)));
             }
             (None, None) => return None,
         };
@@ -1119,16 +1100,13 @@ impl<'a> Fields<'a> {
     fn of(d: &'a Diag) -> Fields<'a> {
         let bad = d.code == Some(Code::BadConnection);
         Fields {
-            head: d.node.map(|n| n.untyped()).zip(d.class.as_deref()),
+            head: d.node.zip(d.class.as_deref()),
             edge: d
                 .edge()
                 .filter(|_| bad)
-                .map(|e| (e.src.untyped(), e.dst.untyped(), e.inlet.index())),
+                .map(|e| (e.src, e.dst, e.inlet.index())),
             driven: d.class.as_deref().filter(|_| d.node.is_none()),
-            edge_src: d
-                .edge()
-                .filter(|_| !bad && d.node.is_none())
-                .map(|e| e.src.untyped()),
+            edge_src: d.edge().filter(|_| !bad && d.node.is_none()).map(|e| e.src),
             expr_at: d.expr_at,
             not_a_number: ends_not_a_number(d),
             cause: CauseFields::default(),
@@ -1137,7 +1115,7 @@ impl<'a> Fields<'a> {
 
     /// The fields of the text [`user_nodes_head`] made: its rewritten box `user` in place of the set one, its
     /// cause's box read as the user's ([`CauseFields::user`]).
-    fn user(self, user: &'a Option<(usize, String)>) -> Fields<'a> {
+    fn user(self, user: &'a Option<(NodeId, String)>) -> Fields<'a> {
         Fields {
             head: self
                 .head
@@ -1155,11 +1133,10 @@ impl<'a> Fields<'a> {
 /// Where box `p` is, said from a diagnostic in file `file` on the box of node `at` (`None`: a diagnostic of the root
 /// file's root canvas): nothing in the same canvas; else its sub-patch path, its file when it is another, and the
 /// abstraction instance it is inside when the diagnostic's box is not in it.
-fn elsewhere(p: &Place, n: usize, w: &Where, file: &str, at: Option<usize>) -> String {
-    let sub = pdlang_front::pdparse::SUB_BASE;
-    let here = at.and_then(|a| w.places.get(&NodeId::from_untyped(a)).map(|q| (a, q)));
+fn elsewhere(p: &Place, n: NodeId, w: &Where, file: &str, at: Option<NodeId>) -> String {
+    let here = at.and_then(|a| w.places.get(&a).map(|q| (a, q)));
     let same = match here {
-        Some((a, _)) => a / sub == n / sub,
+        Some((a, _)) => a.canvas() == n.canvas(),
         None => p.file == file && p.canvas_path.is_empty() && p.instances.is_empty(),
     };
     if same {
@@ -1186,29 +1163,29 @@ fn elsewhere(p: &Place, n: usize, w: &Where, file: &str, at: Option<usize>) -> S
 /// [`elsewhere`]'s words for a box of another canvas than the diagnostic's), the class a message or atom box's node
 /// is named by kept. A node with no box (one the lowering adds with no user box it is made from) becomes `a box the
 /// compiler adds`, a library expansion's class (`@hv ...`) dropped.
-fn user_objects(text: &str, w: &Where, file: &str, at: Option<usize>) -> String {
+fn user_objects(text: &str, w: &Where, file: &str, at: Option<NodeId>) -> String {
     let mut out = String::new();
     let mut last = 0;
     for r in node_refs(text) {
         out.push_str(&text[last..r.start]);
         last = r.end;
         // A root canvas node number is its box's ordinal, also for a box with no place (a sub-patch's box).
-        let sub = pdlang_front::pdparse::SUB_BASE;
-        let obj = match w.places.get(&NodeId::from_untyped(r.node)) {
+        let root = r.node.canvas() == 0;
+        let obj = match w.places.get(&r.node) {
             Some(p) => Some(format!(
                 "object {}{}",
                 p.ordinal,
                 elsewhere(p, r.node, w, file, at)
             )),
             // A connection's end that names no box: the number its `#X connect` record wrote.
-            None if r.node < sub
+            None if root
                 && (text[..r.start].ends_with("edge src ")
                     || text[..r.start].ends_with("edge dst ")) =>
             {
                 Some(format!("object {}", r.node))
             }
-            None => ((w.flat || r.node < sub) && w.tree.root_item(r.node).is_some()).then(|| {
-                let away = !w.flat && at.is_some_and(|a| a >= sub);
+            None => ((w.flat || root) && w.tree.root_item(r.node.index()).is_some()).then(|| {
+                let away = !w.flat && at.is_some_and(|a| a.canvas() > 0);
                 format!(
                     "object {}{}",
                     r.node,
@@ -1233,7 +1210,7 @@ fn user_objects(text: &str, w: &Where, file: &str, at: Option<usize>) -> String 
 
 /// `d`'s message and notes with every node read as the user's box ([`user_objects`]), the diagnostic on the box of
 /// node `at`.
-fn user_boxes(mut d: Diagnostic, w: &Where, at: Option<usize>) -> Diagnostic {
+fn user_boxes(mut d: Diagnostic, w: &Where, at: Option<NodeId>) -> Diagnostic {
     let file = d.file.clone();
     d.message = user_objects(&d.message, w, &file, at);
     for n in &mut d.notes {
@@ -1262,10 +1239,8 @@ fn at_record(name: &str, p: &Place) -> bool {
 }
 
 /// Whether node `n` is placed at an `#X obj` box (not a message or atom box, nor an unread record).
-pub(crate) fn is_object_box(w: &Where, n: usize) -> bool {
-    w.places
-        .get(&NodeId::from_untyped(n))
-        .is_some_and(|p| !non_object(p))
+pub(crate) fn is_object_box(w: &Where, n: NodeId) -> bool {
+    w.places.get(&n).is_some_and(|p| !non_object(p))
 }
 
 /// The places of `#X obj` boxes only.
@@ -1285,7 +1260,7 @@ pub(crate) fn object_places(w: &Where) -> BTreeMap<NodeId, Place> {
 fn acting_on(mut d: Diagnostic, raw: Diagnostic, w: &Where) -> Diagnostic {
     d.node = raw.node.or(d
         .node
-        .filter(|&n| w.places.contains_key(&NodeId::from_untyped(n)) && !is_object_box(w, n)));
+        .filter(|&n| w.places.contains_key(&n) && !is_object_box(w, n)));
     d.trigger = raw.trigger;
     d
 }
@@ -1353,7 +1328,7 @@ fn lowering_at(msg: &str, f: Fields, w: &Where) -> Diagnostic {
                         && p.canvas_path.is_empty()
                         && p.instances.is_empty()
                 })
-                .map(|(&n, _)| n.untyped());
+                .map(|(&n, _)| n);
             d = d.note(format!(
                 "object {} at canvas position ({}, {})",
                 it.ordinal,
@@ -1363,7 +1338,7 @@ fn lowering_at(msg: &str, f: Fields, w: &Where) -> Diagnostic {
         } else if let Some((&n, p)) = w.places.iter().find(|(_, p)| p.class == cls) {
             // none in the root canvas: the first box of the class in a sub-patch or an abstraction
             d = at_place(d, w, p);
-            d.node = Some(n.untyped());
+            d.node = Some(n);
             d = d.note(format!(
                 "object {} at canvas position ({}, {}){}",
                 p.ordinal,
@@ -1385,11 +1360,14 @@ fn lowering_at(msg: &str, f: Fields, w: &Where) -> Diagnostic {
     if w.flat {
         // `dac~ (node 1) has 2 inlet(s) but node 0 connects to inlet 5`: the connection.
         if let Some((src, dst, inlet)) = f.edge {
-            if let Some(c) = w.tree.root_connect(src, dst, InletIdx::new(inlet)) {
+            if let Some(c) = w
+                .tree
+                .root_connect(src.index(), dst.index(), InletIdx::new(inlet))
+            {
                 d.code = "bad-connection";
                 d.message = first.to_string();
                 d = d.at(w.tree, c.pos.line, c.pos.col);
-                if let Some(it) = w.tree.root_item(dst) {
+                if let Some(it) = w.tree.root_item(dst.index()) {
                     d = d.note(format!(
                         "object {} is at canvas position ({}, {})",
                         dst,
@@ -1402,7 +1380,7 @@ fn lowering_at(msg: &str, f: Fields, w: &Where) -> Diagnostic {
         }
         // `lop~ (node 1) cutoff arg is not a number`: the box the message starts with.
         if let Some(n) = head {
-            if let Some(it) = w.tree.root_item(n) {
+            if let Some(it) = w.tree.root_item(n.index()) {
                 let cls = PdFile::item_class(it);
                 if cls == Some(named) {
                     if let pdlang_front::pdtree::ItemKind::Obj {
@@ -1450,7 +1428,7 @@ fn lowering_at(msg: &str, f: Fields, w: &Where) -> Diagnostic {
         // (an inserted node has no place).
         if let Some(p) = w
             .places
-            .get(&NodeId::from_untyped(n))
+            .get(&n)
             .filter(|p| p.class == named && (!w.flat || non_object(p)))
         {
             d.message = objects_for_places(first, w.places, n);
@@ -1517,13 +1495,8 @@ pub(crate) fn wants_queue_cause(e: &Diag) -> bool {
 /// the connection it is about (`f.edge_src`).
 fn queue_cause_first(trigger: &str, cause: &str, f: Fields, w: &Where) -> Option<Diagnostic> {
     let (t, q) = match (f.head, f.edge_src) {
-        (Some((t, c)), _) => (
-            t,
-            w.places
-                .get(&NodeId::from_untyped(t))
-                .filter(|p| p.class == c)?,
-        ),
-        (None, Some(t)) => (t, w.places.get(&NodeId::from_untyped(t))?),
+        (Some((t, c)), _) => (t, w.places.get(&t).filter(|p| p.class == c)?),
+        (None, Some(t)) => (t, w.places.get(&t)?),
         (None, None) => return None,
     };
     let (n, p) = f.cause.place(t, w)?;
@@ -1642,10 +1615,7 @@ pub(crate) fn field_mismatch(d: &Diag) -> Option<String> {
         .or_else(|| differs("expr_at", d.expr_at, expr_at))
         .or_else(|| {
             let (m, x) = d.inside()?;
-            (!inside_notes(text)
-                .iter()
-                .any(|n| n.3 == m.untyped() && n.2 == x))
-            .then(|| {
+            (!inside_notes(text).iter().any(|n| n.3 == m && n.2 == x)).then(|| {
                 format!(
                     "inside: set ({}, {:?}), the text has no (inside `{}`, node {}) note",
                     m, x, x, m
@@ -1775,10 +1745,7 @@ pub(crate) fn from_warning(
     // The warning's box and its class: the user's box its leading node became, else its own fields.
     let (node, class) = match made {
         Some((m, x)) => (Some(m), Some(x)),
-        None => (
-            w.node.map(|n| n.untyped()),
-            w.class.as_deref().map(String::from),
-        ),
+        None => (w.node, w.class.as_deref().map(String::from)),
     };
     let mut placed = None;
     if let (false, Some(n)) = (at.flat, node) {
@@ -1786,7 +1753,7 @@ pub(crate) fn from_warning(
         // sub-patch or an abstraction gets the notes that say where it is.
         if let Some(p) = at
             .places
-            .get(&NodeId::from_untyped(n))
+            .get(&n)
             .filter(|p| class.as_deref() == Some(p.class.as_str()))
         {
             d.message = objects_for_places(msg, at.places, n);
@@ -1800,13 +1767,13 @@ pub(crate) fn from_warning(
     if let (true, Some(n)) = (at.flat, node) {
         if let Some(p) = at
             .places
-            .get(&NodeId::from_untyped(n))
+            .get(&n)
             .filter(|p| at_record(w.name, p) && class.as_deref() == Some(p.class.as_str()))
         {
             d.message = objects_for_places(msg, at.places, n);
             d = box_notes(at_place(d, at, p), p);
             placed = Some(n);
-        } else if let Some(it) = at.tree.root_item(n) {
+        } else if let Some(it) = at.tree.root_item(n.index()) {
             if let (Some(cls), pdlang_front::pdtree::ItemKind::Obj { class: Some(t), .. }) =
                 (class, &it.kind)
             {
@@ -1818,7 +1785,7 @@ pub(crate) fn from_warning(
         }
     }
     let d = user_boxes(d, at, placed);
-    match node.and_then(|n| at.places.get(&NodeId::from_untyped(n))) {
+    match node.and_then(|n| at.places.get(&n)) {
         Some(p) if w.name == pdlang_control::control::warn::UNEXPOSED_RECEIVE => {
             match w.receive.as_deref() {
                 Some(name) => written_receive(d, name, p),
@@ -2056,9 +2023,9 @@ mod tests {
         assert_eq!(
             got,
             vec![
-                (Some(("dac~".to_string(), false)), 1),
-                (None, 0),
-                (Some(("*~ 0".to_string(), true)), 3)
+                (Some(("dac~".to_string(), false)), NodeId::new(1)),
+                (None, NodeId::new(0)),
+                (Some(("*~ 0".to_string(), true)), NodeId::new(3))
             ]
         );
     }

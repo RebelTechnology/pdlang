@@ -344,9 +344,9 @@ fn a_joined_cause_loses_its_stage_prefix_and_a_cause_on_the_same_box_changes_not
         Some(("control: `s` (node 2): from the field", None)),
         None,
         super::Fields {
-            head: Some((3, "r")),
+            head: Some((NodeId::new(3), "r")),
             cause: super::CauseFields {
-                head: Some((2, "s")),
+                head: Some((NodeId::new(2), "s")),
                 ..Default::default()
             },
             ..Default::default()
@@ -354,7 +354,7 @@ fn a_joined_cause_loses_its_stage_prefix_and_a_cause_on_the_same_box_changes_not
         &w,
     );
     assert_eq!(field.message, "`s` (object 2): from the field");
-    assert_eq!(field.trigger, Some(3));
+    assert_eq!(field.trigger, Some(NodeId::new(3)));
 }
 
 const STATIC_TEXT: &str =
@@ -613,13 +613,13 @@ fn lowering_at_takes_a_set_node_and_class() {
         let unset = super::lowering_at(text, super::Fields::default(), w);
         assert_eq!((unset.node, unset.pos), (None, None));
         let set = super::Fields {
-            head: Some((4, "osc~")),
+            head: Some((NodeId::new(4), "osc~")),
             ..Default::default()
         };
         let d = super::lowering_at(text, set, w);
-        assert_eq!((d.node, d.pos), (Some(4), Some((6, 15))));
+        assert_eq!((d.node, d.pos), (Some(NodeId::new(4)), Some((6, 15))));
         let other = super::Fields {
-            head: Some((4, "lop~")),
+            head: Some((NodeId::new(4), "lop~")),
             ..Default::default()
         };
         assert_eq!(super::lowering_at(text, other, w).node, None);
@@ -634,14 +634,14 @@ fn lowering_at_takes_a_set_edge() {
         let unset = super::lowering_at(text, super::Fields::default(), w);
         assert_ne!(unset.code, "bad-connection");
         let set = super::Fields {
-            edge: Some((4, 5, 0)),
+            edge: Some((NodeId::new(4), NodeId::new(5), 0)),
             ..Default::default()
         };
         let d = super::lowering_at(text, set, w);
         assert_eq!((d.code, d.pos), ("bad-connection", Some((11, 1))));
         assert_eq!(d.notes.len(), 1, "{:?}", d.notes);
         let none = super::Fields {
-            edge: Some((4, 5, 1)),
+            edge: Some((NodeId::new(4), NodeId::new(5), 1)),
             ..Default::default()
         };
         assert_ne!(super::lowering_at(text, none, w).code, "bad-connection");
@@ -669,14 +669,17 @@ fn a_refusal_of_what_a_connection_carries_is_at_no_box() {
         assert_eq!(d, from_lowering_queue(&plain, None, w));
         assert_eq!(from_lowering(&carried, w), from_lowering(&plain, w));
         let f = super::Fields::of(&carried);
-        assert!(f.edge_src == Some(4) && f.edge.is_none() && f.head.is_none());
+        assert!(f.edge_src == Some(NodeId::new(4)) && f.edge.is_none() && f.head.is_none());
         let bad = Diag::from(text).code(Code::BadConnection).at_edge(edge(
             4,
             OutletIdx::new(0),
             5,
             InletIdx::new(0),
         ));
-        assert_eq!(super::Fields::of(&bad).edge, Some((4, 5, 0)));
+        assert_eq!(
+            super::Fields::of(&bad).edge,
+            Some((NodeId::new(4), NodeId::new(5), 0))
+        );
         assert_eq!(super::Fields::of(&bad).edge_src, None);
     });
 }
@@ -694,7 +697,7 @@ fn a_driven_by_class_set_with_no_node_is_taken() {
         let d = from_lowering_queue(&set, None, w);
         assert_eq!(
             (d.code, d.node, d.pos),
-            ("unsupported-class", Some(4), Some((6, 15)))
+            ("unsupported-class", Some(NodeId::new(4)), Some((6, 15)))
         );
         assert_eq!(super::Fields::of(&set).driven, Some("osc~"));
         let f = super::Fields {
@@ -702,7 +705,10 @@ fn a_driven_by_class_set_with_no_node_is_taken() {
             ..Default::default()
         };
         let d = super::lowering_at("a refusal whose text names no class", f, w);
-        assert_eq!((d.code, d.node), ("unsupported-class", Some(4)));
+        assert_eq!(
+            (d.code, d.node),
+            ("unsupported-class", Some(NodeId::new(4)))
+        );
     });
 }
 
@@ -716,23 +722,40 @@ fn queue_cause_first_takes_a_set_node_and_class() {
             head,
             edge_src,
             cause: super::CauseFields {
-                head: Some((2, "s")),
+                head: Some((NodeId::new(2), "s")),
                 ..Default::default()
             },
             ..Default::default()
         };
         assert!(super::queue_cause_first(trigger, CAUSE_TEXT, at(None, None), w).is_none());
-        let d = super::queue_cause_first(trigger, CAUSE_TEXT, at(Some((3, "r")), None), w).unwrap();
-        assert_eq!((d.node, d.trigger), (Some(2), Some(3)));
-        assert!(
-            super::queue_cause_first(trigger, CAUSE_TEXT, at(Some((3, "s")), None), w).is_none()
+        let d = super::queue_cause_first(
+            trigger,
+            CAUSE_TEXT,
+            at(Some((NodeId::new(3), "r")), None),
+            w,
+        )
+        .unwrap();
+        assert_eq!(
+            (d.node, d.trigger),
+            (Some(NodeId::new(2)), Some(NodeId::new(3)))
         );
-        let d = super::queue_cause_first(trigger, CAUSE_TEXT, at(None, Some(4)), w).unwrap();
-        assert_eq!((d.node, d.trigger), (Some(2), Some(4)));
+        assert!(super::queue_cause_first(
+            trigger,
+            CAUSE_TEXT,
+            at(Some((NodeId::new(3), "s")), None),
+            w
+        )
+        .is_none());
+        let d = super::queue_cause_first(trigger, CAUSE_TEXT, at(None, Some(NodeId::new(4))), w)
+            .unwrap();
+        assert_eq!(
+            (d.node, d.trigger),
+            (Some(NodeId::new(2)), Some(NodeId::new(4)))
+        );
         // The cause's fields unset: no cause put first, whatever box its text names.
         let unset = super::Fields {
             cause: Default::default(),
-            ..at(Some((3, "r")), None)
+            ..at(Some((NodeId::new(3), "r")), None)
         };
         assert!(super::queue_cause_first(trigger, CAUSE_TEXT, unset, w).is_none());
     });
@@ -752,60 +775,93 @@ fn the_queue_causes_box_is_its_fields() {
             user,
         };
         let place = |c: super::CauseFields, t| c.place(t, w).map(|(n, p)| (n, p.class.clone()));
-        let var = Some((40, "@hv __var"));
+        let var = Some((NodeId::new(40), "@hv __var"));
         // (a) A node of a library expansion: the user's box, only when read as the user's.
-        let inside = Some((4, "osc~"));
+        let inside = Some((NodeId::new(4), "osc~"));
         assert_eq!(
-            place(cause(var, inside, None, true), 3),
-            Some((4, "osc~".into()))
+            place(cause(var, inside, None, true), NodeId::new(3)),
+            Some((NodeId::new(4), "osc~".into()))
         );
-        assert_eq!(place(cause(var, inside, None, false), 3), None);
-        assert_eq!(place(cause(var, None, None, true), 3), None);
+        assert_eq!(place(cause(var, inside, None, false), NodeId::new(3)), None);
+        assert_eq!(place(cause(var, None, None, true), NodeId::new(3)), None);
         // A `(inside ...)` box of another class than the placed one's places nothing.
-        assert_eq!(place(cause(var, Some((4, "s")), None, true), 3), None);
+        assert_eq!(
+            place(
+                cause(var, Some((NodeId::new(4), "s")), None, true),
+                NodeId::new(3)
+            ),
+            None
+        );
         // A node of an expansion that took the user box's number: that box, read as the user's.
-        let took = Some((4, "@hv __var"));
+        let took = Some((NodeId::new(4), "@hv __var"));
         assert_eq!(
-            place(cause(took, None, None, true), 3),
-            Some((4, "osc~".into()))
+            place(cause(took, None, None, true), NodeId::new(3)),
+            Some((NodeId::new(4), "osc~".into()))
         );
-        assert_eq!(place(cause(took, None, None, false), 3), None);
+        assert_eq!(place(cause(took, None, None, false), NodeId::new(3)), None);
         // (b) A coupling: its source, else its destination when the source is the trigger's or not placed.
-        let e = Some((4, 5));
+        let e = Some((NodeId::new(4), NodeId::new(5)));
         assert_eq!(
-            place(cause(None, None, e, false), 3),
-            Some((4, "osc~".into()))
+            place(cause(None, None, e, false), NodeId::new(3)),
+            Some((NodeId::new(4), "osc~".into()))
         );
         assert_eq!(
-            place(cause(None, None, e, true), 4),
-            Some((5, "dac~".into()))
+            place(cause(None, None, e, true), NodeId::new(4)),
+            Some((NodeId::new(5), "dac~".into()))
         );
         assert_eq!(
-            place(cause(None, None, Some((40, 5)), false), 3),
-            Some((5, "dac~".into()))
+            place(
+                cause(None, None, Some((NodeId::new(40), NodeId::new(5))), false),
+                NodeId::new(3)
+            ),
+            Some((NodeId::new(5), "dac~".into()))
         );
-        assert_eq!(place(cause(None, None, Some((4, 4)), false), 4), None);
-        assert_eq!(place(cause(None, None, None, false), 3), None);
+        assert_eq!(
+            place(
+                cause(None, None, Some((NodeId::new(4), NodeId::new(4))), false),
+                NodeId::new(4)
+            ),
+            None
+        );
+        assert_eq!(place(cause(None, None, None, false), NodeId::new(3)), None);
         // (c) A cause on a placed box of its class (a message box): that box, read either way.
         for user in [false, true] {
-            let msg = cause(Some((1, "msg")), None, None, user);
-            assert_eq!(place(msg, 3), Some((1, "msg".into())));
-            assert_eq!(place(msg, 1), None);
+            let msg = cause(Some((NodeId::new(1), "msg")), None, None, user);
+            assert_eq!(
+                place(msg, NodeId::new(3)),
+                Some((NodeId::new(1), "msg".into()))
+            );
+            assert_eq!(place(msg, NodeId::new(1)), None);
         }
         // Another class than the placed box's: nothing, unless read as the user's box.
         assert_eq!(
-            place(cause(Some((1, "listbox")), None, None, false), 3),
+            place(
+                cause(Some((NodeId::new(1), "listbox")), None, None, false),
+                NodeId::new(3)
+            ),
             None
         );
         assert_eq!(
-            place(cause(Some((1, "listbox")), None, None, true), 3),
-            Some((1, "msg".into()))
+            place(
+                cause(Some((NodeId::new(1), "listbox")), None, None, true),
+                NodeId::new(3)
+            ),
+            Some((NodeId::new(1), "msg".into()))
         );
         assert_eq!(
-            place(cause(Some((1, "listbox x")), None, None, true), 3),
-            Some((1, "msg".into()))
+            place(
+                cause(Some((NodeId::new(1), "listbox x")), None, None, true),
+                NodeId::new(3)
+            ),
+            Some((NodeId::new(1), "msg".into()))
         );
-        assert_eq!(place(cause(Some((1, "msg 3")), None, None, true), 3), None);
+        assert_eq!(
+            place(
+                cause(Some((NodeId::new(1), "msg 3")), None, None, true),
+                NodeId::new(3)
+            ),
+            None
+        );
     });
 }
 
@@ -951,7 +1007,7 @@ fn the_inside_field_makes_the_leading_box_the_user_box() {
         );
         let (t, h) = super::user_nodes_head(text, Some(&set), w);
         assert_eq!(t, "control: `osc~` (node 4): a word");
-        assert_eq!(h, Some((4, "osc~".to_string())));
+        assert_eq!(h, Some((NodeId::new(4), "osc~".to_string())));
         // The fields alone: no `inside`, no rewrite whatever the text says.
         let unset = Diag::from(text).at_node(NodeId::new(40), "@hv __var");
         assert_eq!(
@@ -977,7 +1033,7 @@ fn the_class_field_makes_a_numbered_box_its_own_class() {
         let set = Diag::from(text).at_node(NodeId::new(4), "@hv __phasor");
         let (t, h) = super::user_nodes_head(text, Some(&set), w);
         assert_eq!(t, "control: `osc~` (node 4): a word");
-        assert_eq!(h, Some((4, "osc~".to_string())));
+        assert_eq!(h, Some((NodeId::new(4), "osc~".to_string())));
         // The box's own class set: kept, whatever the text names it.
         let own = Diag::from(text).at_node(NodeId::new(4), "osc~");
         assert_eq!(
@@ -1006,7 +1062,7 @@ fn a_send_made_from_a_message_box_part_is_made_the_message_box() {
             t,
             "`msg` (node 1): a `sinesum` message sent to table `tbl` is not lowered"
         );
-        assert_eq!(h, Some((1, "msg".to_string())));
+        assert_eq!(h, Some((NodeId::new(1), "msg".to_string())));
         assert_eq!(
             super::user_nodes_head(text, Some(&Diag::from(text)), w),
             (text.to_string(), None)
