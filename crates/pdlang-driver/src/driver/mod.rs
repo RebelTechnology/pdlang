@@ -741,24 +741,17 @@ const REBLOCK: [&str; 2] = ["block~", "switch~"];
 /// ([`Diag::names`]):
 /// the cause, as neutralising the `block~` would turn its region into a plain canvas (`harness/blockers.py`'s
 /// `cause_first`). `None` when the refusal is placed at no box.
-fn neutralise_target(d: &Diagnostic, e: &Diag, w: &Where, gone: &[NodeId]) -> Option<usize> {
+fn neutralise_target(d: &Diagnostic, e: &Diag, w: &Where, gone: &[NodeId]) -> Option<NodeId> {
     let n = d.node?;
-    let class = w
-        .places
-        .get(&NodeId::from_untyped(n))
-        .map(|p| p.class.as_str());
+    let class = w.places.get(&n).map(|p| p.class.as_str());
     if class.is_some_and(|c| REBLOCK.contains(&c)) {
         if let Some(m) = e
             .node
             .into_iter()
             .chain(e.names().iter().copied())
-            .find(|&m| {
-                m != NodeId::from_untyped(n)
-                    && !gone.contains(&m)
-                    && diag::is_object_box(w, m.untyped())
-            })
+            .find(|&m| m != n && !gone.contains(&m) && diag::is_object_box(w, m))
         {
-            return Some(m.untyped());
+            return Some(m);
         }
     }
     Some(n)
@@ -781,11 +774,11 @@ fn canvas_chain(patch: &pdlang_front::pdparse::Patch, n: NodeId) -> Vec<usize> {
 /// Whether box `n` is in or below the canvas of box `g`: `g`'s canvas is on `n`'s chain ([`canvas_chain`]), or both
 /// are boxes of one file and abstraction instance and `g`'s sub-patch path starts `n`'s (two sub-patches of one name
 /// are not told apart: the answer may be yes for a box of the other one).
-fn below(patch: &pdlang_front::pdparse::Patch, w: &Where, n: usize, g: NodeId) -> bool {
-    if canvas_chain(patch, NodeId::from_untyped(n)).contains(&g.canvas()) {
+fn below(patch: &pdlang_front::pdparse::Patch, w: &Where, n: NodeId, g: NodeId) -> bool {
+    if canvas_chain(patch, n).contains(&g.canvas()) {
         return true;
     }
-    match (w.places.get(&NodeId::from_untyped(n)), w.places.get(&g)) {
+    match (w.places.get(&n), w.places.get(&g)) {
         (Some(pn), Some(pg)) => {
             pn.file == pg.file
                 && pn.instances == pg.instances
@@ -804,7 +797,7 @@ fn below(patch: &pdlang_front::pdparse::Patch, w: &Where, n: usize, g: NodeId) -
 /// from the highest left), not the neutralised box.
 fn artefact(
     e: &Diag,
-    n: usize,
+    n: NodeId,
     gone: &[NodeId],
     patch: &pdlang_front::pdparse::Patch,
     w: &Where,
@@ -812,7 +805,7 @@ fn artefact(
     let fed = patch
         .edges
         .iter()
-        .any(|e| e.dst_node == NodeId::from_untyped(n) && gone.contains(&e.src_node));
+        .any(|e| e.dst_node == n && gone.contains(&e.src_node));
     let no_input = e.is_any(&NO_INPUT);
     let blk_off = gone.iter().any(|&g| {
         w.places
@@ -843,10 +836,10 @@ fn more_refusals(
     let Some(n) = ds.last().and_then(|d| neutralise_target(d, first, w, &[])) else {
         return;
     };
-    let mut gone: Vec<NodeId> = vec![NodeId::from_untyped(n)];
+    let mut gone: Vec<NodeId> = vec![n];
     // The boxes of the static refusals a reported queue cause names in its note: a later refusal of one of them is
     // that note's again (its queue cause is gone), an artefact.
-    let mut triggers: Vec<usize> = ds.last().and_then(|d| d.trigger).into_iter().collect();
+    let mut triggers: Vec<NodeId> = ds.last().and_then(|d| d.trigger).into_iter().collect();
     let Ok((patch, _)) =
         pdtree::load_patch_file_include(req.path, req.text, req.compat, req.include)
     else {
@@ -864,15 +857,12 @@ fn more_refusals(
         let Some(n) = neutralise_target(&d, &e, w, &gone) else {
             return;
         };
-        if gone.contains(&NodeId::from_untyped(n))
-            || d.node
-                .is_some_and(|m| gone.contains(&NodeId::from_untyped(m)))
-        {
+        if gone.contains(&n) || d.node.is_some_and(|m| gone.contains(&m)) {
             return;
         }
         let placed = d.node.unwrap_or(n);
         let art = triggers.contains(&placed) || artefact(&e, placed, &gone, &patch, w);
-        gone.push(NodeId::from_untyped(n));
+        gone.push(n);
         triggers.extend(d.trigger);
         if art {
             continue;

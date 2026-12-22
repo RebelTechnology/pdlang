@@ -271,11 +271,11 @@ fn a_send_part_is_the_message_box_its_field_lists() {
         (
             "control: `msg` (node 1): a `sinesum` message sent to table `t` is not lowered"
                 .to_string(),
-            Some((1, "msg".to_string()))
+            Some((NodeId::new(1), "msg".to_string()))
         )
     );
     // The listed box, not the box a part of which the text's names fit.
-    assert_eq!(at(lead, on(2)).1, Some((2, "msg".to_string())));
+    assert_eq!(at(lead, on(2)).1, Some((NodeId::new(2), "msg".to_string())));
     // None listed, or a box that is no message box (the `phasor~`): kept.
     assert_eq!(
         at(lead, Diag::from(lead).at_node(NodeId::new(9), "s")),
