@@ -1302,17 +1302,18 @@ operator).* hvcc mode unchanged (it never reads `block~`). The corpus abstractio
     the renamed box `lagged inlet~` only the signal lowering sees (the control plans and the class check read the
     `inlet~`); the canvas is otherwise inline, its delay lines and `osc~` at `M` (`sub_tick_of_canvas` stops at its
     `block~`; `M = 64` is the root's length). The lag composes: `block~ 32` in `block~ 8` in `block~ 16` reads 24 late.
+  - *A `block~ M` canvas inside a `block~ N` canvas, `M > 64` a power of two, overlap 1*: a nested region (9.7, "NB1
+    built").
   - *Stays refused*, positioned at the outer `block~`, or at the inner one when its check runs first, each text naming both
-    block sizes: a `block~ M` with `M > 64` (Pd runs it once every `M / N` runs of its owner over `M` samples, ahead of the
-    ticks whose messages those samples should see: "Pd runs it once every ... which is not built (a block up to 64 is)");
-    a delay line in a canvas below one tick beside a lagged `inlet~` (the unit cuts the tick, whose segments read every
-    line before any is written: "is a delay line beside a `block~ M` canvas"); a message into a lagged `inlet~` ("takes a
-    message"); a `switch~` or a reblocking `block~` (an overlap, resampling) in a sub-patch of the canvas ("the
-    sub-patch's block length is not built" / "reblocks it again" / "a block larger than its owner's" for a larger block
-    with an overlap); and a canvas below one tick inside a reblocked canvas of 64 or more (`block~ 8` in `block~ 128`,
-    `block~ 8` in a `block~ 64` that is inside `block~ 16`). Section 9.7 measures the `block~ M > 64`, overlap and
-    `switch~` shapes against libpd (a message into a `block~ M > 64` canvas is heard at its next run, as in a root
-    region, not early), designs them (steps NB1-NB4) and names what the delay line and the message need.
+    block sizes: a `block~ M` with `M > 64` that is no power of two ("a block that is no power of two is not built
+    there"); a delay line in a canvas below one tick beside a lagged `inlet~` or a nested region (the unit cuts the tick,
+    whose segments read every line before any is written: "is a delay line beside a `block~ M` canvas"); a message into
+    a lagged `inlet~` ("takes a message"); a `switch~` or a reblocking `block~` (an overlap, resampling) in a sub-patch of
+    the canvas ("the sub-patch's block length is not built" / "reblocks it again" / "a block larger than its owner's" for
+    a larger block with an overlap); and a canvas below one tick inside a reblocked canvas of 64 or more (`block~ 8` in
+    `block~ 128`, `block~ 8` in a `block~ 64` that is inside `block~ 16`). Section 9.7 measures the `block~ M > 64`,
+    overlap and `switch~` shapes against libpd (a message into a `block~ M > 64` canvas is heard at its next run, as in
+    a root region, not early), designs them (steps NB1-NB4) and names what the delay line and the message need.
   - *Rows* (`tests/cases/subtick.mk`, both pd modes, `exact` + `trace`): `psub_nest32` / `psub_nest8` (a plain `[pd inner]`
     holding `lop~ 3000` in `block~ 32` / `8`), `psub_nestosc8` (an exact `osc~` and `lop~` in the plain sub-patch),
     `psub_nestdel8` (a `delread~` behind its `delwrite~` in the plain sub-patch), `psub_nest2lv4` (two levels of plain
@@ -1321,7 +1322,7 @@ operator).* hvcc mode unchanged (it never reads `block~`). The corpus abstractio
     tests (`unit/subtick_tests.rs`): the delay line one and two plain levels down renders the samples of the same line in the
     canvas itself, lag `N + 1`, at N = 1, 8, 32; `block~ M` in `block~ N` (8 in 32, 16 in 32, 1 in 4, 8 in 8) renders as the
     `block~ M` canvas directly under the root, lag `M + 1`; a pass-through `block~ M` in `block~ N` (16 and 64 in 8, 32
-    in 16, 8 in 4, 32 in 1) renders the ramp `M - N` samples late; `block~ 128`, `block~ 16 2` and a delay line in
+    in 16, 8 in 4, 32 in 1) renders the ramp `M - N` samples late; `block~ 192`, `block~ 16 2` and a delay line in
     `block~ 16` / `64` in `block~ 8`, and a `switch~` sub-patch, refused. The larger-inner rows (`tests/cases/nestmn.mk`,
     both pd modes, `exact` + `trace`): `pnst_osc32in16` (`osc~ 440` in `block~ 32` in `block~ 16`), `pnst_lop32in16` (a
     root FM `osc~` through the inner `inlet~` and `lop~`, plus the outer's own copy), `pnst_lop8in4` (`block~ 8` in
@@ -2620,9 +2621,10 @@ and `docs/OBJECTS.md`.
 
 **Stays refused**, each by its own text naming both blocks: a block that is no power of two (`block~ 192` in `block~ 8`:
 Pd's `& (P - 1)` phase with `P = 24`); resampling and an offset inside such a canvas (as at the root); a hop below the
-owner's block (`H < N`, Pd's `frequency > 1` within a run of the owner, the root's "hop below one tick"); a delay line,
-a `tabsend~` window or another block unit of the owner beside a nested region (the cut tick, as beside a lagged
-`inlet~`); `bang~` and every class `check_sub_tick` refuses in the canvas or below it (the inner canvas holds the
+owner's block (`H < N`, Pd's `frequency > 1` within a run of the owner, the root's "hop below one tick"); a delay line
+beside a nested region (the cut tick, as beside a lagged `inlet~`; NB1 built takes a `tabsend~` window or a transform
+of the owner beside it, as beside a lagged `inlet~`), and a nested region whose owner is or is inside a lagged canvas;
+`bang~` and every class `check_sub_tick` refuses in the canvas or below it (the inner canvas holds the
 intersection of the region classes and the canvas-below-one-tick classes, as SW1's does); a nested region inside
 another nested region, and a canvas below one tick inside a nested region; a bang into a nested `switch~`
 (`SWITCH_BANG_REFUSAL`) and a `set` (`SWITCH_SET_REFUSAL`).
@@ -2667,6 +2669,35 @@ and `docs/STATUS.md` / `docs/OBJECTS.md` moved together).
   addressing of NB1 then reads the rotated window Pd reads. Rows: `p385_sw32`, `p385_sw128`, `p385_swr`. Done when the
   rows pass; a `switch~` with an overlap or a hop below `N` keeps its refusal.
 
+**NB1 built.** A `block~ M` (`M > 64` a power of two, overlap 1, no resampling, no offset: `nest::nest_region_m`) in a
+canvas below one tick is a region whose `Shape::owner` is the owner's `N` (`nest::region_owner`; 64 for every other
+region), taken by `check_sub_tick`'s nest walk. One change from the design above: `reg<R>_slot` counts ticks modulo
+`M / 64`, as a root region's, not owner runs. `P = M / N` is a multiple of `64 / N`, so a due run is always the owner's
+first of a tick, where Pd's owner-run phase and the tick slot are 0 together; the window (from word `64 (t + 1) mod M`,
+oldest first), the add head and the output read stay the root region's, and `emit` changes only the inlet store: tick
+sample `s` at word `(64 t + s + 64 - N) mod M`, the first `N` before the run, the other `64 - N` after it. Every region
+whose owner is 64 keeps its IR. The three hypotheses held: no control-crate change (the value cells are read at the
+region's call, `p385_m128` exact) and no `unit.rs` change (the unit plan places the region at its place in the tick,
+`p385_mix` beside a lagged `inlet~`). Refusals: `nested_refusal`'s first arm is now a block above 64 that is no power
+of two (`block~ 192` in `block~ 8`, "a block that is no power of two is not built there"); `nest::delay_refusal` names
+a nested region as a lagged `inlet~` ("that canvas runs once every `P` runs of its owner as a block unit"); a
+`tabsend~` in a nested region is refused as in a lagged canvas (its run is not the tick's last); and one new arm, a
+nested region whose owner is or is inside a lagged canvas (`block~ 128` in `block~ 8` in `block~ 4`: Pd runs that
+canvas's runs back to back at one run of its own owner, off the grid of the tick's pieces), "whose owner (`block~ 8`)
+is or is inside a `block~ 8` canvas that Pd runs once every 2 runs of its own owner". A nested region in a `switch~`
+canvas is refused first by `lower_switches` (a `block~` inside a `switch~` canvas). A transform or a `tabsend~` window
+of the owner beside a nested region is taken as beside a lagged `inlet~` (both are units of the cut tick), with no row:
+an `rfft~` beside `block~ 128` in `block~ 16` (a probe kept outside this tree) renders as libpd, exact in libpd mode
+and 146 dB in pdlang mode (its FFT kernel); the `tabsend~` window is not measured.
+Rows (`tests/cases/nestreg.mk`, both pd modes, `exact` + `trace`, all bit-exact): `p385_g128`, `p385_l128`,
+`p385_c128`, `p385_c256`, `p385_m128` (the probe's `[delay 1.5 64 samp]` made `[delay 2]`, the same 96 samples: the pd
+modes refuse a sample unit, and Pd's render is the same), `p385_mix`; `nestmn.mk`, `swnest.mk` and `subtick.mk` pass
+unchanged. Unit tests (`unit/subtick_tests.rs`): a pass-through `block~ 128` in `block~ 8` lags the ramp 120 samples;
+`block~ 192` in `block~ 8`, a delay line beside a nested region and a nested region in a lagged canvas are refused.
+For the later steps: NB2 with a hop `H < 64` (`H = N` among them) runs more than once a tick, at owner runs past the first, so
+its store is split per owner run (store piece `i`, run, read piece `i`) and its slot counts owner runs as designed
+above; NB4's on at a misaligned tick runs at a piece past the first too, so it needs that owner-run slot as well.
+
 Not designed here, each refused by its own text today and named with what it needs: a delay line beside a lagged
 `inlet~` or a nested region (the cut tick's segments read every line before any is written: each line's ring would be
 written in the segment of its `delwrite~` and read in a later one, by Pd's sort order across the cut); a message into a
@@ -2686,7 +2717,7 @@ canvas's boxes: a control edge beside the lag unit); and a `bang~` in a nested r
 | Resampling with overlap above 1, or inside a `switch~` | no corpus row; the ring heads of 9.2 and the resampler state interact untested |
 | An offset argument (`region.rs:698-699`) | no corpus row; shifts the phase of the bash (`d_ugen.c:1130-1158`) |
 | A root-canvas `block~` / `switch~` | the root is the patch's own tick (`BLOCK_REBLOCK_REFUSAL`, `switch.rs:306`) |
-| Two `switch~` / `block~` in a canvas, nested reblocks | as today (`region.rs` `check`); inside a canvas below one tick, a `block~ M > 64`, an overlap and a `switch~` are designed in 9.7 (NB1-NB4) |
+| Two `switch~` / `block~` in a canvas, nested reblocks | as today (`region.rs` `check`); inside a canvas below one tick, a `block~ M > 64` that is a power of two with overlap 1 is built (9.7, NB1), an overlap and a `switch~` are designed there (NB2-NB4) |
 
 ### 9.5 Risks
 

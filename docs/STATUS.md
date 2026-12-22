@@ -879,7 +879,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `lop~` `rpole~` `cpole~` in a `block~ N` canvas below one tick: `PD_BIGORSMALL` flush after each N-sample run, as Pd | PASS |
 | In a `block~ N` canvas below one tick: a plain sub-patch or abstraction (at N), a `block~ M` canvas with M <= N (at M) | PASS |
 | In a `block~ N` canvas below one tick: a `block~ M` canvas with N < M <= 64, once every M / N runs, its `inlet~` M - N samples late | PASS |
-| In a `block~ N` canvas below one tick: a `block~` above 64, a delay line or a message beside a late `inlet~`, a `switch~` in a sub-patch | refused |
+| In a `block~ N` canvas below one tick: a `block~ M` canvas with M > 64 a power of two, overlap 1: a region, its `inlet~` M - N samples late | PASS |
+| In a `block~ N` canvas below one tick: a `block~` above 64 not 2^k or overlapping, a delay line beside it or a late `inlet~`, a `switch~` | refused |
 | In a `block~ N` canvas below one tick: a `vd~` / `delread4~` sorted after its `delwrite~`, lag `clamp(delay, 1, c_n - N)` | PASS |
 | `fft~` `ifft~` `rfft~` `rifft~` in a `block~ N` canvas below one tick, N >= 4: 64 / N transforms of N points a tick | PASS |
 | `framp~` in a `block~ N` canvas below one tick, N >= 4 (libpd / pdlang): Pd's loop over each run's N points | PASS |
