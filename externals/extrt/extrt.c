@@ -206,9 +206,9 @@ struct extrt {
     struct pdlang_ext_counts n;
     const void *key;
     t_float sr; int blk;
-    /* the hooks of the running pdlang_ext_call_f or pdlang_ext_call_a (nested calls restore the caller's); at most one
-     * of cout and couta is set */
-    pdlang_ext_print_fn cprint; pdlang_ext_outf_fn cout; pdlang_ext_outa_fn couta; void *callud;
+    /* the hooks of the running pdlang_ext_call_f (nested calls restore the caller's); pdlang_ext_call_a's atom hook is
+     * extrt_couta, below, outside the header so that the block a patch's counts need is the same with it */
+    pdlang_ext_print_fn cprint; pdlang_ext_outf_fn cout; void *callud;
     double systime;
     /* the heap every instance allocates from, the measurements the introspection build reports (heap_hi an offset in
      * S.h; heap_fail counts every pool's refusals), and the two counts pdlang_extrt_heap_stats reports: the heap's
@@ -330,6 +330,10 @@ static struct extrt extrt_refused;
 #define EXTRT_TLS __thread
 #endif
 static EXTRT_TLS struct extrt *extrt_cur = &extrt_refused;
+/* The atom hook of the running pdlang_ext_call_a, 0 outside one: each entry that runs an external's code sets its own
+ * (the float entries 0) and restores the caller's, so at most one of it and the state's `cout` is set while a call
+ * runs. */
+static EXTRT_TLS pdlang_ext_outa_fn extrt_couta;
 #define S (*extrt_cur)
 #define REFUSED (extrt_cur == &extrt_refused)
 /* `magic` of a state a start laid out; any other value (a refused start writes 0) is the refused state */
@@ -1499,7 +1503,7 @@ static void emit(t_outlet *o, t_symbol *sel, int argc, t_atom *argv)
     in = &S.insts[o->inst];
     if (in->inert) return;
     if (S.frame && S.frame->mode == M_PERFORM) in->n_emit_perform++;
-    if (S.couta) {
+    if (extrt_couta) {
         /* the running pdlang_ext_call_a takes floats and symbols: any other atom (a pointer) is a shape no descriptor
          * declares; a message past the buffer is clipped as the float hook clips it */
         float f[PDLANG_EXT_OUTLET_MAX];
@@ -1513,7 +1517,7 @@ static void emit(t_outlet *o, t_symbol *sel, int argc, t_atom *argv)
                 return;
             }
         }
-        S.couta(S.callud, o->inst, o->index, S.frame ? S.frame->mode : M_METHOD, sel ? sel->s_name : "", n, f,
+        extrt_couta(S.callud, o->inst, o->index, S.frame ? S.frame->mode : M_METHOD, sel ? sel->s_name : "", n, f,
             anysym ? nm : 0);
         return;
     }
@@ -2426,10 +2430,10 @@ void pdlang_ext_perform_f(BLOCK_ARG void *ud, pdlang_ext_outf_fn outf, int inst)
     pdlang_ext_outa_fn oa;
     void *oud;
     ENTER;
-    oo = S.cout; oa = S.couta; oud = S.callud;
-    S.cout = outf; S.couta = 0; S.callud = ud;
+    oo = S.cout; oa = extrt_couta; oud = S.callud;
+    S.cout = outf; extrt_couta = 0; S.callud = ud;
     perform_on(inst);
-    S.cout = oo; S.couta = oa; S.callud = oud;
+    S.cout = oo; extrt_couta = oa; S.callud = oud;
     LEAVE;
 }
 
@@ -2520,15 +2524,15 @@ static int call_f_on(void *ud, pdlang_ext_outf_fn outf, pdlang_ext_print_fn pr, 
     t_atom a[PDLANG_EXT_CALL_MAX];
     int i, r;
     pdlang_ext_outf_fn oo = S.cout;
-    pdlang_ext_outa_fn oa = S.couta;
+    pdlang_ext_outa_fn oa = extrt_couta;
     pdlang_ext_print_fn op = S.cprint;
     void *oud = S.callud;
     if (argc < 0) argc = 0;
     if (argc > PDLANG_EXT_CALL_MAX) return 0;
     for (i = 0; i < argc; i++) SETFLOAT(&a[i], (t_float)argv[i]);
-    S.cout = outf; S.couta = 0; S.cprint = pr; S.callud = ud;
+    S.cout = outf; extrt_couta = 0; S.cprint = pr; S.callud = ud;
     r = pdlang_ext_call(inst, method, argc, a);
-    S.cout = oo; S.couta = oa; S.cprint = op; S.callud = oud;
+    S.cout = oo; extrt_couta = oa; S.cprint = op; S.callud = oud;
     return r;
 }
 int pdlang_ext_call_f(BLOCK_ARG void *ud, pdlang_ext_outf_fn outf, pdlang_ext_print_fn pr, int inst, int method, int argc,
@@ -2555,18 +2559,18 @@ static int call_atoms_on(void *ud, pdlang_ext_outf_fn outf, pdlang_ext_outa_fn o
     t_atom a[PDLANG_EXT_CALL_MAX];
     int i, r;
     pdlang_ext_outf_fn oo = S.cout;
-    pdlang_ext_outa_fn oa = S.couta;
+    pdlang_ext_outa_fn oa = extrt_couta;
     pdlang_ext_print_fn op = S.cprint;
     void *oud = S.callud;
     if (argc < 0) argc = 0;
     if (argc > PDLANG_EXT_CALL_MAX || pdlang_extrt_inert(0, inst) || method < 0) return 0;
-    S.cout = outf; S.couta = outa; S.cprint = pr; S.callud = ud;
+    S.cout = outf; extrt_couta = outa; S.cprint = pr; S.callud = ud;
     for (i = 0; i < argc; i++) {
         if (syms && syms[i]) SETSYMBOL(&a[i], gensym(syms[i]));
         else SETFLOAT(&a[i], argv ? (t_float)argv[i] : 0);
     }
     r = pdlang_ext_call(inst, method, argc, a);
-    S.cout = oo; S.couta = oa; S.cprint = op; S.callud = oud;
+    S.cout = oo; extrt_couta = oa; S.cprint = op; S.callud = oud;
     return r;
 }
 static int call_fs_on(void *ud, pdlang_ext_outf_fn outf, pdlang_ext_print_fn pr, int inst, int method, int argc,
@@ -2702,14 +2706,14 @@ static int clock_fire_f_on(void *ud, pdlang_ext_outf_fn outf, pdlang_ext_print_f
     int r;
     t_clock *c = clock_of(inst, n);
     pdlang_ext_outf_fn oo = S.cout;
-    pdlang_ext_outa_fn oa = S.couta;
+    pdlang_ext_outa_fn oa = extrt_couta;
     pdlang_ext_print_fn op = S.cprint;
     void *oud = S.callud;
     if (!c || pdlang_extrt_inert(0, inst)) return 0;
     c->settime = 0; /* due: pdlang_ext_clock_fire runs a set clock only */
-    S.cout = outf; S.couta = 0; S.cprint = pr; S.callud = ud;
+    S.cout = outf; extrt_couta = 0; S.cprint = pr; S.callud = ud;
     r = pdlang_ext_clock_fire(inst, n);
-    S.cout = oo; S.couta = oa; S.cprint = op; S.callud = oud;
+    S.cout = oo; extrt_couta = oa; S.cprint = op; S.callud = oud;
     return r;
 }
 int pdlang_ext_clock_fire_f(BLOCK_ARG void *ud, pdlang_ext_outf_fn outf, pdlang_ext_print_fn pr, int inst, int n)
