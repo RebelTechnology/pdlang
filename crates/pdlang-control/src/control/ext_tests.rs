@@ -1022,15 +1022,15 @@ fn a_format_value_that_is_not_a_positive_integer_is_refused() {
 #[test]
 fn a_newer_format_is_refused_before_any_key_check() {
     for (v, shown) in [
-        ("17", "17"),
-        ("0017", "0017"),
+        ("18", "18"),
+        ("0018", "0018"),
         ("99999999999999999999", "99999999999999999999"),
     ] {
         let text = format!("frobnicate 1\n{}format {}\n", text_of("pfxavg~"), v);
         assert_eq!(
             parse_descriptor(&text).unwrap_err().text(),
             format!(
-                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (16): a newer pdlang \
+                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (17): a newer pdlang \
                  reads it",
                 shown
             )
@@ -5174,7 +5174,7 @@ fn an_outshapes_line_gives_each_outlets_messages() {
     ))
     .unwrap();
     let shape = |sel: &str, n: usize| OutShape {
-        sel: sel.to_string(),
+        sel: OutSel::Const(sel.to_string()),
         atoms: vec![OutAtom::Floats(n)],
     };
     assert_eq!(
@@ -5269,6 +5269,53 @@ fn an_outshapes_line_gives_each_outlets_messages() {
     );
 }
 
+/// The format-17 selector classes of an `outshapes` shape: `(s)` the name the class was given (symbol2any's echo),
+/// `(n)` one it makes (a shape that makes a symbol); any other selector holding `(` or `)` is refused, and so is a
+/// class in a descriptor below format 17, on its `outshapes` line or a `letshapes` row's.
+#[test]
+fn an_outshapes_selector_class_is_of_format_17() {
+    let f17 = |line: &str| {
+        float2bits_text(line).replace("format             16", "format             17")
+    };
+    let c = parse_descriptor(&f17("0=bang:-,(s):-,(n):f1")).unwrap();
+    let s = &c.outshapes[0].1;
+    assert_eq!(
+        s.iter().map(|x| x.sel.clone()).collect::<Vec<_>>(),
+        vec![
+            OutSel::Const("bang".to_string()),
+            OutSel::Given,
+            OutSel::Made
+        ]
+    );
+    assert_eq!(
+        s.iter()
+            .map(|x| (x.given_sel(), x.makes_symbol()))
+            .collect::<Vec<_>>(),
+        vec![(false, false), (true, false), (false, true)]
+    );
+    for line in ["0=(x):-", "0=(s:-", "0=a(s):-", "0=(s)):-"] {
+        let e = parse_descriptor(&f17(line)).unwrap_err().into_text();
+        assert!(
+            e.contains("key `outshapes`") && e.contains("an entry is"),
+            "{}: {}",
+            line,
+            e
+        );
+    }
+    for line in ["0=(s):-", "0=(n):-"] {
+        let e = parse_descriptor(&float2bits_text(line))
+            .unwrap_err()
+            .into_text();
+        assert!(
+            e.contains("key `outshapes`")
+                && e.contains("is of format 17, and the descriptor declares format 16"),
+            "{}: {}",
+            line,
+            e
+        );
+    }
+}
+
 /// ELSE's `factor` and `listspread` descriptors as the generator writes them (pdlang-else's `descriptors/`): factor's
 /// one outlet has 25 shapes, a float and a list of each length 1 to 24; listspread's `outshapes` line, after its
 /// `letshapes` line, is read before the rows, each of which has its own over its outlets (a float and a bang from
@@ -5304,7 +5351,7 @@ fn factors_and_listspreads_outshapes_as_generated() {
     let (o, shapes) = &factor.outshapes[0];
     let got: std::collections::BTreeSet<(String, usize)> = shapes
         .iter()
-        .map(|s| (s.sel.clone(), s.floats().unwrap()))
+        .map(|s| (s.sel.to_string(), s.floats().unwrap()))
         .collect();
     let want = std::iter::once(("float".to_string(), 1))
         .chain((1..=24).map(|n| ("list".to_string(), n)))

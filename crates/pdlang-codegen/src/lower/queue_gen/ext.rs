@@ -19,7 +19,7 @@ use super::{
     FunctionValue, Linkage, Module, PointerValue, QGen, QLayout, QP_CUR,
 };
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FloatValue};
-use pdlang_control::control::{ExtClass, QExtArm, QExtClock, EXT_CLOCK_METHOD, QV};
+use pdlang_control::control::{ExtClass, QExtArm, QExtClock, QExtSel, EXT_CLOCK_METHOD, QV};
 use pdlang_front::ids::OutletIdx;
 use std::collections::HashMap;
 
@@ -336,7 +336,28 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             if let Some(ns) = floats_only {
                 both = b.build_and(both, ns, "xo.mn").unwrap();
             }
-            if let Some(s) = &a.sel {
+            let mut given = None;
+            if let Some(QExtSel::Given) = &a.sel {
+                // any selector, no byte compared: its id by the search of the sorted index, a name the table lacks
+                // to `next` (and so to the drop)
+                let look = llctx.append_basic_block(f, "xo.look");
+                b.build_conditional_branch(both, look, next).unwrap();
+                b.position_at_end(look);
+                let search = super::qsym_search(self.module, b, &self.q.syms);
+                let sel = f.get_nth_param(4).unwrap().into_pointer_value();
+                let id = b
+                    .build_call(search, &[sel.into()], "xo.id")
+                    .unwrap()
+                    .try_as_basic_value()
+                    .basic()
+                    .expect("an i32")
+                    .into_int_value();
+                let hit = b
+                    .build_int_compare(inkwell::IntPredicate::SGE, id, i32t.const_zero(), "xo.hit")
+                    .unwrap();
+                b.build_conditional_branch(hit, run, next).unwrap();
+                given = Some(id);
+            } else if let Some(QExtSel::Const(s)) = &a.sel {
                 // the selector: each byte of `s` and its NUL against the message's, the first difference to `next`
                 let mut chk = llctx.append_basic_block(f, "xo.sel");
                 b.build_conditional_branch(both, chk, next).unwrap();
@@ -370,6 +391,11 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             }
             b.position_at_end(run);
             let mut loc: HashMap<u32, FloatValue<'ctx>> = HashMap::new();
+            if let Some(id) = given {
+                // the run-time selector's id, held as its f32 value (QAtom::Id)
+                let v = b.build_unsigned_int_to_float(id, f32t, "xo.idf").unwrap();
+                loc.insert(a.param, v);
+            }
             for i in 0..a.nfloats {
                 // SAFETY: i < argc, which the match above checked.
                 let p = unsafe {

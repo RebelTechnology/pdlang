@@ -3267,9 +3267,13 @@ fn symatoms_admit_a_constant_name_into_the_symbol_and_anything_slots() {
         resolve_ext_atoms(&c, &[], &[f(3.0)]),
         Ok(Some((1, vec![QV::K(3.0)], Vec::new())))
     );
+    // `symbol` of no atom: the empty symbol, as Pd calls the slot with `&s_`
+    assert_eq!(
+        resolve_ext_atoms(&c, &[], &[s("symbol")]),
+        Ok(Some((2, vec![QV::K(0.0)], vec![Some(String::new())])))
+    );
     for msg in [
         vec![s("foo"), s("bar")],
-        vec![s("symbol")],
         vec![s("symbol"), f(1.0)],
         vec![s("symbol"), s("a"), s("b")],
         vec![s("symbol"), QAtom::Id(QV::K(1.0))],
@@ -3399,6 +3403,14 @@ fn f2b_prints(q: &QueuePlan) -> Vec<String> {
         .collect()
 }
 
+/// The selector of an arm: its constant, `(s)` for the given one ([`QExtSel::Given`]), None for an arm of none.
+fn arm_sel(a: &QExtArm) -> Option<&str> {
+    a.sel.as_ref().map(|s| match s {
+        QExtSel::Const(c) => c.as_str(),
+        QExtSel::Given => "(s)",
+    })
+}
+
 /// `n` floats `0` with a `1` at each of `ones`, as Pd's print shows them.
 fn bits_text(n: usize, ones: &[usize]) -> String {
     (0..n)
@@ -3435,7 +3447,7 @@ fn float2bits_outlet_has_an_arm_per_shape_with_its_selector() {
                 QStmt::ExtCall { method, arms, .. } => Some((
                     *method,
                     arms.iter()
-                        .map(|a| (a.outlet.index(), a.sel.as_deref(), a.nfloats))
+                        .map(|a| (a.outlet.index(), arm_sel(a), a.nfloats))
                         .collect(),
                 )),
                 _ => None,
@@ -3494,6 +3506,186 @@ fn an_outshape_with_a_made_symbol_is_refused_by_name() {
                      #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
         let q = queue(&pt(alone, mode)).unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
         assert_eq!(ext_calls_of(&q), vec![(5, vec![])], "{:?}", mode);
+    }
+}
+
+/// ELSE's `symbol2any` descriptor (pdlang-else's `descriptors/symbol2any.desc`: format 17, its `symatoms` line and
+/// its `outshapes` line, whose outlet sends a bang or the name it was given as the selector), registered from a
+/// directory of its own (once per process).
+fn symbol2any_class() {
+    static DONE: std::sync::Once = std::sync::Once::new();
+    DONE.call_once(|| {
+        let d = std::env::temp_dir().join(format!("pdlang_ext_q_s2a_{}", std::process::id()));
+        std::fs::create_dir_all(&d).expect("temp dir");
+        let text = "format             17\nclass              symbol2any\nsetup              symbol2any_setup\n\
+                    library            test\npd                 0.56-5 f009fd8d  extrt 1\n\
+                    creation           (none)\ninlets             c\noutlets            c:anything\n\
+                    methods            bang symbol\nsize               80\nheap_ctor          const 256\n\
+                    heap_msg           256\nclocks             0\nalloc_in_perform   no\nemits_from_perform no\n\
+                    variadic           none\nsends              bang=0:1 symbol=0:1\nsymatoms           symbol=0\n\
+                    outshapes          0=bang:-,(s):-\n";
+        std::fs::write(d.join("symbol2any.desc"), text).expect("write");
+        ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], &["symbol2any"])
+            .expect("loads");
+    });
+}
+
+/// symbol2any run as its C runs (ELSE's `symbol2any.c`): a bang, and the empty symbol, send a bang; a name sends
+/// itself as the selector of no atom (`outlet_anything(name, 0)`; the names the plan admits are none `strtod` reads).
+struct S2a;
+
+impl ExtHost for S2a {
+    fn call(&mut self, _inst: u32, _method: u32, _args: &[f32]) -> Vec<(u32, Vec<f32>)> {
+        panic!("a call with an arm of a selector runs on call_sel")
+    }
+
+    fn call_sel(
+        &mut self,
+        _inst: u32,
+        method: u32,
+        _args: &[f32],
+        syms: &[Option<String>],
+    ) -> Vec<(u32, Option<String>, Vec<f32>)> {
+        let bang = vec![(0, Some("bang".to_string()), Vec::new())];
+        match (method, syms.first()) {
+            (0, _) => bang,
+            (2, Some(Some(s))) if !s.is_empty() => vec![(0, Some(s.clone()), Vec::new())],
+            (2, _) => bang,
+            m => panic!("symbol2any has no call {:?}", m),
+        }
+    }
+}
+
+/// The prints of the reference machine running `q` against symbol2any over one tick.
+fn s2a_prints(q: &QueuePlan) -> Vec<String> {
+    q.run_ext(48000.0, 64, &mut S2a)
+        .into_iter()
+        .map(|(_, label, atoms)| {
+            let v: Vec<String> = atoms
+                .iter()
+                .map(|a| match a {
+                    TVal::F(f) => format!("{}", f),
+                    TVal::S(s) => s.clone(),
+                    TVal::Bang => "bang".to_string(),
+                })
+                .collect();
+            format!("{}: {}", label, v.join(" "))
+        })
+        .collect()
+}
+
+/// `[loadbang] -> [msg] -> [symbol2any] -> <downstream>`: the patch text of `msg` into symbol2any, its outlet into
+/// box 3, the first of `down` (boxes and their connections).
+fn s2a_patch(msg: &str, down: &str) -> String {
+    format!(
+        "#X obj 0 0 loadbang;\n#X msg 0 0 {};\n#X obj 0 0 symbol2any;\n{}#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+         #X connect 2 0 3 0;\n",
+        msg, down
+    )
+}
+
+/// A connection from symbol2any's outlet, whose `outshapes` entry gives a bang and the given selector (`(s):-`), has
+/// an arm of each: the constant `bang` and the given one ([`QExtSel::Given`]), and the plan's symbol table holds the
+/// names the box is sent. The reference machine runs the given arm with the name's id as the selector, so `[print
+/// s2a]` prints `foo` as Pd prints `[foo(`, a `[route foo bar]` downstream takes `foo` and `bar` and rejects `baz`, and
+/// `[t a a]` sends `foo` on from both outlets, right first. In both pd modes.
+#[test]
+fn symbol2any_sends_the_name_it_is_given_as_the_selector() {
+    symbol2any_class();
+    let print = "#X obj 0 0 print s2a;\n";
+    let route = "#X obj 0 0 route foo bar;\n#X obj 0 0 print foo;\n#X obj 0 0 print bar;\n\
+                 #X obj 0 0 print rej;\n#X connect 3 0 4 0;\n#X connect 3 1 5 0;\n#X connect 3 2 6 0;\n";
+    let tee = "#X obj 0 0 t a a;\n#X obj 0 0 print left;\n#X obj 0 0 print right;\n\
+               #X connect 3 0 4 0;\n#X connect 3 1 5 0;\n";
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let q = queue(&pt(&s2a_patch("symbol foo \\, bang", print), mode))
+            .unwrap_or_else(|e| panic!("{:?}: does not lower: {}", mode, e));
+        // each arm of a call: its outlet, its selector, its count
+        type ShapeArms<'a> = Vec<(usize, Option<&'a str>, u32)>;
+        let calls: Vec<(u32, ShapeArms)> = q.targets[0]
+            .body
+            .iter()
+            .filter_map(|s| match s {
+                QStmt::ExtCall { method, arms, .. } => Some((
+                    *method,
+                    arms.iter()
+                        .map(|a| (a.outlet.index(), arm_sel(a), a.nfloats))
+                        .collect(),
+                )),
+                _ => None,
+            })
+            .collect();
+        let arms = vec![(0, Some("bang"), 0), (0, Some("(s)"), 0)];
+        assert_eq!(calls, vec![(2, arms.clone()), (0, arms)], "{:?}", mode);
+        assert!(
+            q.syms.iter().any(|s| s == "foo"),
+            "{:?}: {:?}",
+            mode,
+            q.syms
+        );
+        assert_eq!(s2a_prints(&q), vec!["s2a: foo", "s2a: bang"], "{:?}", mode);
+        let q = queue(&pt(
+            &s2a_patch("symbol baz \\, symbol foo \\, symbol bar", route),
+            mode,
+        ))
+        .unwrap_or_else(|e| panic!("{:?}: route: {}", mode, e));
+        assert_eq!(
+            s2a_prints(&q),
+            vec!["rej: baz", "foo: bang", "bar: bang"],
+            "{:?}",
+            mode
+        );
+        let q = queue(&pt(&s2a_patch("symbol foo", tee), mode))
+            .unwrap_or_else(|e| panic!("{:?}: t: {}", mode, e));
+        assert_eq!(
+            s2a_prints(&q),
+            vec!["right: foo", "left: foo"],
+            "{:?}",
+            mode
+        );
+    }
+}
+
+/// The empty symbol (`[symbol(`, no atom) calls symbol2any's `symbol` with the empty name, which sends a bang.
+#[test]
+fn symbol2any_sends_a_bang_for_the_empty_symbol() {
+    symbol2any_class();
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let q = queue(&pt(
+            &s2a_patch("symbol \\, bang", "#X obj 0 0 print s2a;\n"),
+            mode,
+        ))
+        .unwrap_or_else(|e| panic!("{:?}: does not lower: {}", mode, e));
+        assert_eq!(s2a_prints(&q), vec!["s2a: bang", "s2a: bang"], "{:?}", mode);
+    }
+}
+
+/// A name symbol2any's echo would send on but the plan cannot (one Pd's message text would not read back as that
+/// selector, a selector Pd files in a slot of its own, one `strtod` reads as a float, which the C sends as a float) is
+/// refused by name, as a symbol the class makes: a space, `float`, `inf`, `1x`; a name past the class's `heap_msg`
+/// too (the copy the C makes). A name of letters, digits, `_`, `-` and `.` is sent on.
+#[test]
+fn symbol2any_refuses_a_name_its_echo_cannot_send() {
+    symbol2any_class();
+    let print = "#X obj 0 0 print s2a;\n";
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let long = "a".repeat(255);
+        let longer = "a".repeat(256);
+        for name in ["foo\\ 1", "float", "inf", "NaN", "1x", "list", &longer] {
+            let e = refusal(&pt(&s2a_patch(&format!("symbol {}", name), print), mode));
+            assert!(
+                e.contains("`symbol2any`") && e.contains(PD_EXT_OUTLET_MADE_REFUSAL),
+                "{:?}: {}: {}",
+                mode,
+                name,
+                e
+            );
+        }
+        for name in ["a_b-c.d", "_x", &long] {
+            let q = queue(&pt(&s2a_patch(&format!("symbol {}", name), print), mode))
+                .unwrap_or_else(|e| panic!("{:?}: {}: {}", mode, name, e));
+            assert_eq!(s2a_prints(&q), vec![format!("s2a: {}", name)], "{:?}", mode);
+        }
     }
 }
 
@@ -3575,7 +3767,7 @@ fn a_listspread_3_box_has_its_rows_arms_on_outlets_0_to_2() {
             .filter_map(|s| match s {
                 QStmt::ExtCall { arms, .. } => Some(
                     arms.iter()
-                        .map(|a| (a.outlet.index(), a.sel.as_deref(), a.nfloats))
+                        .map(|a| (a.outlet.index(), arm_sel(a), a.nfloats))
                         .collect(),
                 ),
                 _ => None,

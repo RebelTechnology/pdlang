@@ -625,6 +625,134 @@ pub(super) fn build_qsym_lookup<'ctx>(
     f
 }
 
+/// The function [`qsym_search`] builds.
+pub(super) const QSYM_SEARCH: &str = "pdlang_q_symfind";
+
+/// `pdlang_q_symfind(const char *s) -> i32`, internal, built once per module: the id of the string `s` in the plan's
+/// symbol table `syms` ([`qsym_globals`]), -1 when no id has it, by a binary search over `pdlang_qsymsort`, a private
+/// constant `u32` array of the ids sorted by their strings' bytes (unsigned, a shorter string first where one is the
+/// other's start: `strcmp`'s order), each probe compared byte by byte up to the first difference or the NUL, no libc
+/// (docs/DESIGN-externals.md 2.13). Only a module with an arm of the given selector calls it, so no other module holds
+/// the index.
+pub(super) fn qsym_search<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    syms: &[String],
+) -> FunctionValue<'ctx> {
+    if let Some(f) = module.get_function(QSYM_SEARCH) {
+        return f;
+    }
+    let llctx = module.get_context();
+    let (i8t, i32t) = (llctx.i8_type(), llctx.i32_type());
+    let ptrt = llctx.ptr_type(AddressSpace::default());
+    let mut order: Vec<usize> = (0..syms.len()).collect();
+    order.sort_by(|a, b| syms[*a].as_bytes().cmp(syms[*b].as_bytes()));
+    let sty = i32t.array_type(order.len() as u32);
+    let sorted: Vec<IntValue<'ctx>> = order
+        .iter()
+        .map(|k| i32t.const_int(*k as u64, false))
+        .collect();
+    let gs = module.add_global(sty, None, "pdlang_qsymsort");
+    gs.set_initializer(&i32t.const_array(&sorted));
+    gs.set_constant(true);
+    gs.set_linkage(Linkage::Private);
+    let ((gb, bty), (go, oty)) = qsym_globals(module, syms);
+    let f = module.add_function(
+        QSYM_SEARCH,
+        i32t.fn_type(&[ptrt.into()], false),
+        Some(Linkage::Internal),
+    );
+    let saved = builder.get_insert_block();
+    let s = f.get_nth_param(0).unwrap().into_pointer_value();
+    let bb = |name: &str| llctx.append_basic_block(f, name);
+    let (entry, bhead, bmid, bcmp, beq, bcont) = (
+        bb("entry"),
+        bb("head"),
+        bb("mid"),
+        bb("cmp"),
+        bb("eq"),
+        bb("cont"),
+    );
+    let (bdiff, blt, bgt, bhit, bnone) = (bb("diff"), bb("lt"), bb("gt"), bb("hit"), bb("none"));
+    let zero = i32t.const_zero();
+    let one = i32t.const_int(1, false);
+    builder.position_at_end(entry);
+    builder.build_unconditional_branch(bhead).unwrap();
+    // [lo, hi): the positions of the sorted index still possible
+    builder.position_at_end(bhead);
+    let lo = builder.build_phi(i32t, "lo").unwrap();
+    let hi = builder.build_phi(i32t, "hi").unwrap();
+    let (lov, hiv) = (
+        lo.as_basic_value().into_int_value(),
+        hi.as_basic_value().into_int_value(),
+    );
+    let more = builder
+        .build_int_compare(IntPredicate::ULT, lov, hiv, "more")
+        .unwrap();
+    builder.build_conditional_branch(more, bmid, bnone).unwrap();
+    builder.position_at_end(bmid);
+    let sum = builder.build_int_add(lov, hiv, "sum").unwrap();
+    let mid = builder.build_right_shift(sum, one, false, "m").unwrap();
+    // SAFETY: lo <= m < hi <= the index's length, and each id of the index is one of the table's.
+    let ip = unsafe { builder.build_in_bounds_gep(sty, gs.as_pointer_value(), &[zero, mid], "ip") }
+        .unwrap();
+    let id = builder.build_load(i32t, ip, "id").unwrap().into_int_value();
+    let op = unsafe { builder.build_in_bounds_gep(oty, go.as_pointer_value(), &[zero, id], "op") }
+        .unwrap();
+    let off = builder
+        .build_load(i32t, op, "off")
+        .unwrap()
+        .into_int_value();
+    builder.build_unconditional_branch(bcmp).unwrap();
+    // i: the byte compared
+    builder.position_at_end(bcmp);
+    let i = builder.build_phi(i32t, "i").unwrap();
+    let iv = i.as_basic_value().into_int_value();
+    // SAFETY: the runtime's NUL-terminated string, read up to the first byte that differs from the table's string
+    // or its NUL; the table's string is NUL-terminated inside the blob.
+    let ap = unsafe { builder.build_in_bounds_gep(i8t, s, &[iv], "ap") }.unwrap();
+    let a = builder.build_load(i8t, ap, "a").unwrap().into_int_value();
+    let oi = builder.build_int_add(off, iv, "oi").unwrap();
+    let tp = unsafe { builder.build_in_bounds_gep(bty, gb.as_pointer_value(), &[zero, oi], "tp") }
+        .unwrap();
+    let t = builder.build_load(i8t, tp, "t").unwrap().into_int_value();
+    let same = builder
+        .build_int_compare(IntPredicate::EQ, a, t, "same")
+        .unwrap();
+    builder.build_conditional_branch(same, beq, bdiff).unwrap();
+    builder.position_at_end(beq);
+    let end = builder
+        .build_int_compare(IntPredicate::EQ, a, i8t.const_zero(), "end")
+        .unwrap();
+    builder.build_conditional_branch(end, bhit, bcont).unwrap();
+    builder.position_at_end(bcont);
+    let i1 = builder.build_int_add(iv, one, "i1").unwrap();
+    builder.build_unconditional_branch(bcmp).unwrap();
+    i.add_incoming(&[(&zero, bmid), (&i1, bcont)]);
+    // the first byte that differs orders the two strings (a NUL first: the shorter one)
+    builder.position_at_end(bdiff);
+    let less = builder
+        .build_int_compare(IntPredicate::ULT, a, t, "less")
+        .unwrap();
+    builder.build_conditional_branch(less, blt, bgt).unwrap();
+    builder.position_at_end(blt);
+    builder.build_unconditional_branch(bhead).unwrap();
+    builder.position_at_end(bgt);
+    let mid1 = builder.build_int_add(mid, one, "m1").unwrap();
+    builder.build_unconditional_branch(bhead).unwrap();
+    let n = i32t.const_int(order.len() as u64, false);
+    lo.add_incoming(&[(&zero, entry), (&lov, blt), (&mid1, bgt)]);
+    hi.add_incoming(&[(&n, entry), (&mid, blt), (&hiv, bgt)]);
+    builder.position_at_end(bhit);
+    builder.build_return(Some(&id)).unwrap();
+    builder.position_at_end(bnone);
+    builder.build_return(Some(&i32t.const_all_ones())).unwrap();
+    if let Some(b) = saved {
+        builder.position_at_end(b);
+    }
+    f
+}
+
 /// Code generation of one target body (control::QStmt).
 struct QGen<'a, 'ctx> {
     module: &'a Module<'ctx>,

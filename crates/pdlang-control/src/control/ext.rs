@@ -134,8 +134,12 @@ const KEYS: [(&str, u32); 38] = [
 /// miss what a list of two or more floats sends from a class that sends the list it got; format 14 a `tables method
 /// <selector>` line's `atoms` (the message's atoms that name its tables): a reader of format 13 would refuse the line;
 /// format 15 `symatoms`: a reader of format 14 would refuse a constant name the descriptor admits; format 16
-/// `outshapes`: a reader of format 15 would refuse a connection from an outlet whose messages the line gives.
-const FORMAT_MAX: u32 = 16;
+/// `outshapes`: a reader of format 15 would refuse a connection from an outlet whose messages the line gives; format
+/// 17 an `outshapes` selector class, `(s)` or `(n)` ([`OutSel`]): a reader of format 16 would take it for a literal
+/// selector, which no message matches.
+const FORMAT_MAX: u32 = 17;
+/// The format of an `outshapes` shape whose selector is `(s)` or `(n)`.
+const OUTSHAPES_SEL_FORMAT: u32 = 17;
 
 /// The selectors `class_addbang` .. `class_addanything` file in a fixed slot of the runtime's class, in its method-index
 /// order.
@@ -3855,6 +3859,29 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
         cls.letshapes =
             parse_letshapes(get("letshapes")?, &cls).map_err(|e| refuse("letshapes", e.text()))?;
     }
+    let sel_class = |shapes: &[(usize, Vec<OutShape>)]| {
+        shapes
+            .iter()
+            .any(|(_, ss)| ss.iter().any(|s| !matches!(s.sel, OutSel::Const(_))))
+    };
+    if desc_format < OUTSHAPES_SEL_FORMAT {
+        let key = if sel_class(&cls.outshapes) {
+            Some("outshapes")
+        } else if cls.letshapes.iter().any(|r| sel_class(&r.outshapes)) {
+            Some("letshapes")
+        } else {
+            None
+        };
+        if let Some(key) = key {
+            return Err(refuse(
+                key,
+                &format!(
+                    "a `(s)` or `(n)` selector is of format {}, and the descriptor declares format {}",
+                    OUTSHAPES_SEL_FORMAT, desc_format
+                ),
+            ));
+        }
+    }
     if vals.iter().any(|(k, _)| *k == "listsends") {
         cls.listsends =
             parse_listsends(get("listsends")?, &cls).map_err(|e| refuse("listsends", e.text()))?;
@@ -3885,16 +3912,49 @@ pub enum OutAtom {
     Made(usize),
 }
 
+/// The selector of an `outshapes` shape (format 17 adds the two classes).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OutSel {
+    /// A constant of the class's C: Pd's `bang`, `float`, `symbol`, `list`, or an `anything`'s own (`mantissa`).
+    Const(String),
+    /// `(s)`: a symbol the class was given, sent on as the selector (`symbol2any`'s `foo` for `symbol foo`).
+    Given,
+    /// `(n)`: a symbol the class makes at run time, as the selector.
+    Made,
+}
+
+impl OutSel {
+    /// The selector as the descriptor writes it: the constant, `(s)` or `(n)`.
+    pub fn as_str(&self) -> &str {
+        match self {
+            OutSel::Const(s) => s,
+            OutSel::Given => "(s)",
+            OutSel::Made => "(n)",
+        }
+    }
+}
+
+impl std::fmt::Display for OutSel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// One message an outlet sends, as the `outshapes` line gives it: `<selector>:<atoms>`, the atoms runs of
-/// [`OutAtom`] joined by `+` (`mantissa:f23`, `tag:s1+ck+f1`), `-` for none (`bang:-`).
+/// [`OutAtom`] joined by `+` (`mantissa:f23`, `tag:s1+ck+f1`), `-` for none (`bang:-`); the selector a constant or
+/// one of the classes `(s)` and `(n)` ([`OutSel`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OutShape {
-    /// The message's selector: Pd's `bang`, `float`, `symbol`, `list`, or an `anything`'s own.
-    pub sel: String,
+    pub sel: OutSel,
     pub atoms: Vec<OutAtom>,
 }
 
 impl OutShape {
+    /// Whether the selector is one the class was given (`(s)`).
+    pub fn given_sel(&self) -> bool {
+        self.sel == OutSel::Given
+    }
+
     /// The shape's float count when every atom is a float (`Some(0)` for none), else None.
     pub fn floats(&self) -> Option<usize> {
         self.atoms.iter().try_fold(0, |n, a| match a {
@@ -3919,15 +3979,17 @@ impl OutShape {
         self.len() == 0
     }
 
-    /// Whether the class makes one of the shape's symbols at run time (an `n` run).
+    /// Whether the class makes one of the shape's symbols at run time (an `n` run or the `(n)` selector).
     pub fn makes_symbol(&self) -> bool {
-        self.atoms.iter().any(|a| matches!(a, OutAtom::Made(_)))
+        self.sel == OutSel::Made || self.atoms.iter().any(|a| matches!(a, OutAtom::Made(_)))
     }
 }
 
 /// Parse the `outshapes` value ([`ExtClass::outshapes`]) of a class of `outlets` outlets: entries separated by spaces,
-/// each `<outlet>=<shape>[,<shape>...]`, a shape `<selector>:<atoms>` ([`OutShape`]). The refusals name the entry: one
-/// not of that form (an empty selector, or one holding `:`, `=` or `,`; a run not `f<n>`, `s<n>`, `n<n>` with n a
+/// each `<outlet>=<shape>[,<shape>...]`, a shape `<selector>:<atoms>` ([`OutShape`]), the selector `(s)`, `(n)` or a
+/// constant ([`OutSel`]). The refusals name the entry: one
+/// not of that form (an empty selector, or one holding `:`, `=` or `,`, or `(` or `)` but as `(s)` / `(n)`; a run not
+/// `f<n>`, `s<n>`, `n<n>` with n a
 /// positive plain decimal, nor `c<name>`), an outlet past the class's or given twice, a shape given twice on one
 /// outlet, one of more than [`OUTSHAPE_ATOMS_MAX`] atoms, more than [`OUTSHAPES_MAX`] shapes on one outlet.
 fn parse_outshapes(v: &str, outlets: usize) -> Result<Vec<(usize, Vec<OutShape>)>, Diag> {
@@ -3959,6 +4021,13 @@ fn parse_outshapes(v: &str, outlets: usize) -> Result<Vec<(usize, Vec<OutShape>)
             if sel.is_empty() || sel.contains('=') || atoms.contains(':') {
                 return Err(form());
             }
+            // a literal selector never holds `(` or `)` (the writer escapes them), so `(s)` / `(n)` are classes
+            let sel = match sel {
+                "(s)" => OutSel::Given,
+                "(n)" => OutSel::Made,
+                _ if sel.contains(['(', ')']) => return Err(form()),
+                _ => OutSel::Const(sel.to_string()),
+            };
             let mut runs = Vec::new();
             if atoms != "-" {
                 for run in atoms.split('+') {
@@ -3973,10 +4042,7 @@ fn parse_outshapes(v: &str, outlets: usize) -> Result<Vec<(usize, Vec<OutShape>)
                     runs.push(a.ok_or_else(form)?);
                 }
             }
-            let s = OutShape {
-                sel: sel.to_string(),
-                atoms: runs,
-            };
+            let s = OutShape { sel, atoms: runs };
             if s.len() > OUTSHAPE_ATOMS_MAX {
                 return Err(diag!(
                     "`{}`: the shape `{}` has {} atoms, past the {} of one",
