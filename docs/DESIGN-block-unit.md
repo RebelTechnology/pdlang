@@ -2486,7 +2486,9 @@ takes 64 words. Rows (`tests/cases/dsblock.mk`, each patch the probe's own, whos
 `pd.f32` byte for byte): `pdsm_32d2h`, `pdsm_32d2p`, `pdsm_16d4h`, `pdsm_16d4l`, `pdsm_32d2r`, `pdsm_32d2s`, every one
 exact and trace-exact vs libpd in both pd modes. In pdlang mode `pdsm_16d4l`'s `osc~ 1000` takes the `osc-1word`
 kernel at the inner rate (the bound at 12 kHz) and is exact. `pdsm_32d2s` builds on the run-time queue (its
-`samplerate~` is no static control target, `dev route`), as `prsm_128u2r` does.
+`samplerate~` is no static control target, `dev route`), as `prsm_128u2r` does. Release IR of every corpus, probe and
+suite row against the tree before DS1: in libpd and pdlang mode only the six new rows differ (no row lifted or moved),
+in hvcc mode none.
 
 **DS2. Several runs a tick (`N < R`).** `resampling` takes `N < R`; the runs loop is RS2's. Files:
 `lower/unit/region.rs`, `lower/unit/region_tests.rs` (the `block~ 16 1 0.5` refusal becomes a built shape), this
