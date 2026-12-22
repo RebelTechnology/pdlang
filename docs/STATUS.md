@@ -521,6 +521,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A list or float into a C external of a `listsends` entry (ELSE's `unmerge` `sort` `quantizer` `op` `slice`): an arm per outlet and length (pd modes) | PASS |
 | That list into `unmerge` or `slice` with its group-size or count inlet connected, or past the outlet hook's 64 floats | refused |
 | A C external's messages under selectors of its own C, of an `outshapes` entry (ELSE's `float2bits`: `list` of 32 bits; `mantissa`, `exponent`, `sign` after `split`): an arm per shape matching its selector, through `pdlang_ext_call_a` (pd modes) | PASS |
+| ELSE's `factor` (float or list of 1 to 24) and `listspread` (bang / float per outlet, each `letshapes` row's own): shape arms (pd modes) | PASS |
 | A shape with a symbol atom or one the class makes at run time (`outshapes` `s` / `c` / `n`), or reached from a clock or perform routine | refused |
 | A C external's inlet or outlet on another object than the one its constructor returns (ELSE's `op` `pack2` `selector`) | refused |
 | A message into a C external other than a bang, floats or a float method, or a feedback path to the same instance, is refused by name | refused |
