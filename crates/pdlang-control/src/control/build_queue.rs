@@ -4349,10 +4349,10 @@ fn bq_plan(
         .iter()
         .filter_map(|(n, c)| crate::control::line_block(p, *n).map(|b| ((*c), b)))
         .collect();
-    let mut vline_cells: Vec<(usize, CellId, u32)> = sim
+    let mut vline_cells: Vec<(NodeId, CellId, u32)> = sim
         .vline_cell
         .iter()
-        .map(|(n, (c, cap))| ((*n).untyped(), *c, *cap))
+        .map(|(n, (c, cap))| (*n, *c, *cap))
         .collect();
     vline_cells.sort_unstable();
     let mut bp_cells: Vec<(usize, CellId)> = sim
@@ -4384,30 +4384,21 @@ fn bq_plan(
         .map(|(n, c)| ((*n).untyped(), *c))
         .collect();
     biquad_cells.sort_unstable();
-    let mut tabw_cells: Vec<(usize, CellId)> = sim
-        .tabw_cell
-        .iter()
-        .map(|(n, c)| ((*n).untyped(), *c))
-        .collect();
+    let mut tabw_cells: Vec<(NodeId, CellId)> =
+        sim.tabw_cell.iter().map(|(n, c)| (*n, *c)).collect();
     tabw_cells.sort_unstable();
-    let mut tabp_cells: Vec<(usize, CellId)> = sim
-        .tabp_cell
-        .iter()
-        .map(|(n, c)| ((*n).untyped(), *c))
-        .collect();
+    let mut tabp_cells: Vec<(NodeId, CellId)> =
+        sim.tabp_cell.iter().map(|(n, c)| (*n, *c)).collect();
     tabp_cells.sort_unstable();
-    let mut tabo_cells: Vec<(usize, CellId)> = sim
+    let mut tabo_cells: Vec<(NodeId, CellId)> = sim
         .tabo_cell
         .iter()
         .chain(sim.tabsel_cell.iter())
-        .map(|(n, c)| ((*n).untyped(), *c))
+        .map(|(n, c)| (*n, *c))
         .collect();
     tabo_cells.sort_unstable();
-    let mut delr_cells: Vec<(usize, CellId)> = sim
-        .delr_cell
-        .iter()
-        .map(|(n, c)| ((*n).untyped(), *c))
-        .collect();
+    let mut delr_cells: Vec<(NodeId, CellId)> =
+        sim.delr_cell.iter().map(|(n, c)| (*n, *c)).collect();
     delr_cells.sort_unstable();
     let mtabs = sim.mtabs.clone();
     // The narrowed candidate list per `set`-re-targeted signal table object, in node

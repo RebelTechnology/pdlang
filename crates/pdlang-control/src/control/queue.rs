@@ -1072,7 +1072,7 @@ pub struct QueuePlan {
     pub line_blocks: Vec<(CellId, crate::control::LineBlock)>,
     /// libpd / pdlang mode: each queue-driven `vline~` as (node, first cell, segment cap), node order; the signal
     /// loop runs its perform on the cells each sample after the due messages ([`crate::control::vline`]).
-    pub vline_cells: Vec<(usize, CellId, u32)>,
+    pub vline_cells: Vec<(NodeId, CellId, u32)>,
     /// The `bp~` whose centre frequency the queue sets, as (node, first of its three
     /// coefficient cells b0 a1 a2; their init values are written by the signal lowering's init from the
     /// loadbang chain); the biquad reads them each sample. Empty on every earlier queue plan.
@@ -1108,14 +1108,14 @@ pub struct QueuePlan {
     /// sample, after its due messages, the signal side applies a pending command to the writer's phase
     /// (`tabwrite_tilde_start` / `_stop`, d_array.c) and clears it (lower/eval/tabsig.rs). Empty on every earlier
     /// plan and in hvcc mode.
-    pub tabw_cells: Vec<(usize, CellId)>,
+    pub tabw_cells: Vec<(NodeId, CellId)>,
     /// The queue-driven `tabplay~`s (every compat mode: hvcc mode lowers Pd's class), as (node, first of its three cells:
     /// the list's onset and length, then a pending command, 0 none, 1 the list method (`bang` = the empty list, a
     /// float a one-atom list), 2 `stop`), all 0 at init. Each sample, after its due messages and before its signal,
     /// the signal side applies a pending command to the player's phase and limit (`tabplay_tilde_list` / `_stop`,
     /// d_array.c) and clears it (lower/eval/tabsig.rs `tabplay_apply`; at a 64-sample tick start only). Empty on every
     /// earlier plan.
-    pub tabp_cells: Vec<(usize, CellId)>,
+    pub tabp_cells: Vec<(NodeId, CellId)>,
     /// The queue-driven `tabosc4~`s (a control edge into the phase
     /// inlet), as (node, first of its two cells: the phase a float sets (Pd's t_float) and a pending flag, 0 none, 1
     /// set), both 0 at init. A float stores the phase and the flag (the last one before a tick start wins). At the next
@@ -1123,7 +1123,7 @@ pub struct QueuePlan {
     /// to the phase (f32 -> f64, Pd's `tabosc4_tilde_ft1`) and clears the flag (lower/eval/tabsig.rs
     /// `tabosc_apply`); a flag set mid-tick (a pdlang-mode host message at its sample offset) waits for that tick start.
     /// Empty on every earlier plan and in hvcc mode.
-    pub tabo_cells: Vec<(usize, CellId)>,
+    pub tabo_cells: Vec<(NodeId, CellId)>,
     /// The queue-driven `delread~`s (a control edge into the delay-time inlet 0,
     /// [`crate::control::q_delread_target`]), as (node, first of its two cells: the delay in ms a float sets (Pd's
     /// `x_deltime`) and a pending flag, 0 none, 1 set), both 0 at init. A float stores the delay and the flag (the
@@ -1134,7 +1134,7 @@ pub struct QueuePlan {
     /// creation argument, a message with a float first atom stores it and every message sets the flag; at the
     /// message's own sample, before its signal, the signal side re-seeks the reader from the table's write head as
     /// hvcc's libs/pd/delread~.pd does and clears the flag (lower/delay.rs `hv_delread_apply`).
-    pub delr_cells: Vec<(usize, CellId)>,
+    pub delr_cells: Vec<(NodeId, CellId)>,
     /// The narrowed candidate list of each `set`-re-targeted
     /// signal table object (a `tabread~` / `tabread4~` reader or a `tabwrite~` writer), as (node, the ordered names:
     /// own at 0, then the constant-`set` names, then the declared tables the queue's id analysis reaches). It is the

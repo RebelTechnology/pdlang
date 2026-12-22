@@ -1310,7 +1310,7 @@ mod sigset {
         let (_, c) = *q
             .tabo_cells
             .iter()
-            .find(|(node, _)| *node == rd.untyped())
+            .find(|(node, _)| *node == rd)
             .expect("the reader has a selector cell");
         q.run_cell(48000.0, n, c).0
     }

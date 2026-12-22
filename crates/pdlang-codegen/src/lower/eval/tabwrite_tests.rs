@@ -189,7 +189,7 @@ fn queue_commands_and_refusals() {
         .expect("a plan");
     let q = cp.queue.expect("the run-time queue");
     assert_eq!(q.tabw_cells.len(), 1);
-    assert_eq!(q.tabw_cells[0].0, 3);
+    assert_eq!(q.tabw_cells[0].0, pdlang_front::ids::NodeId::new(3));
     for (msg, want) in [
         ("set u", "a `set` message into `tabwrite~`"),
         ("0.5", "a float into `tabwrite~`'s signal inlet"),

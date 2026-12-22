@@ -103,7 +103,7 @@ fn queue_run(p: &Patch) -> (Vec<String>, Vec<f32>) {
     let (_, c) = *q
         .tabo_cells
         .iter()
-        .find(|(node, _)| *node == 6)
+        .find(|(node, _)| *node == NodeId::new(6))
         .expect("the reader has a selector cell");
     let prints = q
         .run_host(48000.0, &pin_events())
