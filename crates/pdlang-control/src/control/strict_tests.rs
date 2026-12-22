@@ -239,7 +239,7 @@ fn pipe_bound(pd: &str, origin: usize) -> Result<u32, String> {
     )?;
     Ok(q.delays
         .iter()
-        .find(|d| d.origin == origin)
+        .find(|d| d.origin == NodeId::from_untyped(origin))
         .expect("pipe delay")
         .bound)
 }

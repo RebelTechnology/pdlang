@@ -301,7 +301,11 @@ const MFLUSH: &str = "#N canvas 0 0 450 300 12;\n#X obj 30 20 loadbang;\n#X obj 
 #[test]
 fn pdpipe_metro_fed_flush_is_bounded() {
     let q = queue(MFLUSH, CompatMode::Libpd);
-    let p = q.delays.iter().find(|d| d.origin == 4).expect("the pipe");
+    let p = q
+        .delays
+        .iter()
+        .find(|d| d.origin == NodeId::new(4))
+        .expect("the pipe");
     assert!(p.newest_first && p.bound > 1 && p.bound <= 8, "{:?}", p);
     let got: Vec<(f64, String)> = q
         .run(48000.0, 48000 + 4800)

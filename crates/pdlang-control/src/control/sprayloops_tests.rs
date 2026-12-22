@@ -99,7 +99,7 @@ fn unbounded_pipes_are_capped_in_pd_modes() {
             .delays
             .iter()
             .filter(|d| d.silent_cap.is_some())
-            .map(|d| d.origin)
+            .map(|d| d.origin.untyped())
             .collect();
         assert_eq!(&silent, nodes);
         assert!(q.delays.iter().all(|d| d.capped.is_none() && d.slots == 8));
@@ -111,7 +111,7 @@ fn unbounded_pipes_are_capped_in_pd_modes() {
                 .delays
                 .iter()
                 .filter(|d| d.capped.is_some())
-                .map(|d| d.origin)
+                .map(|d| d.origin.untyped())
                 .collect();
             assert_eq!(&capped, nodes, "{:?}", mode);
             for d in q.delays.iter().filter(|d| d.capped.is_some()) {
@@ -277,7 +277,10 @@ fn build_cap(pd: &str, compat: CompatMode, cap: u32) -> QueuePlan {
 
 /// The pipe's delay of a [`metro_pipe`] plan (node 2; the metro's own delay comes first).
 fn pipe_of(q: &QueuePlan) -> &QDelay {
-    q.delays.iter().find(|d| d.origin == 2).expect("the pipe")
+    q.delays
+        .iter()
+        .find(|d| d.origin == NodeId::new(2))
+        .expect("the pipe")
 }
 
 /// The pool cap is a per-build setting: outside a `with_max_pending_messages` scope it is the default, and a scope

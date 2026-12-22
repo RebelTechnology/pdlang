@@ -801,13 +801,11 @@ pub(super) type WiresIn = std::rc::Rc<HashMap<NodeId, Vec<(NodeId, OutletIdx, In
 
 /// [`WiresIn`] of the edges `(src, outlet, dst, inlet)`, in their order.
 pub(super) fn wires_in(
-    edges: impl Iterator<Item = (usize, OutletIdx, usize, InletIdx)>,
+    edges: impl Iterator<Item = (NodeId, OutletIdx, NodeId, InletIdx)>,
 ) -> WiresIn {
     let mut m: HashMap<NodeId, Vec<(NodeId, OutletIdx, InletIdx)>> = HashMap::new();
     for (s, o, d, i) in edges {
-        m.entry(NodeId::from_untyped(d))
-            .or_default()
-            .push((NodeId::from_untyped(s), o, i));
+        m.entry(d).or_default().push((s, o, i));
     }
     std::rc::Rc::new(m)
 }
@@ -1697,13 +1695,13 @@ impl<'a> QSim<'a> {
     /// list's element 1 sets it).
     fn fixed_cell(&self, c: u32) -> Option<qrange::R> {
         let v = *self.cells.get(c as usize)?;
-        let into0 = |node: NodeId, ok: &dyn Fn(usize, OutletIdx) -> bool| {
+        let into0 = |node: NodeId, ok: &dyn Fn(NodeId, OutletIdx) -> bool| {
             self.outlets_into(node, Some(InletIdx::new(1)))
                 .next()
                 .is_none()
                 && self
                     .outlets_into(node, Some(InletIdx::new(0)))
-                    .all(|(s, o)| ok(s.untyped(), o))
+                    .all(|(s, o)| ok(s, o))
         };
         for (node, x) in &self.cell_of {
             // Only a box whose cell is `c` or `c - 1` can answer: the others are skipped before the node lookup.
@@ -1714,14 +1712,12 @@ impl<'a> QSim<'a> {
                 continue;
             };
             if c > 0 && *x == CellId::new(c - 1) && n.name == PD_RANDOM {
-                return into0(NodeId::from_untyped(*node), &|s, o| {
-                    self.bang_only(NodeId::from_untyped(s), o)
-                })
-                .then(|| qrange::R::k(v));
+                return into0(NodeId::from_untyped(*node), &|s, o| self.bang_only(s, o))
+                    .then(|| qrange::R::k(v));
             }
             if *x == CellId::new(c) && binop_of(&n.name).is_some() {
                 return into0(NodeId::from_untyped(*node), &|s, o| {
-                    self.float_only_deep(NodeId::from_untyped(s), o, 8)
+                    self.float_only_deep(s, o, 8)
                 })
                 .then(|| qrange::R::k(v));
             }
@@ -2284,9 +2280,7 @@ impl<'a> QSim<'a> {
         let t = self.targets.len() as u32;
         if self.targets_full() {
             return Err(match self.delays.get(delay as usize) {
-                Some(d) => {
-                    self.box_err::<Diag>(NodeId::from_untyped(d.origin), QUEUE_TARGETS_REFUSAL)
-                }
+                Some(d) => self.box_err::<Diag>(d.origin, QUEUE_TARGETS_REFUSAL),
                 None => diag!("control: {}", QUEUE_TARGETS_REFUSAL),
             }
             .id("QUEUE_TARGETS_REFUSAL"));
@@ -3290,29 +3284,27 @@ impl<'a> QSim<'a> {
             .collect();
         // A message through a library box's expansion enters several of its boxes in a row: one entry of its user box.
         let entered = |j: usize| users[j].is_some() && (j == 0 || users[j - 1] != users[j]);
-        let mut count: HashMap<usize, usize> = HashMap::new();
+        let mut count: HashMap<NodeId, usize> = HashMap::new();
         for j in (0..users.len()).filter(|j| entered(*j)) {
-            *count
-                .entry(users[j].expect("entered").untyped())
-                .or_default() += 1;
+            *count.entry(users[j].expect("entered")).or_default() += 1;
         }
-        let mut best: Option<(usize, usize)> = None;
+        let mut best: Option<(NodeId, usize)> = None;
         for j in (0..users.len()).filter(|j| entered(*j)) {
-            let k = count[&users[j].expect("entered").untyped()];
+            let k = count[&users[j].expect("entered")];
             if k > 1 && best.is_none_or(|(_, bk)| k > bk) {
-                best = Some((self.active[j].node.untyped(), k));
+                best = Some((self.active[j].node, k));
             }
         }
         match best {
             Some((node, _)) => {
                 // The last entry of the loop's box on the path, and the nearest other user box before it.
-                let u = self.user_box(NodeId::from_untyped(node)).map(|u| u.0);
+                let u = self.user_box(node).map(|u| u.0);
                 let last = users.iter().rposition(|x| *x == u).unwrap_or(0);
                 let back = (0..last)
                     .rev()
                     .find(|j| users[*j].is_some() && users[*j] != u)
                     .map(|j| self.active[j].node);
-                self.loop_head(NodeId::from_untyped(node), back)
+                self.loop_head(node, back)
                     .map_text(|h| {
                         format!(
                             "{}, and pdlang cannot bound how often (a synchronous message loop): {}",
@@ -3383,10 +3375,10 @@ impl<'a> QSim<'a> {
                 .iter()
                 .any(|e| e.dst_node == i && e.dst_inlet == InletIdx::new(1))
         };
-        let mut seen: HashSet<usize> = HashSet::new();
+        let mut seen: HashSet<NodeId> = HashSet::new();
         let mut stack = boxes;
         while let Some(x) = stack.pop() {
-            if !seen.insert(x.untyped()) {
+            if !seen.insert(x) {
                 continue;
             }
             let Some(n) = self.p.node(x) else {
