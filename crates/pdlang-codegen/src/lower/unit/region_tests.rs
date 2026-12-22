@@ -1647,6 +1647,68 @@ fn an_up_sampling_lin_inlet_takes_pds_arithmetic() {
     }
 }
 
+/// The counter `sig~ 1 -> rpole~ 1` (sample `n` holds `n + 1`) into `pd r` (`inlet~ -> outlet~ method` under `block`)
+/// -> both `dac~` channels.
+fn counter_out(block: &str, method: &str) -> String {
+    text(
+        "#X obj 10 10 sig~ 1;\n#X obj 10 30 rpole~ 1;\n",
+        &format!(
+            "#X obj 10 10 inlet~;\n#X obj 10 70 outlet~ {};\n#X obj 100 10 {};\n#X connect 0 0 1 0;\n",
+            method, block
+        ),
+        "#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+         #X connect 2 0 3 1;\n",
+    )
+}
+
+#[test]
+fn a_down_sampling_block_decimates_in_and_up_samples_out() {
+    // `N D == 64`: the inlet keeps parent samples `0, D, 2 D, ...` of the tick and the outlet makes 64 of the `N` inner
+    // ones, with no latency: `hold` (and no method) repeats each `D` times, `pad` follows it by `D - 1` zeros.
+    for mode in MODES {
+        for (block, d) in [("block~ 32 1 0.5", 2), ("block~ 16 1 0.25", 4)] {
+            let (l, r) = render(&step(block, "0.5"), mode, 640);
+            assert!(l.iter().all(|v| *v == 0.5), "{mode:?} {block}");
+            assert_eq!(l, r);
+            for method in ["hold", "pad", ""] {
+                let (l, _) = render(&counter_out(block, method), mode, 640);
+                for (s, v) in l.iter().enumerate() {
+                    let held = (s / d * d + 1) as f32;
+                    let want = if method == "pad" && s % d != 0 { 0.0 } else { held };
+                    assert_eq!(*v, want, "{mode:?} {block} {method} sample {s}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_down_sampling_lin_outlet_takes_pds_arithmetic() {
+    // `block~ 16 1 0.25`: inner sample `g` is the counter's `4 g + 1`; output sample `4 g + k` is `f = (k + 1) / 4` of
+    // the way from inner sample `g - 1` to `g`: the binary32 product `f x[g]` widened and added in binary64 to
+    // `x[g - 1] (1 - f)`, rounded once, and `x[g] + 0` at `f = 1` (`upsampling_perform_linear` in the `-ffast-math`
+    // libpd build); `x[-1]` is 0 at load, then the previous tick's last inner sample.
+    for mode in MODES {
+        let (l, _) = render(&counter_out("block~ 16 1 0.25", "lin"), mode, 640);
+        for (s, v) in l.iter().enumerate() {
+            let (g, k) = (s / 4, s % 4);
+            let x = (4 * g + 1) as f32;
+            let prev = if g == 0 { 0.0 } else { (4 * g - 3) as f32 };
+            let f = (k + 1) as f32 * 0.25;
+            let want = if k == 3 {
+                x
+            } else {
+                ((f * x) as f64 + prev as f64 * (1.0 - f as f64)) as f32
+            };
+            assert_eq!(
+                v.to_bits(),
+                want.to_bits(),
+                "{mode:?} sample {s}: {v} vs {want}"
+            );
+        }
+    }
+}
+
 #[test]
 fn the_resampling_shapes_not_built_keep_their_refusals() {
     for mode in MODES {
@@ -1654,6 +1716,13 @@ fn the_resampling_shapes_not_built_keep_their_refusals() {
             ("block~ 128 1 0.5", "resamples down"),
             ("block~ 256 1 0.5", "resamples down"),
             ("block~ 64 1 0.25", "resamples down"),
+            ("block~ 16 1 0.5", "resamples down"),
+            (
+                "block~ 64 1 0.3",
+                "resamples down by 3, a factor that is not a power of two",
+            ),
+            ("block~ 64 1 0.0078125", "resamples down"),
+            ("block~ 128 2 0.5", "resamples down"),
             ("block~ 256 2 2", "resamples with an overlap above 1"),
             ("block~ 192 1 3", "not a power of two"),
             ("block~ 128 1 2.5", "not a power of two"),
@@ -1695,5 +1764,28 @@ fn the_resampling_shapes_not_built_keep_their_refusals() {
             ),
         );
         lower(&line.replace("block~ 128 1 2", "block~ 128"), mode).expect("builds");
+        assert_named(
+            &refusal(&line.replace("block~ 128 1 2", "block~ 32 1 0.5"), mode),
+            "inside a `block~` canvas that resamples",
+        );
+        // A down-sampling canvas below one tick refuses the classes that keep a window of a block.
+        for class in ["rfft~", "tabreceive~ t"] {
+            let win = text(
+                "#X obj 10 10 sig~ 1;\n",
+                &format!(
+                    "#X obj 10 10 inlet~;\n#X obj 10 40 {};\n#X obj 10 70 outlet~;\n#X obj 100 10 block~ 32 1 0.5;\n\
+                     #X connect 1 0 2 0;\n",
+                    class
+                ),
+                "#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+            );
+            assert_named(
+                &refusal(&win, mode),
+                &format!(
+                    "(node {}) inside a `block~` canvas that resamples down to a block length of 32",
+                    SUB_BASE + 1
+                ),
+            );
+        }
     }
 }
