@@ -661,7 +661,7 @@ fn resolve_edge_class(
                 .ctl
                 .as_ref()
                 .and_then(|c| c.queue.as_ref())
-                .is_some_and(|q| q.vline_cells.iter().any(|(n, _, _)| *n == src.index.untyped())) =>
+                .is_some_and(|q| q.vline_cells.iter().any(|(n, _, _)| *n == src.index)) =>
         {
             if edge.src_outlet != OutletIdx::new(0) {
                 return Err(diag!(

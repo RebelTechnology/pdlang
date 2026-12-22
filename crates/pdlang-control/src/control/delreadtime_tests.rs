@@ -63,7 +63,7 @@ fn metro_chain() -> String {
 /// The reader's two cells: (delay, flag) cell indices.
 fn delr(q: &QueuePlan) -> (u32, u32) {
     assert_eq!(q.delr_cells.len(), 1, "one queue-driven delread~");
-    assert_eq!(q.delr_cells[0].0, 2, "the reader is node 2");
+    assert_eq!(q.delr_cells[0].0, NodeId::new(2), "the reader is node 2");
     let c = q.delr_cells[0].1;
     (c.get(), c.get() + 1)
 }
@@ -273,7 +273,7 @@ fn an_env_beside_the_reader_is_lowered() {
         assert_eq!(q.envs[0].node, 10, "{mode:?}");
         assert_eq!(
             q.tabw_cells.iter().map(|c| c.0).collect::<Vec<_>>(),
-            vec![12],
+            vec![NodeId::new(12)],
             "{mode:?}"
         );
     }

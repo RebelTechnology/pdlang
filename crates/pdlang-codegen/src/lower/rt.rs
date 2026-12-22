@@ -4191,7 +4191,7 @@ pub(super) fn build_ctl_rt<'ctx>(
         (Some(qr), Some(q)) => q
             .vline_cells
             .iter()
-            .map(|(n, c, cap)| (NodeId::from_untyped(*n), qr.lay.cw((*c).index()), *cap))
+            .map(|(n, c, cap)| (*n, qr.lay.cw((*c).index()), *cap))
             .collect(),
         _ => Vec::new(),
     };

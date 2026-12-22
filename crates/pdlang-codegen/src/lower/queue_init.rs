@@ -1705,22 +1705,22 @@ pub(super) fn build_queue_init<'ctx>(
         tabw_words: q
             .tabw_cells
             .iter()
-            .map(|(n, c)| (NodeId::from_untyped(*n), lay.cw((*c).index())))
+            .map(|(n, c)| (*n, lay.cw((*c).index())))
             .collect(),
         tabp_words: q
             .tabp_cells
             .iter()
-            .map(|(n, c)| (NodeId::from_untyped(*n), lay.cw((*c).index())))
+            .map(|(n, c)| (*n, lay.cw((*c).index())))
             .collect(),
         tabo_words: q
             .tabo_cells
             .iter()
-            .map(|(n, c)| (NodeId::from_untyped(*n), lay.cw((*c).index())))
+            .map(|(n, c)| (*n, lay.cw((*c).index())))
             .collect(),
         delr_words: q
             .delr_cells
             .iter()
-            .map(|(n, c)| (NodeId::from_untyped(*n), lay.cw((*c).index())))
+            .map(|(n, c)| (*n, lay.cw((*c).index())))
             .collect(),
         mtab_words: q
             .mtabs

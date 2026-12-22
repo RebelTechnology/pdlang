@@ -20,7 +20,7 @@ fn tabwrite_sig_from_loadbang_has_true_text() {
         .expect("a plan");
     let q = plan.queue.expect("the run-time queue");
     assert_eq!(q.tabw_cells.len(), 1);
-    assert_eq!(q.tabw_cells[0].0, 2);
+    assert_eq!(q.tabw_cells[0].0, pdlang_front::ids::NodeId::new(2));
 }
 
 /// The three library patches' shape (a host `r` -> `sel` bang and a `stop` message into `tabwrite~`
