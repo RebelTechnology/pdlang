@@ -129,6 +129,26 @@ pub(crate) const PD_EXT_LIST_REFUSAL: &str =
 pub(crate) const PD_EXT_OUTLET_REFUSAL: &str =
     "a connection from an outlet of a C external that sends neither a float, \
      a bang nor a list of floats is not lowered in libpd / pdlang mode";
+/// An outlet whose `outshapes` entry has a symbol the class makes at run time (an `n` atom): the compiled patch's
+/// symbol table holds only the constant names, so such a name has no id to carry.
+pub(crate) const PD_EXT_OUTLET_MADE_REFUSAL: &str =
+    "a C external that makes a symbol at run time and sends it out of an outlet is not lowered in libpd / pdlang mode \
+     (the run-time symbol pool is not built)";
+
+/// The message a shape arm of the selector `sel` and `nfloats` floats (bound to the locals from `param`) sends
+/// downstream, as a message box sends the same constant message: `bang` of no atom a bang, `float` of one a float,
+/// `list` its floats (the empty list for none), any other selector `QAtom::Sym(sel)` then the floats
+/// (`[mantissa 0 1 ...(`).
+fn shape_message(sel: &str, nfloats: usize, param: u32) -> Vec<QAtom> {
+    let floats = (0..nfloats as u32).map(|i| QAtom::F(QV::L(param + i)));
+    match (sel, nfloats) {
+        ("bang", 0) => vec![QAtom::Bang],
+        ("list", 0) => vec![QAtom::Sym("list".to_string())],
+        ("float", 1) | ("list", _) => floats.collect(),
+        _ => std::iter::once(QAtom::Sym(sel.to_string())).chain(floats).collect(),
+    }
+}
+
 thread_local! {
     /// The external boxes whose outlet arms the queue generation is inside, innermost last.
     static BUSY: RefCell<Vec<NodeId>> = const { RefCell::new(Vec::new()) };
@@ -1260,7 +1280,7 @@ impl<'a> QSim<'a> {
             let inst = *self.ext_inst.get(&node).ok_or_else(|| {
                 cerr::<Diag>(n, "an external box the plan does not hold (internal)")
             })?;
-            let arms = self.ext_arms(node, n, cls, None, depth)?;
+            let arms = self.ext_arms(node, n, cls, None, depth, true)?;
             return self.push(
                 out,
                 QStmt::ExtCall {
@@ -1370,7 +1390,7 @@ impl<'a> QSim<'a> {
             Vec::new()
         } else {
             let list = list_rule_of(cls, &n.args, method, args.len()).map(|r| (r, args.len()));
-            self.ext_arms(node, n, cls, list, depth)?
+            self.ext_arms(node, n, cls, list, depth, true)?
         };
         self.push(
             out,
@@ -1389,7 +1409,10 @@ impl<'a> QSim<'a> {
     /// on as one message. A call of a method of a `listsends` entry (`list`: the rule and the call's float count,
     /// [`list_rule_of`]) has instead an arm per (outlet, length) the rule gives on each connected outlet
     /// ([`list_arm_shapes`]), whatever the outlet's token, and none on an outlet the call does not send from; such an
-    /// arm of no float sends the empty list on.
+    /// arm of no float sends the empty list on. On a method call (`shaped`; not a clock's callback nor a `perform`) a
+    /// connected outlet with an `outshapes` entry ([`ExtClass::outshapes`]) has an arm per shape, whatever its token
+    /// ([`shape_message`]); a shape holding a symbol is refused ([`PD_EXT_OUTLET_MADE_REFUSAL`] for one the class
+    /// makes, [`PD_EXT_OUTLET_REFUSAL`] for any other).
     fn ext_arms(
         &mut self,
         node: NodeId,
@@ -1397,10 +1420,12 @@ impl<'a> QSim<'a> {
         cls: &ExtClass,
         list: Option<(&ListRule, usize)>,
         depth: usize,
+        shaped: bool,
     ) -> Result<Vec<QExtArm>, Diag> {
         let wired =
             |q: &Self, outlet: OutletIdx| q.out.get(&(node, outlet)).is_some_and(|d| !d.is_empty());
-        let mut shapes: Vec<(usize, usize)> = Vec::new();
+        // (outlet, floats bound, the selector a shape arm matches)
+        let mut shapes: Vec<(usize, usize, Option<String>)> = Vec::new();
         if let Some((rule, l)) = list {
             let p = self.p;
             let connected = |i: InletIdx| {
@@ -1417,12 +1442,22 @@ impl<'a> QSim<'a> {
                 if nfloats > LIST_OUTLET_MAX {
                     return Err(cerr(n, PD_EXT_LIST_ARM_REFUSAL));
                 }
-                shapes.push((outlet, nfloats));
+                shapes.push((outlet, nfloats, None));
             }
         }
         for (outlet, kind) in cls.box_outlets(&n.args).iter().enumerate() {
             // a unit's signal outlet carries its `perform` output, never a message of the call
             if list.is_some() || *kind == Let::Signal || !wired(self, OutletIdx::new(outlet)) {
+                continue;
+            }
+            if let Some((_, os)) = cls.outshapes.iter().find(|(o, _)| *o == outlet).filter(|_| shaped) {
+                for s in os {
+                    if s.makes_symbol() {
+                        return Err(cerr(n, PD_EXT_OUTLET_MADE_REFUSAL));
+                    }
+                    let nfloats = s.floats().ok_or_else(|| cerr::<Diag>(n, PD_EXT_OUTLET_REFUSAL))?;
+                    shapes.push((outlet, nfloats, Some(s.sel.clone())));
+                }
                 continue;
             }
             // A `float` outlet sends one float, a `list<N>` outlet a list of N floats (the descriptor's length, 1 to
@@ -1436,16 +1471,18 @@ impl<'a> QSim<'a> {
                 kind.list_len()
                     .ok_or_else(|| cerr::<Diag>(n, PD_EXT_OUTLET_REFUSAL))?
             };
-            shapes.push((outlet, nfloats));
+            shapes.push((outlet, nfloats, None));
         }
         let mut arms = Vec::new();
-        for (outlet, nfloats) in shapes {
+        for (outlet, nfloats, sel) in shapes {
             // `param` is a definition to every pass that renumbers locals: a bang arm still takes one (never read), so
             // its number is not the first local its body defines.
             let param = self.nloc;
             self.nloc += nfloats.max(1) as u32;
             // a rule's message of no float is `outlet_list` of no atom (an `@0=<o>:0` entry): the empty list
-            let msg: Vec<QAtom> = if nfloats == 0 && list.is_some() {
+            let msg: Vec<QAtom> = if let Some(s) = &sel {
+                shape_message(s, nfloats, param)
+            } else if nfloats == 0 && list.is_some() {
                 vec![QAtom::Sym("list".to_string())]
             } else if nfloats == 0 {
                 vec![QAtom::Bang]
@@ -1467,6 +1504,7 @@ impl<'a> QSim<'a> {
                 outlet: OutletIdx::new(outlet),
                 nfloats: nfloats as u32,
                 param,
+                sel,
                 body,
             });
         }
@@ -1498,7 +1536,7 @@ impl<'a> QSim<'a> {
                 }
                 self.nloc = 0;
                 let mut body = Vec::new();
-                let arms = self.ext_arms(n.index, n, cls, None, 0)?;
+                let arms = self.ext_arms(n.index, n, cls, None, 0, false)?;
                 self.push(
                     &mut body,
                     QStmt::ExtCall {
@@ -1538,7 +1576,7 @@ impl<'a> QSim<'a> {
                 }
                 self.nloc = 0;
                 let mut body = Vec::new();
-                let arms = self.ext_arms(n.index, n, cls, None, 0)?;
+                let arms = self.ext_arms(n.index, n, cls, None, 0, false)?;
                 self.push(
                     &mut body,
                     QStmt::ExtCall {

@@ -60,6 +60,7 @@ const DESCRIPTORS: [&str; 8] = [
 /// lets of its `inlets` / `outlets` lines: [`LetValues`]), `letshapes` (the lets and what goes with them at the other
 /// values of a one-entry `letvalues` line: [`LetShape`]), `listsends` (what a float or a list of any length sends:
 /// [`ListRule`]), `symatoms` (the atoms of a method's message a constant name may take: [`ExtClass::symatoms`]),
+/// `outshapes` (each outlet's messages by selector and atoms: [`ExtClass::outshapes`]),
 /// `msgheap` (the heap each growing message method takes:
 /// [`MsgHeap`]) and `flags` (what a creation flag does to the heap or the lets: [`CtorFlag`]) only for a class its
 /// library's manifest asks it to probe for them, `heap_args` (the heap a sizing creation atom takes: [`ArgHeap`])
@@ -74,7 +75,7 @@ const DESCRIPTORS: [&str; 8] = [
 ///
 /// Each key is paired with the descriptor format that introduced it: a descriptor that uses a key must declare that
 /// format or a later one, so a reader that knows the format knows every key it may hold.
-const KEYS: [(&str, u32); 37] = [
+const KEYS: [(&str, u32); 38] = [
     ("format", 1),
     ("class", 1),
     ("setup", 1),
@@ -100,6 +101,7 @@ const KEYS: [(&str, u32); 37] = [
     ("letshapes", 12),
     ("listsends", 13),
     ("symatoms", 15),
+    ("outshapes", 16),
     ("msgheap", 1),
     ("flags", 2),
     ("heap_args", 3),
@@ -131,8 +133,9 @@ const KEYS: [(&str, u32); 37] = [
 /// would miss the lets a box has at a value of one of its rows; format 13 `listsends`: a reader of format 12 would
 /// miss what a list of two or more floats sends from a class that sends the list it got; format 14 a `tables method
 /// <selector>` line's `atoms` (the message's atoms that name its tables): a reader of format 13 would refuse the line;
-/// format 15 `symatoms`: a reader of format 14 would refuse a constant name the descriptor admits.
-const FORMAT_MAX: u32 = 15;
+/// format 15 `symatoms`: a reader of format 14 would refuse a constant name the descriptor admits; format 16
+/// `outshapes`: a reader of format 15 would refuse a connection from an outlet whose messages the line gives.
+const FORMAT_MAX: u32 = 16;
 
 /// The selectors `class_addbang` .. `class_addanything` file in a fixed slot of the runtime's class, in its method-index
 /// order.
@@ -1299,6 +1302,10 @@ pub struct ExtClass {
     /// argument; for the `anything` slot 0 is the selector) at which the generator measured a name the method takes as
     /// a float-only call ([`ExtClass::symbol_atoms`]); empty when the descriptor has no such line.
     pub symatoms: Vec<(String, Vec<usize>)>,
+    /// The `outshapes` line (format 16): per outlet that sends, ascending, the messages the generator measured it
+    /// sending, each a selector and its atoms ([`OutShape`]), in the order the class first sent them; empty when the
+    /// descriptor has no such line (docs/DESIGN-externals.md 2.13).
+    pub outshapes: Vec<(usize, Vec<OutShape>)>,
     /// The heap each method that allocates past the constructor takes (the `msgheap` line), in the order of `methods`;
     /// empty when the descriptor has no such line. A box's heap is these rules over its constant messages
     /// ([`ExtClass::box_heap`]).
@@ -3813,6 +3820,7 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
         letshapes: Vec::new(),
         listsends: Vec::new(),
         symatoms: Vec::new(),
+        outshapes: Vec::new(),
         msgheap,
         flags,
         flag_pairs,
@@ -3843,7 +3851,148 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
         cls.symatoms = parse_symatoms(get("symatoms")?, &cls.methods)
             .map_err(|e| refuse("symatoms", e.text()))?;
     }
+    if vals.iter().any(|(k, _)| *k == "outshapes") {
+        cls.outshapes = parse_outshapes(get("outshapes")?, cls.outlets.len())
+            .map_err(|e| refuse("outshapes", e.text()))?;
+    }
     Ok(cls)
+}
+
+/// The most atoms of one `outshapes` shape: the outlet hook's buffer (`PDLANG_EXT_OUTLET_MAX` in
+/// externals/extrt/extrt.c, [`LIST_OUTLET_MAX`]), so no message a shape gives is clipped.
+pub(crate) const OUTSHAPE_ATOMS_MAX: usize = LIST_OUTLET_MAX;
+/// The most shapes of one outlet of an `outshapes` line.
+pub(crate) const OUTSHAPES_MAX: usize = 32;
+
+/// One run of an `outshapes` shape's atoms.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OutAtom {
+    /// `f<n>`: n floats.
+    Floats(usize),
+    /// `s<n>`: n symbols the class was given (a message's atom or a creation atom, sent on).
+    Given(usize),
+    /// `c<name>`: one symbol of the class's own C, the same whatever it was given.
+    Const(String),
+    /// `n<n>`: n symbols the class makes at run time.
+    Made(usize),
+}
+
+/// One message an outlet sends, as the `outshapes` line gives it: `<selector>:<atoms>`, the atoms runs of
+/// [`OutAtom`] joined by `+` (`mantissa:f23`, `tag:s1+ck+f1`), `-` for none (`bang:-`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OutShape {
+    /// The message's selector: Pd's `bang`, `float`, `symbol`, `list`, or an `anything`'s own.
+    pub sel: String,
+    pub atoms: Vec<OutAtom>,
+}
+
+impl OutShape {
+    /// The shape's float count when every atom is a float (`Some(0)` for none), else None.
+    pub fn floats(&self) -> Option<usize> {
+        self.atoms.iter().try_fold(0, |n, a| match a {
+            OutAtom::Floats(k) => Some(n + k),
+            _ => None,
+        })
+    }
+
+    /// The shape's atom count.
+    pub fn len(&self) -> usize {
+        self.atoms
+            .iter()
+            .map(|a| match a {
+                OutAtom::Floats(k) | OutAtom::Given(k) | OutAtom::Made(k) => *k,
+                OutAtom::Const(_) => 1,
+            })
+            .sum()
+    }
+
+    /// Whether the shape has no atom.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Whether the class makes one of the shape's symbols at run time (an `n` run).
+    pub fn makes_symbol(&self) -> bool {
+        self.atoms.iter().any(|a| matches!(a, OutAtom::Made(_)))
+    }
+}
+
+/// Parse the `outshapes` value ([`ExtClass::outshapes`]) of a class of `outlets` outlets: entries separated by spaces,
+/// each `<outlet>=<shape>[,<shape>...]`, a shape `<selector>:<atoms>` ([`OutShape`]). The refusals name the entry: one
+/// not of that form (an empty selector, or one holding `:`, `=` or `,`; a run not `f<n>`, `s<n>`, `n<n>` with n a
+/// positive plain decimal, nor `c<name>`), an outlet past the class's or given twice, a shape given twice on one
+/// outlet, one of more than [`OUTSHAPE_ATOMS_MAX`] atoms, more than [`OUTSHAPES_MAX`] shapes on one outlet.
+fn parse_outshapes(v: &str, outlets: usize) -> Result<Vec<(usize, Vec<OutShape>)>, Diag> {
+    let mut out: Vec<(usize, Vec<OutShape>)> = Vec::new();
+    for entry in v.split_whitespace() {
+        let form = || {
+            diag!(
+                "`{}`: an entry is `<outlet>=<selector>:<atoms>[,<selector>:<atoms>...]`, the atoms `-` or runs of \
+                 `f<n>`, `s<n>`, `n<n>` and `c<name>` joined by `+`",
+                entry
+            )
+        };
+        let (o, shapes) = entry.split_once('=').ok_or_else(form)?;
+        let o = plain_index(o).ok_or_else(form)?;
+        if o >= outlets {
+            return Err(diag!(
+                "`{}`: outlet {} is past the class's {} outlet(s)",
+                entry,
+                o,
+                outlets
+            ));
+        }
+        if out.iter().any(|(k, _)| *k == o) {
+            return Err(diag!("`{}`: outlet {} is given twice", entry, o));
+        }
+        let mut list: Vec<OutShape> = Vec::new();
+        for shape in shapes.split(',') {
+            let (sel, atoms) = shape.split_once(':').ok_or_else(form)?;
+            if sel.is_empty() || sel.contains('=') || atoms.contains(':') {
+                return Err(form());
+            }
+            let mut runs = Vec::new();
+            if atoms != "-" {
+                for run in atoms.split('+') {
+                    let count = |t: &str| plain_index(t).filter(|n| *n > 0);
+                    let a = match run.split_at(run.chars().next().map_or(0, char::len_utf8)) {
+                        ("f", n) => count(n).map(OutAtom::Floats),
+                        ("s", n) => count(n).map(OutAtom::Given),
+                        ("n", n) => count(n).map(OutAtom::Made),
+                        ("c", name) if !name.is_empty() => Some(OutAtom::Const(name.to_string())),
+                        _ => None,
+                    };
+                    runs.push(a.ok_or_else(form)?);
+                }
+            }
+            let s = OutShape { sel: sel.to_string(), atoms: runs };
+            if s.len() > OUTSHAPE_ATOMS_MAX {
+                return Err(diag!(
+                    "`{}`: the shape `{}` has {} atoms, past the {} of one",
+                    entry,
+                    shape,
+                    s.len(),
+                    OUTSHAPE_ATOMS_MAX
+                ));
+            }
+            if list.contains(&s) {
+                return Err(diag!("`{}`: the shape `{}` is given twice", entry, shape));
+            }
+            list.push(s);
+        }
+        if list.len() > OUTSHAPES_MAX {
+            return Err(diag!(
+                "`{}`: outlet {} has {} shapes, past the {} of one outlet",
+                entry,
+                o,
+                list.len(),
+                OUTSHAPES_MAX
+            ));
+        }
+        out.push((o, list));
+    }
+    out.sort_by_key(|(o, _)| *o);
+    Ok(out)
 }
 
 /// Parse the `symatoms` value ([`ExtClass::symatoms`]) of a class of the methods `methods`: entries separated by

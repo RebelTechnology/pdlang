@@ -398,7 +398,20 @@ pub struct QExtArm {
     pub outlet: OutletIdx,
     pub nfloats: u32,
     pub param: u32,
+    /// The selector the message must have (a shape of the descriptor's `outshapes` line: `mantissa`), or `None` for an
+    /// arm matched by outlet and count alone, whatever the selector (docs/DESIGN-externals.md 2.13).
+    pub sel: Option<String>,
     pub body: Vec<QStmt>,
+}
+
+impl QExtArm {
+    /// Whether the arm takes a message of `nfloats` floats under the selector `sel` out of `outlet` (`sel` `None`: a
+    /// host that reports no selector, which only an arm of no selector takes).
+    pub fn takes(&self, outlet: OutletIdx, sel: Option<&str>, nfloats: usize) -> bool {
+        self.outlet == outlet
+            && self.nfloats as usize == nfloats
+            && self.sel.as_ref().is_none_or(|s| Some(s.as_str()) == sel)
+    }
 }
 
 /// A C external instance of a plan (libpd / pdlang mode): the box the run-time queue calls methods of, in box order, so
@@ -539,6 +552,22 @@ pub trait ExtHost {
             "a call of symbol atoms into an ExtHost that does not script one"
         );
         self.call(inst, method, args)
+    }
+
+    /// [`ExtHost::call_atoms`] answering each message with its selector as well, as (outlet, selector, floats): the
+    /// atom hook of `pdlang_ext_call_a`, which a call with an arm of a selector ([`QExtArm::sel`]) runs on. The
+    /// default answers by [`ExtHost::call_atoms`] with no selector, which only an arm of no selector takes.
+    fn call_sel(
+        &mut self,
+        inst: u32,
+        method: u32,
+        args: &[f32],
+        syms: &[Option<String>],
+    ) -> Vec<(u32, Option<String>, Vec<f32>)> {
+        self.call_atoms(inst, method, args, syms)
+            .into_iter()
+            .map(|(o, f)| (o, None, f))
+            .collect()
     }
 
     /// One tick of the instance's unit (its `perform`), called by [`QueuePlan::run_ext_ticks`] after the tick start's
@@ -3120,15 +3149,23 @@ impl<'a> QMachine<'a> {
             .ext
             .take()
             .expect("an ExtHost for a plan with externals");
-        let sent = host.call_atoms(*inst, *method, &a, syms);
+        // a call with an arm of a selector runs on the atom hook, which reports each message's selector
+        let sent = if arms.iter().any(|m| m.sel.is_some()) {
+            host.call_sel(*inst, *method, &a, syms)
+        } else {
+            host.call_atoms(*inst, *method, &a, syms)
+                .into_iter()
+                .map(|(o, f)| (o, None, f))
+                .collect()
+        };
         self.ext = Some(host);
         // what the call did to the instance's clocks, at the dispatched node's time
         self.ext_clock_ops(*inst, self.pcur);
-        for (outlet, fl) in sent {
+        for (outlet, sel, fl) in sent {
             let outlet = OutletIdx::new(outlet as usize);
             if let Some(arm) = arms
                 .iter()
-                .find(|m| m.outlet == outlet && m.nfloats as usize == fl.len())
+                .find(|m| m.takes(outlet, sel.as_deref(), fl.len()))
             {
                 for (i, v) in fl.iter().enumerate() {
                     loc[arm.param as usize + i] = *v;

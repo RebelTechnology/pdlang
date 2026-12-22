@@ -1022,15 +1022,15 @@ fn a_format_value_that_is_not_a_positive_integer_is_refused() {
 #[test]
 fn a_newer_format_is_refused_before_any_key_check() {
     for (v, shown) in [
-        ("16", "16"),
-        ("0016", "0016"),
+        ("17", "17"),
+        ("0017", "0017"),
         ("99999999999999999999", "99999999999999999999"),
     ] {
         let text = format!("frobnicate 1\n{}format {}\n", text_of("pfxavg~"), v);
         assert_eq!(
             parse_descriptor(&text).unwrap_err().text(),
             format!(
-                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (15): a newer pdlang \
+                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (16): a newer pdlang \
                  reads it",
                 shown
             )
@@ -5146,4 +5146,112 @@ fn a_symatoms_line_gives_the_atoms_a_constant_name_may_take() {
             e
         );
     }
+}
+
+/// ELSE's `float2bits` descriptor with the `outshapes` line `line` (format 16).
+fn float2bits_text(line: &str) -> String {
+    format!(
+        "format             16\nclass              float2bits\nsetup              float2bits_setup\n\
+         library            else ea4610c  Source/Control/float2bits.c  sha256 a1935352c60132199a07218c34b9b01b723d3bc940f8f203d6c2e1ce1195ad01  licence WTFPL\n\
+         pd                 0.56-5 f009fd8d  extrt 1\ncreation           A_DEFFLOAT\ninlets             c c:float\n\
+         outlets            c:anything\nmethods            bang float split() set(F)\n\
+         size               80\nheap_ctor          const 0\nheap_msg           0\nclocks             0\n\
+         alloc_in_perform   no\nemits_from_perform no\nvariadic           none\n\
+         sends              bang=0:1 float=0:1 split=0:3 set=none\n\
+         outshapes          {}\n",
+        line
+    )
+}
+
+/// An `outshapes` line (format 16) gives each outlet's messages by selector and atoms (`float2bits`' `list` of 32
+/// floats and its three `split` parts), in the line's order; a descriptor without it is the same class with no shape.
+/// The line is refused below format 16, and a malformed shape, an outlet past the class's, an outlet or
+/// a shape given twice and a shape past the outlet hook's atoms are refused naming the key.
+#[test]
+fn an_outshapes_line_gives_each_outlets_messages() {
+    let c = parse_descriptor(&float2bits_text(
+        "0=list:f32,mantissa:f23,exponent:f8,sign:f1",
+    ))
+    .unwrap();
+    let shape = |sel: &str, n: usize| OutShape {
+        sel: sel.to_string(),
+        atoms: vec![OutAtom::Floats(n)],
+    };
+    assert_eq!(
+        c.outshapes,
+        vec![(
+            0,
+            vec![
+                shape("list", 32),
+                shape("mantissa", 23),
+                shape("exponent", 8),
+                shape("sign", 1)
+            ]
+        )]
+    );
+    assert_eq!(c.outshapes[0].1[1].floats(), Some(23));
+    let plain = parse_descriptor(
+        &float2bits_text("x")
+            .replace("format             16\n", "")
+            .replace("outshapes          x\n", ""),
+    )
+    .unwrap();
+    assert_eq!(
+        ExtClass {
+            outshapes: Vec::new(),
+            ..c
+        },
+        plain
+    );
+    // the other atom runs, and a shape of no atom
+    let t = parse_descriptor(&float2bits_text("0=bang:-,tag:s1+ck+f2,made:n1")).unwrap();
+    let s = &t.outshapes[0].1;
+    assert_eq!(
+        s[1].atoms,
+        vec![
+            OutAtom::Given(1),
+            OutAtom::Const("k".to_string()),
+            OutAtom::Floats(2)
+        ]
+    );
+    assert!(s[0].is_empty() && s[0].floats() == Some(0));
+    assert_eq!((s[1].len(), s[1].floats(), s[1].makes_symbol()), (4, None, false));
+    assert!(s[2].makes_symbol());
+    let e = parse_descriptor(
+        &float2bits_text("0=list:f32").replace("format             16", "format             15"),
+    )
+    .unwrap_err()
+    .into_text();
+    assert!(e.contains("key `outshapes`"), "{}", e);
+    for (line, why) in [
+        ("0", "an entry is `<outlet>=<selector>:<atoms>"),
+        ("0=list", "an entry is"),
+        ("0=:f1", "an entry is"),
+        ("0=list:", "an entry is"),
+        ("0=list:f0", "an entry is"),
+        ("0=list:f01", "an entry is"),
+        ("0=list:x3", "an entry is"),
+        ("0=list:c", "an entry is"),
+        ("0=a:b:f1", "an entry is"),
+        ("x=list:f1", "an entry is"),
+        ("1=list:f1", "outlet 1 is past the class's 1 outlet(s)"),
+        ("0=list:f1 0=sign:f1", "outlet 0 is given twice"),
+        ("0=list:f1,list:f1", "the shape `list:f1` is given twice"),
+        ("0=list:f65", "the shape `list:f65` has 65 atoms, past the 64 of one"),
+    ] {
+        let e = parse_descriptor(&float2bits_text(line))
+            .unwrap_err()
+            .into_text();
+        assert!(
+            e.contains("key `outshapes`") && e.contains(why),
+            "{}: {}",
+            line,
+            e
+        );
+    }
+    let many = (0..33).map(|k| format!("s{}:f1", k)).collect::<Vec<_>>().join(",");
+    let e = parse_descriptor(&float2bits_text(&format!("0={}", many)))
+        .unwrap_err()
+        .into_text();
+    assert!(e.contains("outlet 0 has 33 shapes, past the 32 of one outlet"), "{}", e);
 }

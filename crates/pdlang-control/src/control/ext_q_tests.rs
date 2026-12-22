@@ -7,8 +7,8 @@
 use super::super::*;
 use super::{
     else_lb_refusal, ext_boxes, is_ext_call_inlet, is_pd_ext_target, resolve_ext_msg,
-    EXT_CALL_MAX_FLOATS, PD_EXT_LIST_REFUSAL, PD_EXT_MSG_REFUSAL, PD_EXT_OUTLET_REFUSAL,
-    PD_EXT_REENTER_REFUSAL,
+    EXT_CALL_MAX_FLOATS, PD_EXT_LIST_REFUSAL, PD_EXT_MSG_REFUSAL, PD_EXT_OUTLET_MADE_REFUSAL,
+    PD_EXT_OUTLET_REFUSAL, PD_EXT_REENTER_REFUSAL,
 };
 use crate::pdparse::CompatMode;
 use pdlang_front::diag::Diag;
@@ -3301,4 +3301,194 @@ fn symatoms_admit_a_constant_name_into_the_symbol_and_anything_slots() {
         resolve_ext_atoms(&sym_only, &[], &[s("foo")]),
         Err(PD_EXT_MSG_REFUSAL)
     );
+}
+
+/// ELSE's `float2bits` descriptor (its `outshapes` line, format 16) and `pfxf2bn`, the same class whose `split` sends
+/// a name it makes (an `n` atom), registered from a directory of their own (once per process).
+fn float2bits_classes() {
+    static DONE: std::sync::Once = std::sync::Once::new();
+    DONE.call_once(|| {
+        let d = std::env::temp_dir().join(format!("pdlang_ext_q_f2b_{}", std::process::id()));
+        std::fs::create_dir_all(&d).expect("temp dir");
+        let text = "format             16\nclass              float2bits\nsetup              float2bits_setup\n\
+                    library            test\npd                 0.56-5 f009fd8d  extrt 1\n\
+                    creation           A_DEFFLOAT\ninlets             c c:float\noutlets            c:anything\n\
+                    methods            bang float split() set(F)\nsize               80\nheap_ctor          const 0\n\
+                    heap_msg           0\nclocks             0\nalloc_in_perform   no\nemits_from_perform no\n\
+                    variadic           none\nsends              bang=0:1 float=0:1 split=0:3 set=none\n\
+                    outshapes          0=list:f32,mantissa:f23,exponent:f8,sign:f1\n";
+        std::fs::write(d.join("float2bits.desc"), text).expect("write");
+        let made = text
+            .replace("float2bits", "pfxf2bn")
+            .replace("sign:f1", "sign:n1");
+        std::fs::write(d.join("pfxf2bn.desc"), made).expect("write");
+        ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], &["float2bits", "pfxf2bn"])
+            .expect("loads");
+    });
+}
+
+/// float2bits run as its C runs (ELSE's `float2bits.c`): a float stores and sends the 32 bits as a `list`, `split`
+/// sends `mantissa` 23, `exponent` 8 and `sign` 1, `set` and inlet 1 store, each message with its selector.
+struct F2b {
+    f: Vec<f32>,
+}
+
+impl F2b {
+    fn bits(&self, inst: u32) -> Vec<f32> {
+        let u = self.f[inst as usize].to_bits();
+        (0..32).map(|i| ((u >> (31 - i)) & 1) as f32).collect()
+    }
+}
+
+impl ExtHost for F2b {
+    fn call(&mut self, _inst: u32, _method: u32, _args: &[f32]) -> Vec<(u32, Vec<f32>)> {
+        panic!("a call with an arm of a selector runs on call_sel")
+    }
+
+    fn call_sel(
+        &mut self,
+        inst: u32,
+        method: u32,
+        args: &[f32],
+        _syms: &[Option<String>],
+    ) -> Vec<(u32, Option<String>, Vec<f32>)> {
+        let sel = |s: &str| Some(s.to_string());
+        match method {
+            0 => vec![(0, sel("list"), self.bits(inst))],
+            1 => {
+                self.f[inst as usize] = args[0];
+                vec![(0, sel("list"), self.bits(inst))]
+            }
+            5 => {
+                let b = self.bits(inst);
+                vec![
+                    (0, sel("mantissa"), b[9..].to_vec()),
+                    (0, sel("exponent"), b[1..9].to_vec()),
+                    (0, sel("sign"), b[..1].to_vec()),
+                ]
+            }
+            6 => {
+                self.f[inst as usize] = args[0];
+                Vec::new()
+            }
+            m if m == EXT_INLET_METHOD + 1 => {
+                self.f[inst as usize] = args[0];
+                Vec::new()
+            }
+            m => panic!("float2bits has no method {}", m),
+        }
+    }
+}
+
+/// The prints of the reference machine running `q` against float2bits over one tick.
+fn f2b_prints(q: &QueuePlan) -> Vec<String> {
+    let mut h = F2b { f: vec![0.0; 4] };
+    q.run_ext(48000.0, 64, &mut h)
+        .into_iter()
+        .map(|(_, label, atoms)| {
+            let v: Vec<String> = atoms
+                .iter()
+                .map(|a| match a {
+                    TVal::F(f) => format!("{}", f),
+                    TVal::S(s) => s.clone(),
+                    TVal::Bang => "bang".to_string(),
+                })
+                .collect();
+            format!("{}: {}", label, v.join(" "))
+        })
+        .collect()
+}
+
+/// `n` floats `0` with a `1` at each of `ones`, as Pd's print shows them.
+fn bits_text(n: usize, ones: &[usize]) -> String {
+    (0..n)
+        .map(|i| if ones.contains(&i) { "1" } else { "0" })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// A connection from float2bits' `c:anything` outlet, whose descriptor's `outshapes` line gives its four messages, has
+/// an arm per shape on outlet 0, each of its selector (`Some`), bound to its floats: the call of `0.5` and of `split`
+/// both carry the four. The reference machine runs the arm whose selector and count the message has, so `[print f2b]`
+/// prints Pd's four lines (libpd running ELSE's float2bits.c: the `list` as its floats, `mantissa` 23 zeros, `exponent
+/// 0 1 1 1 1 1 1 0`, `sign 0`), and a `[route mantissa exponent sign]` downstream takes each part as it takes a message
+/// box's `[mantissa ...(`, the list its reject. In both pd modes.
+#[test]
+fn float2bits_outlet_has_an_arm_per_shape_with_its_selector() {
+    float2bits_classes();
+    let one = "#X obj 0 0 loadbang;\n#X msg 0 0 0.5 \\, split;\n#X obj 0 0 float2bits;\n#X obj 0 0 print f2b;\n\
+               #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
+    let route = "#X obj 0 0 loadbang;\n#X msg 0 0 -2 \\, split;\n#X obj 0 0 float2bits;\n\
+                 #X obj 0 0 route mantissa exponent sign;\n#X obj 0 0 print man;\n#X obj 0 0 print exp;\n\
+                 #X obj 0 0 print sgn;\n#X obj 0 0 print rej;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+                 #X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 3 1 5 0;\n#X connect 3 2 6 0;\n\
+                 #X connect 3 3 7 0;\n";
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let q = queue(&pt(one, mode)).unwrap_or_else(|e| panic!("{:?}: does not lower: {}", mode, e));
+        let calls: Vec<(u32, Vec<(usize, Option<&str>, u32)>)> = q.targets[0]
+            .body
+            .iter()
+            .filter_map(|s| match s {
+                QStmt::ExtCall { method, arms, .. } => Some((
+                    *method,
+                    arms.iter()
+                        .map(|a| (a.outlet.index(), a.sel.as_deref(), a.nfloats))
+                        .collect(),
+                )),
+                _ => None,
+            })
+            .collect();
+        let arms = vec![
+            (0, Some("list"), 32),
+            (0, Some("mantissa"), 23),
+            (0, Some("exponent"), 8),
+            (0, Some("sign"), 1),
+        ];
+        assert_eq!(calls, vec![(1, arms.clone()), (5, arms)], "{:?}", mode);
+        assert_eq!(
+            f2b_prints(&q),
+            vec![
+                format!("f2b: {}", bits_text(32, &[2, 3, 4, 5, 6, 7])),
+                format!("f2b: mantissa {}", bits_text(23, &[])),
+                "f2b: exponent 0 1 1 1 1 1 1 0".to_string(),
+                "f2b: sign 0".to_string(),
+            ],
+            "{:?}",
+            mode
+        );
+        let q = queue(&pt(route, mode)).unwrap_or_else(|e| panic!("{:?}: route: {}", mode, e));
+        assert_eq!(
+            f2b_prints(&q),
+            vec![
+                format!("rej: {}", bits_text(32, &[0, 1])),
+                format!("man: {}", bits_text(23, &[])),
+                "exp: 1 0 0 0 0 0 0 0".to_string(),
+                "sgn: 1".to_string(),
+            ],
+            "{:?}",
+            mode
+        );
+    }
+}
+
+/// A shape with a name the class makes (an `n` atom) is refused by name, the run-time symbol pool not built; an outlet
+/// with `outshapes` that nothing is connected to builds no arm and refuses nothing.
+#[test]
+fn an_outshape_with_a_made_symbol_is_refused_by_name() {
+    float2bits_classes();
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let wired = "#X obj 0 0 loadbang;\n#X msg 0 0 split;\n#X obj 0 0 pfxf2bn;\n#X obj 0 0 print f2b;\n\
+                     #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
+        let e = refusal(&pt(wired, mode));
+        assert!(
+            e.contains("`pfxf2bn`") && e.contains(PD_EXT_OUTLET_MADE_REFUSAL),
+            "{:?}: {}",
+            mode,
+            e
+        );
+        let alone = "#X obj 0 0 loadbang;\n#X msg 0 0 split;\n#X obj 0 0 pfxf2bn;\n\
+                     #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+        let q = queue(&pt(alone, mode)).unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
+        assert_eq!(ext_calls_of(&q), vec![(5, vec![])], "{:?}", mode);
+    }
 }
