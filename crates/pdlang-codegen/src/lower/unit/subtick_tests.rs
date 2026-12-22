@@ -407,13 +407,80 @@ fn a_larger_block_inside_a_canvas_below_one_tick_reads_its_inlet_late() {
 }
 
 #[test]
-fn a_larger_block_inside_a_canvas_below_one_tick_is_refused() {
-    // A block above 64 inside `block~ 8` runs ahead of the ticks; a delay line beside a lagged `inlet~` sits in a cut
-    // tick; an overlap is not Pd's plain period. Each names both block sizes; a `switch~` keeps the plain text.
+fn a_larger_block_above_one_tick_inside_a_canvas_below_one_tick_reads_its_inlet_late() {
+    // `block~ 128` inside `block~ 8` is a nested region: Pd runs it at the first run of its owner on every second tick,
+    // after the owner's first 8 samples of that tick reached its `inlet~`, so a pass-through lags the ramp by `M - N`.
     for mode in MODES {
-        let e = refusal(&nested("block~ 8", &pass_sub("q", "block~ 128")), mode);
+        let t = nested("block~ 8", &pass_sub("q", "block~ 128"));
+        for at in [300, 1000, 1001] {
+            let l = lag(&t, mode, at);
+            assert!(
+                (l - 120.0).abs() < 0.01,
+                "{:?} block~ 128 in block~ 8 at {}: lag {}",
+                mode,
+                at,
+                l
+            );
+        }
+    }
+}
+
+#[test]
+fn a_nested_region_beside_a_delay_line_or_in_a_lagged_canvas_is_refused() {
+    // The nested region is a block unit, which cuts its owner's tick: a delay line beside it is refused as beside a
+    // lagged `inlet~`. An owner that Pd runs less often than its own owner runs its pieces back to back, off the grid
+    // of the tick's pieces the region's addressing counts.
+    for mode in MODES {
+        let t = text(
+            RAMP_TOP,
+            &format!(
+                "#X obj 10 10 inlet~;\n#X obj 10 40 outlet~;\n#X obj 100 10 block~ 8;\n{}\
+                 #X obj 10 100 delwrite~ d 100;\n#X obj 10 130 delread~ d 1;\n#X connect 0 0 3 0;\n\
+                 #X connect 3 0 1 0;\n#X connect 0 0 4 0;\n#X connect 5 0 1 0;\n",
+                pass_sub("q", "block~ 128")
+            ),
+            RAMP_OUT,
+        );
+        let e = refusal(&t, mode);
         assert!(
-            e.contains("`block~ 128` canvas inside a canvas below one tick (`block~ 8`): Pd runs it once every 16 runs"),
+            e.contains(
+                "is a delay line beside a `block~ 128` canvas inside a canvas of a smaller block (`block~ 8`): that \
+                 canvas runs once every 16 runs of its owner as a block unit"
+            ),
+            "{:?}: {}",
+            mode,
+            e
+        );
+        let lagged = format!(
+            "#N canvas 0 0 450 300 q 0;\n#X obj 10 10 inlet~;\n#X obj 10 40 outlet~;\n#X obj 100 10 block~ 8;\n{}\
+             #X connect 0 0 3 0;\n#X connect 3 0 1 0;\n#X restore 10 70 pd q;\n",
+            pass_sub("p", "block~ 128")
+        );
+        let e = refusal(&nested("block~ 4", &lagged), mode);
+        assert!(
+            e.contains(
+                "is in a `block~ 128` canvas whose owner (`block~ 8`) is or is inside a `block~ 8` canvas that Pd runs \
+                 once every 2 runs of its own owner (`block~ 4`)"
+            ),
+            "{:?}: {}",
+            mode,
+            e
+        );
+    }
+}
+
+#[test]
+fn a_larger_block_inside_a_canvas_below_one_tick_is_refused() {
+    // A block above 64 that is no power of two has no period of Pd's phase mask; a delay line beside a lagged `inlet~`
+    // sits in a cut tick; an overlap is not Pd's plain period. Each names both block sizes; a `switch~` keeps the plain
+    // text.
+    for mode in MODES {
+        let e = refusal(&nested("block~ 8", &pass_sub("q", "block~ 192")), mode);
+        assert!(
+            e.contains(
+                "`block~ 192` canvas inside a canvas below one tick (`block~ 8`): a block that is no power of two is not \
+                 built there"
+            ),
             "{:?}: {}",
             mode,
             e

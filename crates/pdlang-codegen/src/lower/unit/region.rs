@@ -1774,16 +1774,11 @@ fn nested_refusal(s: &pdparse::Node, own: &[&pdparse::Node], n: usize) -> String
 }
 
 /// The refusal, if any, of signal object `s` in the nested region canvas `k` of block `m` (`nest::nest_region_m`)
-/// that the check of the canvas below one tick of box `b` walks through: its owner's runs must be the tick's
-/// consecutive pieces, so no canvas above it is switched (a `switch~` off skips the region's ring steps with the rest
-/// of its canvas) or runs less often than its own owner (`nest::canvas_nest`).
-fn region_owner_refusal(
-    p: &Patch,
-    b: &pdparse::Node,
-    s: &pdparse::Node,
-    k: usize,
-    m: usize,
-) -> Option<String> {
+/// that the check of a canvas below one tick walks through: its owner's runs must be the tick's consecutive pieces, so
+/// no canvas above it runs less often than its own owner (`nest::canvas_nest`: Pd runs such a canvas's runs, and the
+/// region's owner's inside it, back to back at one run of its owner). (A `block~` inside a `switch~` canvas is
+/// refused by `switch::lower_switches` first.)
+fn region_owner_refusal(p: &Patch, s: &pdparse::Node, k: usize, m: usize) -> Option<String> {
     let name = s.name.strip_prefix("@let ").unwrap_or(&s.name);
     let n = nest::region_owner(p, k).unwrap_or(0);
     let mut a = k;
@@ -1792,20 +1787,10 @@ fn region_owner_refusal(
             Some((parent, _)) if *parent != a && *parent != 0 => *parent,
             _ => return None,
         };
-        let switched = (a == canvas_of(b.index) && b.name == "switch~")
-            || blocks_of(p, a).iter().any(|o| o.name == "switch~");
-        if switched {
-            return Some(format!(
-                "`{}` (node {}) is in a `block~ {}` canvas inside a `switch~` canvas below one tick (`block~ {}`): a \
-                 region inside a switched canvas, whose rings Pd steps only while it is on, is not built",
-                name, s.index, m, n
-            ));
-        }
         if let Some((am, an)) = nest::canvas_nest(p, a) {
             return Some(format!(
-                "`{}` (node {}) is in a `block~ {}` canvas inside a canvas below one tick (`block~ {}`) within a \
-                 `block~ {}` canvas that Pd runs once every {} runs of its own owner (`block~ {}`): a region there is \
-                 not built",
+                "`{}` (node {}) is in a `block~ {}` canvas whose owner (`block~ {}`) is or is inside a `block~ {}` \
+                 canvas that Pd runs once every {} runs of its own owner (`block~ {}`): a region there is not built",
                 name,
                 s.index,
                 m,
@@ -1923,7 +1908,7 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
                     return Err(err_naming(b, &nested_refusal(s, &own, n_here), &[s.index]));
                 };
                 if region {
-                    if let Some(e) = region_owner_refusal(p, b, s, k, m) {
+                    if let Some(e) = region_owner_refusal(p, s, k, m) {
                         return Err(err_naming(b, &e, &[s.index]));
                     }
                 }
