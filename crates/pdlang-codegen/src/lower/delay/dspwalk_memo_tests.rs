@@ -69,9 +69,7 @@ fn second_walk_in_a_scope_is_the_first() {
             );
             assert_eq!(
                 pd_dsp_order_tab(&p),
-                fresh
-                    .as_ref()
-                    .map(|w| w.order.iter().map(|&n| NodeId::new(n)).collect()),
+                fresh.as_ref().map(|w| w.order.clone()),
                 "{what}: the table order is the kept walk's"
             );
         }

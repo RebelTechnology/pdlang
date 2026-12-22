@@ -472,21 +472,16 @@ pub(super) fn delread_args_pd(n: &pdparse::Node) -> Result<(String, f32), Diag> 
 /// differ from Pd (not measured).
 pub(super) fn pd_writer_first(patch: &Patch, writer: NodeId, reader: NodeId) -> Result<bool, Diag> {
     use std::collections::HashMap;
-    let name_of = |i: usize| {
-        patch
-            .node(NodeId::from_untyped(i))
-            .map(|n| n.name.as_str())
-            .unwrap_or("")
-    };
-    let rname = match name_of(reader.untyped()) {
+    let name_of = |i: NodeId| patch.node(i).map(|n| n.name.as_str()).unwrap_or("");
+    let rname = match name_of(reader) {
         "" => "delread~",
         s => s,
     };
     let moved = pd_moved_vars(patch);
-    let canvas = |i: usize| moved.get(&i).copied().unwrap_or(i / pdparse::SUB_BASE);
+    let canvas = |i: NodeId| moved.get(&i).copied().unwrap_or(i.canvas());
     // The canvas path of a node up to the root; reader and writer are ordered by the sort of their lowest common
     // canvas `c` (each canvas's chain is contiguous in its parent's), comparing the objects of `c` that hold them.
-    let path = |i: usize| -> Option<Vec<usize>> {
+    let path = |i: NodeId| -> Option<Vec<usize>> {
         let mut v = vec![canvas(i)];
         while *v.last().expect("non-empty") != 0 {
             let k = *v.last().expect("non-empty");
@@ -494,7 +489,7 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: NodeId, reader: NodeId) -> 
         }
         Some(v)
     };
-    let c = match (path(writer.untyped()), path(reader.untyped())) {
+    let c = match (path(writer), path(reader)) {
         (Some(pw), Some(pr)) => *pw.iter().find(|k| pr.contains(k)).expect("the root"),
         _ => {
             return Err(diag!(
@@ -505,7 +500,7 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: NodeId, reader: NodeId) -> 
         }
     };
     // The object of canvas `c` that node `i` is, or whose sub-canvas (at any depth) holds it.
-    let rep = |i: usize| -> Option<usize> {
+    let rep = |i: NodeId| -> Option<NodeId> {
         let (mut k, mut node) = (canvas(i), i);
         loop {
             if k == c {
@@ -515,13 +510,13 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: NodeId, reader: NodeId) -> 
                 return None;
             }
             let (p, ord) = *patch.canvases.get(&k)?;
-            node = p * pdparse::SUB_BASE + ord;
+            node = NodeId::in_canvas(p, ord);
             k = p;
         }
     };
     // The canvas's DSP connections: (from, outlet group, to). A group is an outlet of a plain object (its number)
     // or of a child box (the box's `outlet~` node, whose rank pdlang does not know).
-    let mut edges: Vec<(usize, (usize, usize), usize)> = Vec::new();
+    let mut edges: Vec<(NodeId, (usize, usize), NodeId)> = Vec::new();
     // The `sig~ 0` pdlang puts in front of a message-driven `tabosc4~` frequency inlet
     // (eval/tabsig.rs `tabosc_scalar_inlets`) is no Pd object: Pd's `tabosc4~` holds the float as its scalar, so it
     // is a source of the sort at its own place. Its edge is dropped and it is no object here.
@@ -530,15 +525,15 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: NodeId, reader: NodeId) -> 
         if scalar.contains(&e.src_node) || scalar.contains(&e.dst_node) {
             continue;
         }
-        let s = name_of(e.src_node.untyped());
+        let s = name_of(e.src_node);
         let let_src = pdparse::is_sig_let(s);
         if !let_src && (!s.ends_with('~') || ctl_outlet(s, e.src_outlet)) {
             continue; // a control outlet: not a DSP connection
         }
-        if name_of(e.dst_node.untyped()) == "delread~" {
+        if name_of(e.dst_node) == "delread~" {
             continue; // Pd drops it at load (delread~ has no signal inlet)
         }
-        let (a, b) = match (rep(e.src_node.untyped()), rep(e.dst_node.untyped())) {
+        let (a, b) = match (rep(e.src_node), rep(e.dst_node)) {
             (Some(a), Some(b)) if a != b => (a, b),
             _ => continue,
         };
@@ -551,30 +546,30 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: NodeId, reader: NodeId) -> 
                 rname, reader, s, e.src_node, e.dst_node
             ).at_node(reader, rname));
         }
-        let grp = if a == e.src_node.untyped() {
+        let grp = if a == e.src_node {
             (e.src_outlet.index(), usize::MAX)
         } else {
-            (usize::MAX, e.src_node.untyped())
+            (usize::MAX, e.src_node.index())
         };
         edges.push((a, grp, b));
     }
     // The canvas's `dsp` objects, newest first (Pd's list order).
-    let mut objs: Vec<usize> = patch
+    let mut objs: Vec<NodeId> = patch
         .nodes
         .iter()
         .filter(|n| {
-            canvas(n.index.untyped()) == c
+            canvas(n.index) == c
                 && n.kind == pdparse::NodeKind::Object
                 && (n.name.ends_with('~') || pdparse::is_sig_let(&n.name))
                 && !scalar.contains(&n.index)
         })
-        .map(|n| n.index.untyped())
+        .map(|n| n.index)
         .chain(
             patch
                 .canvases
                 .values()
                 .filter(|(p, _)| *p == c)
-                .map(|(p, o)| p * pdparse::SUB_BASE + o),
+                .map(|&(p, o)| NodeId::in_canvas(p, o)),
         )
         .chain(edges.iter().flat_map(|(a, _, b)| [*a, *b]))
         .collect();
@@ -582,7 +577,7 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: NodeId, reader: NodeId) -> 
     objs.dedup();
     objs.reverse();
     // Per object, its outlet groups in walk order; a box's groups take every order in turn.
-    let mut groups: HashMap<usize, Vec<(usize, usize)>> = HashMap::new();
+    let mut groups: HashMap<NodeId, Vec<(usize, usize)>> = HashMap::new();
     for (a, g, _) in &edges {
         let v = groups.entry(*a).or_default();
         if !v.contains(g) {
@@ -598,15 +593,14 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: NodeId, reader: NodeId) -> 
             let _ = rank_box_groups(&patch.outlet_ranks, v);
         }
     }
-    let boxes: Vec<usize> = {
-        let mut b: Vec<usize> = groups
+    let boxes: Vec<NodeId> = {
+        let mut b: Vec<NodeId> = groups
             .iter()
             .filter(|(_, g)| {
                 g.len() > 1
                     && g.iter().any(|x| x.0 == usize::MAX)
                     && g.iter().any(|x| {
-                        x.0 != usize::MAX
-                            || !patch.outlet_ranks.contains_key(&NodeId::from_untyped(x.1))
+                        x.0 != usize::MAX || !patch.outlet_ranks.contains_key(&NodeId::new(x.1))
                     })
             })
             .map(|(a, _)| *a)
@@ -655,8 +649,8 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: NodeId, reader: NodeId) -> 
             );
         }
         let order = pd_canvas_sort(&objs, &edges, &g2);
-        let pos = |x: Option<usize>| x.and_then(|x| order.iter().position(|o| *o == x));
-        let wf = match (pos(rep(writer.untyped())), pos(rep(reader.untyped()))) {
+        let pos = |x: Option<NodeId>| x.and_then(|x| order.iter().position(|o| *o == x));
+        let wf = match (pos(rep(writer)), pos(rep(reader))) {
             (Some(w), Some(r)) => w < r,
             (None, _) => {
                 return Err(diag!(
@@ -705,10 +699,10 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: NodeId, reader: NodeId) -> 
 /// order, `groups` each object's outlet groups in walk order. Returns the scheduled objects in chain order (an object
 /// in a DSP loop is left out).
 fn pd_canvas_sort(
-    objs: &[usize],
-    edges: &[(usize, (usize, usize), usize)],
-    groups: &std::collections::HashMap<usize, Vec<(usize, usize)>>,
-) -> Vec<usize> {
+    objs: &[NodeId],
+    edges: &[(NodeId, (usize, usize), NodeId)],
+    groups: &std::collections::HashMap<NodeId, Vec<(usize, usize)>>,
+) -> Vec<NodeId> {
     pd_canvas_walk(objs, edges, groups).0
 }
 
@@ -717,33 +711,33 @@ fn pd_canvas_sort(
 /// scheduled its outlet groups are walked in order, each group's connections newest first, and a destination whose
 /// last connection in is walked is scheduled at once, its own connections walked before the next one of its source.
 fn pd_canvas_walk(
-    objs: &[usize],
-    edges: &[(usize, (usize, usize), usize)],
-    groups: &std::collections::HashMap<usize, Vec<(usize, usize)>>,
-) -> (Vec<usize>, Vec<usize>) {
+    objs: &[NodeId],
+    edges: &[(NodeId, (usize, usize), NodeId)],
+    groups: &std::collections::HashMap<NodeId, Vec<(usize, usize)>>,
+) -> (Vec<NodeId>, Vec<usize>) {
     use std::collections::{HashMap, HashSet};
-    let mut nin: HashMap<usize, usize> = HashMap::new();
+    let mut nin: HashMap<NodeId, usize> = HashMap::new();
     for (_, _, b) in edges {
         *nin.entry(*b).or_insert(0) += 1;
     }
     // each (object, outlet group)'s connections `(index in edges, destination)`, newest first
-    type Group = (usize, (usize, usize));
-    let mut conns: HashMap<Group, Vec<(usize, usize)>> = HashMap::new();
+    type Group = (NodeId, (usize, usize));
+    let mut conns: HashMap<Group, Vec<(usize, NodeId)>> = HashMap::new();
     for (i, e) in edges.iter().enumerate().rev() {
         conns.entry((e.0, e.1)).or_default().push((i, e.2));
     }
-    let none: &[(usize, usize)] = &[];
-    let mut done: HashSet<usize> = HashSet::new();
-    let mut order: Vec<usize> = Vec::new();
+    let none: &[(usize, NodeId)] = &[];
+    let mut done: HashSet<NodeId> = HashSet::new();
+    let mut order: Vec<NodeId> = Vec::new();
     let mut walked: Vec<usize> = Vec::new();
     // The depth-first walk on an explicit stack (a chain of thousands of objects would overflow the call stack): each
     // entry is a scheduled object, the next of its outlet groups to walk, and the connections of the group it walks
     // with the next one's position. An object is scheduled (pushed) when its last connection in is walked, and its
     // groups are walked before the walk goes on with the next connection of the object that scheduled it.
     struct At<'a> {
-        x: usize,
+        x: NodeId,
         group: usize,
-        conns: &'a [(usize, usize)],
+        conns: &'a [(usize, NodeId)],
         next: usize,
     }
     for &u in objs {
@@ -798,14 +792,9 @@ fn pd_canvas_walk(
 /// The refusal names the block unit when one is unscheduled, else a member of a loop.
 pub(super) fn signal_loop_check(patch: &Patch) -> Result<(), Diag> {
     use std::collections::{HashMap, HashSet};
-    let name_of = |i: usize| {
-        patch
-            .node(NodeId::from_untyped(i))
-            .map(|n| n.name.as_str())
-            .unwrap_or("")
-    };
+    let name_of = |i: NodeId| patch.node(i).map(|n| n.name.as_str()).unwrap_or("");
     let scalar = super::eval::tabsig::tabosc_scalar_sigs(patch);
-    let mut edges: Vec<(usize, (usize, usize), usize)> = Vec::new();
+    let mut edges: Vec<(NodeId, (usize, usize), NodeId)> = Vec::new();
     for e in &patch.edges {
         if scalar.contains(&e.src_node) || scalar.contains(&e.dst_node) {
             continue;
@@ -813,17 +802,13 @@ pub(super) fn signal_loop_check(patch: &Patch) -> Result<(), Diag> {
         if !pd_dsp_edge(patch, e) {
             continue;
         }
-        edges.push((
-            e.src_node.untyped(),
-            (e.src_outlet.index(), usize::MAX),
-            e.dst_node.untyped(),
-        ));
+        edges.push((e.src_node, (e.src_outlet.index(), usize::MAX), e.dst_node));
     }
-    let mut objs: Vec<usize> = edges.iter().flat_map(|(a, _, b)| [*a, *b]).collect();
+    let mut objs: Vec<NodeId> = edges.iter().flat_map(|(a, _, b)| [*a, *b]).collect();
     objs.sort_unstable();
     objs.dedup();
     objs.reverse();
-    let mut groups: HashMap<usize, Vec<(usize, usize)>> = HashMap::new();
+    let mut groups: HashMap<NodeId, Vec<(usize, usize)>> = HashMap::new();
     for (a, g, _) in &edges {
         let v = groups.entry(*a).or_default();
         if !v.contains(g) {
@@ -833,8 +818,8 @@ pub(super) fn signal_loop_check(patch: &Patch) -> Result<(), Diag> {
     for v in groups.values_mut() {
         v.sort_unstable();
     }
-    let scheduled: HashSet<usize> = pd_canvas_sort(&objs, &edges, &groups).into_iter().collect();
-    let mut left: Vec<usize> = objs
+    let scheduled: HashSet<NodeId> = pd_canvas_sort(&objs, &edges, &groups).into_iter().collect();
+    let mut left: Vec<NodeId> = objs
         .iter()
         .copied()
         .filter(|o| !scheduled.contains(o))
@@ -844,8 +829,8 @@ pub(super) fn signal_loop_check(patch: &Patch) -> Result<(), Diag> {
     }
     left.sort_unstable();
     // An object on a loop reaches itself along the signal edges.
-    let on_loop = |x: usize| {
-        let mut seen: HashSet<usize> = HashSet::new();
+    let on_loop = |x: NodeId| {
+        let mut seen: HashSet<NodeId> = HashSet::new();
         let mut stack = vec![x];
         while let Some(n) = stack.pop() {
             for (_, _, d) in edges.iter().filter(|e| e.0 == n) {
@@ -870,7 +855,7 @@ pub(super) fn signal_loop_check(patch: &Patch) -> Result<(), Diag> {
         name_of(pick),
         pick
     )
-    .at_node(NodeId::from_untyped(pick), name_of(pick)))
+    .at_node(pick, name_of(pick)))
 }
 
 /// A class whose outlets [`pd_dsp_order`] knows as signal-only: pdlang's signal-only classes, `adc~` and the pd-mode
@@ -906,13 +891,8 @@ fn ctl_outlet(s: &str, o: OutletIdx) -> bool {
 /// control outlet (`snapshot~`'s float into a `sig~`, a `metro`'s bang) carries a message at tick granularity and
 /// orders nothing inside the DSP chain; a connection into `delread~` is dropped at load (it has no signal inlet).
 fn pd_dsp_edge(patch: &Patch, e: &pdparse::Edge) -> bool {
-    let name_of = |i: usize| {
-        patch
-            .node(NodeId::from_untyped(i))
-            .map(|n| n.name.as_str())
-            .unwrap_or("")
-    };
-    let (s, d) = (name_of(e.src_node.untyped()), name_of(e.dst_node.untyped()));
+    let name_of = |i: NodeId| patch.node(i).map(|n| n.name.as_str()).unwrap_or("");
+    let (s, d) = (name_of(e.src_node), name_of(e.dst_node));
     if !pdparse::is_sig_let(s) && (!s.ends_with('~') || ctl_outlet(s, e.src_outlet)) {
         return false;
     }
@@ -934,14 +914,14 @@ pub(super) fn pd_dsp_order_tab(patch: &Patch) -> Option<Vec<NodeId>> {
 /// `None` for a signal edge from a class whose outlets pdlang does not know as signal-only, or where the nested
 /// walk is `None` (the caller keeps its own order then).
 pub(super) fn pd_dsp_order(patch: &Patch) -> Option<Vec<NodeId>> {
-    pd_dsp_walk(patch).map(|w| w.order.into_iter().map(NodeId::from_untyped).collect())
+    pd_dsp_walk(patch).map(|w| w.order)
 }
 
 /// Pd's DSP sort of a patch as [`pd_dsp_walk`] models it.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct PdDspWalk {
     /// The `~` objects (and kept signal lets) in chain order: [`pd_dsp_order`].
-    pub(super) order: Vec<usize>,
+    pub(super) order: Vec<NodeId>,
     /// Indices into `Patch::edges` of the signal connections, in the order `ugen_doit` walks them, which is the
     /// order each adds into its destination inlet's signal (the first sets it, each later one is `dsp_add_plus`ed
     /// onto it). Two connections into one inlet are walked by one canvas's sort (the canvas holding the inlet: a
@@ -1024,13 +1004,8 @@ fn pd_dsp_walk_uncached(patch: &Patch) -> Option<PdDspWalk> {
     if !flat {
         return pd_dsp_walk_nested(patch);
     }
-    let name_of = |i: usize| {
-        patch
-            .node(NodeId::from_untyped(i))
-            .map(|n| n.name.as_str())
-            .unwrap_or("")
-    };
-    let is_dsp = |i: usize| name_of(i).ends_with('~');
+    let name_of = |i: NodeId| patch.node(i).map(|n| n.name.as_str()).unwrap_or("");
+    let is_dsp = |i: NodeId| name_of(i).ends_with('~');
     // The `sig~ 0` pdlang puts in front of a message-driven `tabosc4~` frequency inlet
     // is no Pd object (as in the delay order above): its edge is dropped and it is no object, so the `tabosc4~` is a
     // source of the sort at its own place, as Pd's `CLASS_MAINSIGNALIN` scalar inlet makes it.
@@ -1041,30 +1016,24 @@ fn pd_dsp_walk_uncached(patch: &Patch) -> Option<PdDspWalk> {
         if scalar.contains(&e.src_node) || scalar.contains(&e.dst_node) {
             continue;
         }
-        let s = name_of(e.src_node.untyped());
+        let s = name_of(e.src_node);
         if !s.ends_with('~') || ctl_outlet(s, e.src_outlet) {
             continue;
         }
-        if !pd_order_src(patch, s) || !is_dsp(e.dst_node.untyped()) {
+        if !pd_order_src(patch, s) || !is_dsp(e.dst_node) {
             return None;
         }
-        if name_of(e.dst_node.untyped()) == "delread~" {
+        if name_of(e.dst_node) == "delread~" {
             continue; // Pd drops it at load (delread~ has no signal inlet)
         }
         sig_edges.push((i, e));
     }
     // one canvas: an object's outlet groups are its outlets, in outlet order
-    let edges: Vec<(usize, (usize, usize), usize)> = sig_edges
+    let edges: Vec<(NodeId, (usize, usize), NodeId)> = sig_edges
         .iter()
-        .map(|(_, e)| {
-            (
-                e.src_node.untyped(),
-                (e.src_outlet.index(), usize::MAX),
-                e.dst_node.untyped(),
-            )
-        })
+        .map(|(_, e)| (e.src_node, (e.src_outlet.index(), usize::MAX), e.dst_node))
         .collect();
-    let mut groups: HashMap<usize, Vec<(usize, usize)>> = HashMap::new();
+    let mut groups: HashMap<NodeId, Vec<(usize, usize)>> = HashMap::new();
     for (a, g, _) in &edges {
         let v = groups.entry(*a).or_default();
         if !v.contains(g) {
@@ -1074,7 +1043,7 @@ fn pd_dsp_walk_uncached(patch: &Patch) -> Option<PdDspWalk> {
     for v in groups.values_mut() {
         v.sort_unstable();
     }
-    let mut objs: Vec<usize> = patch
+    let mut objs: Vec<NodeId> = patch
         .nodes
         .iter()
         .filter(|n| {
@@ -1082,7 +1051,7 @@ fn pd_dsp_walk_uncached(patch: &Patch) -> Option<PdDspWalk> {
                 && n.name.ends_with('~')
                 && !scalar.contains(&n.index)
         })
-        .map(|n| n.index.untyped())
+        .map(|n| n.index)
         .collect();
     objs.sort_unstable();
     objs.reverse();
@@ -1108,27 +1077,22 @@ fn pd_dsp_walk_uncached(patch: &Patch) -> Option<PdDspWalk> {
 /// ([`PdDspWalk::edges`]) lists each canvas's walked connections, then its sub-canvases' as their boxes are scheduled.
 fn pd_dsp_walk_nested(patch: &Patch) -> Option<PdDspWalk> {
     use std::collections::HashMap;
-    let name_of = |i: usize| {
-        patch
-            .node(NodeId::from_untyped(i))
-            .map(|n| n.name.as_str())
-            .unwrap_or("")
-    };
-    let is_let = |i: usize| pdparse::is_sig_let(name_of(i));
-    let is_dsp = |i: usize| name_of(i).ends_with('~') || is_let(i);
+    let name_of = |i: NodeId| patch.node(i).map(|n| n.name.as_str()).unwrap_or("");
+    let is_let = |i: NodeId| pdparse::is_sig_let(name_of(i));
+    let is_dsp = |i: NodeId| name_of(i).ends_with('~') || is_let(i);
     let moved = pd_moved_vars(patch);
-    let canvas = |i: usize| moved.get(&i).copied().unwrap_or(i / pdparse::SUB_BASE);
+    let canvas = |i: NodeId| moved.get(&i).copied().unwrap_or(i.canvas());
     let tree = pd_dsp_tree(patch);
     let known = |k: usize| k == 0 || tree.contains_key(&k);
     // The inserted `sig~ 0` of a message-driven `tabosc4~` is no Pd object (flat sort).
     let scalar = super::eval::tabsig::tabosc_scalar_sigs(patch);
     // child canvas id per box node, and the boxes of each canvas
-    let mut box_of: HashMap<usize, usize> = HashMap::new();
+    let mut box_of: HashMap<NodeId, usize> = HashMap::new();
     for (&k, &(p, ord)) in &tree {
-        box_of.insert(p * pdparse::SUB_BASE + ord, k);
+        box_of.insert(NodeId::in_canvas(p, ord), k);
     }
     // The object of canvas `c` that node `i` is, or whose sub-canvas (at any depth) holds it.
-    let rep = |c: usize, i: usize| -> Option<usize> {
+    let rep = |c: usize, i: NodeId| -> Option<NodeId> {
         let (mut k, mut node) = (canvas(i), i);
         loop {
             if k == c {
@@ -1138,16 +1102,16 @@ fn pd_dsp_walk_nested(patch: &Patch) -> Option<PdDspWalk> {
                 return None;
             }
             let (p, ord) = *tree.get(&k)?;
-            node = p * pdparse::SUB_BASE + ord;
+            node = NodeId::in_canvas(p, ord);
             k = p;
         }
     };
-    let dsp_objs: Vec<usize> = patch
+    let dsp_objs: Vec<NodeId> = patch
         .nodes
         .iter()
-        .filter(|n| n.kind == pdparse::NodeKind::Object && is_dsp(n.index.untyped()))
+        .filter(|n| n.kind == pdparse::NodeKind::Object && is_dsp(n.index))
         .filter(|n| !scalar.contains(&n.index))
-        .map(|n| n.index.untyped())
+        .map(|n| n.index)
         .collect();
     if dsp_objs.iter().any(|&i| !known(canvas(i))) {
         return None;
@@ -1158,18 +1122,18 @@ fn pd_dsp_walk_nested(patch: &Patch) -> Option<PdDspWalk> {
         if scalar.contains(&e.src_node) || scalar.contains(&e.dst_node) {
             continue;
         }
-        let s = name_of(e.src_node.untyped());
-        let let_src = is_let(e.src_node.untyped());
+        let s = name_of(e.src_node);
+        let let_src = is_let(e.src_node);
         if !let_src && (!s.ends_with('~') || ctl_outlet(s, e.src_outlet)) {
             continue;
         }
-        if (!let_src && !pd_order_src(patch, s)) || !is_dsp(e.dst_node.untyped()) {
+        if (!let_src && !pd_order_src(patch, s)) || !is_dsp(e.dst_node) {
             return None;
         }
-        if name_of(e.dst_node.untyped()) == "delread~" {
+        if name_of(e.dst_node) == "delread~" {
             continue; // Pd drops it at load (delread~ has no signal inlet)
         }
-        if !known(canvas(e.src_node.untyped())) || !known(canvas(e.dst_node.untyped())) {
+        if !known(canvas(e.src_node)) || !known(canvas(e.dst_node)) {
             return None;
         }
         sig_edges.push((i, e));
@@ -1177,15 +1141,15 @@ fn pd_dsp_walk_nested(patch: &Patch) -> Option<PdDspWalk> {
     // A connection is one of canvas `c`'s when both ends lie in `c` or its sub-canvases and in different objects of `c`
     // (`rep`): `c` is then the deepest canvas holding both ends, so each connection belongs to one canvas at most.
     // Each canvas's connections `(from, outlet group, to)` with their index in `Patch::edges`, in file order.
-    type CanvasEdges = (Vec<(usize, (usize, usize), usize)>, Vec<usize>);
+    type CanvasEdges = (Vec<(NodeId, (usize, usize), NodeId)>, Vec<usize>);
     let mut by_canvas: HashMap<usize, CanvasEdges> = HashMap::new();
     for &(i, e) in &sig_edges {
         // the canvases from the source's up to the root, deepest first
-        let mut ups = vec![canvas(e.src_node.untyped())];
+        let mut ups = vec![canvas(e.src_node)];
         while let Some(&(p, _)) = ups.last().and_then(|k| tree.get(k)) {
             ups.push(p);
         }
-        let mut k = canvas(e.dst_node.untyped());
+        let mut k = canvas(e.dst_node);
         let c = loop {
             if ups.contains(&k) {
                 break Some(k);
@@ -1196,36 +1160,36 @@ fn pd_dsp_walk_nested(patch: &Patch) -> Option<PdDspWalk> {
             }
         };
         let Some(c) = c else { continue };
-        let (a, b) = match (rep(c, e.src_node.untyped()), rep(c, e.dst_node.untyped())) {
+        let (a, b) = match (rep(c, e.src_node), rep(c, e.dst_node)) {
             (Some(a), Some(b)) if a != b => (a, b),
             _ => continue,
         };
-        let grp = if a == e.src_node.untyped() {
+        let grp = if a == e.src_node {
             (e.src_outlet.index(), usize::MAX)
         } else {
-            (usize::MAX, e.src_node.untyped())
+            (usize::MAX, e.src_node.index())
         };
         let v = by_canvas.entry(c).or_default();
         v.0.push((a, grp, b));
         v.1.push(i);
     }
     // each canvas's objects: its `~` objects and kept signal lets, and its sub-patch boxes
-    let mut objs_of: HashMap<usize, Vec<usize>> = HashMap::new();
+    let mut objs_of: HashMap<usize, Vec<NodeId>> = HashMap::new();
     for &i in dsp_objs.iter().chain(box_of.keys()) {
         objs_of.entry(canvas(i)).or_default().push(i);
     }
     fn chain(
         c: usize,
         by_canvas: &HashMap<usize, CanvasEdges>,
-        objs_of: &HashMap<usize, Vec<usize>>,
-        box_of: &HashMap<usize, usize>,
+        objs_of: &HashMap<usize, Vec<NodeId>>,
+        box_of: &HashMap<NodeId, usize>,
         ranks: &std::collections::BTreeMap<NodeId, OutletIdx>,
-        (out, walk): (&mut Vec<usize>, &mut Vec<usize>),
+        (out, walk): (&mut Vec<NodeId>, &mut Vec<usize>),
     ) -> Option<()> {
         // this canvas's connections, and each one's index in `Patch::edges`
         let none: CanvasEdges = (Vec::new(), Vec::new());
         let (edges, ids) = by_canvas.get(&c).unwrap_or(&none);
-        let mut groups: HashMap<usize, Vec<(usize, usize)>> = HashMap::new();
+        let mut groups: HashMap<NodeId, Vec<(usize, usize)>> = HashMap::new();
         for (a, g, _) in edges {
             let v = groups.entry(*a).or_default();
             if !v.contains(g) {
@@ -1240,7 +1204,7 @@ fn pd_dsp_walk_nested(patch: &Patch) -> Option<PdDspWalk> {
                 v.sort_unstable();
             }
         }
-        let mut objs: Vec<usize> = objs_of.get(&c).cloned().unwrap_or_default();
+        let mut objs: Vec<NodeId> = objs_of.get(&c).cloned().unwrap_or_default();
         objs.sort_unstable();
         objs.dedup();
         objs.reverse();
@@ -1294,22 +1258,16 @@ fn pd_dsp_tree(patch: &Patch) -> std::collections::BTreeMap<usize, (usize, usize
 /// models place it beside its binop. A node is one when it is a `sig~` with no signal connection in whose every
 /// connection out goes into one other canvas, none into a kept signal let (a user's `sig~` reaches another canvas only
 /// through a sub-patch's `inlet~`).
-fn pd_moved_vars(patch: &Patch) -> std::collections::HashMap<usize, usize> {
+fn pd_moved_vars(patch: &Patch) -> std::collections::HashMap<NodeId, usize> {
     let mut out = std::collections::HashMap::new();
     if patch.canvases.is_empty() && patch.pd_canvases.is_empty() {
         return out;
     }
-    let cv = |i: usize| i / pdparse::SUB_BASE;
-    let name_of = |i: usize| {
-        patch
-            .node(NodeId::from_untyped(i))
-            .map(|n| n.name.as_str())
-            .unwrap_or("")
-    };
+    let name_of = |i: NodeId| patch.node(i).map(|n| n.name.as_str()).unwrap_or("");
     for n in patch.nodes.iter().filter(|n| n.name == "sig~") {
         let sig_in = patch.edges.iter().any(|e| {
             e.dst_node == n.index && {
-                let s = name_of(e.src_node.untyped());
+                let s = name_of(e.src_node);
                 s.ends_with('~') || pdparse::is_sig_let(s)
             }
         });
@@ -1321,15 +1279,15 @@ fn pd_moved_vars(patch: &Patch) -> std::collections::HashMap<usize, usize> {
         // a connection into a sub-patch box reaches the child's kept `inlet~` let: that is no var
         if outs
             .iter()
-            .any(|e| pdparse::is_sig_let(name_of(e.dst_node.untyped())))
+            .any(|e| pdparse::is_sig_let(name_of(e.dst_node)))
         {
             continue;
         }
         let dsts: std::collections::BTreeSet<usize> =
-            outs.iter().map(|e| cv(e.dst_node.untyped())).collect();
+            outs.iter().map(|e| e.dst_node.canvas()).collect();
         match dsts.iter().next() {
-            Some(&k) if !sig_in && dsts.len() == 1 && k != cv(n.index.untyped()) => {
-                out.insert(n.index.untyped(), k);
+            Some(&k) if !sig_in && dsts.len() == 1 && k != n.index.canvas() => {
+                out.insert(n.index, k);
             }
             _ => {}
         }
@@ -1344,9 +1302,8 @@ fn rank_box_groups(
     ranks: &std::collections::BTreeMap<NodeId, OutletIdx>,
     v: &mut [(usize, usize)],
 ) -> Option<()> {
-    let rank = |g: &(usize, usize)| {
-        (g.0 == usize::MAX).then(|| ranks.get(&NodeId::from_untyped(g.1)).copied())?
-    };
+    let rank =
+        |g: &(usize, usize)| (g.0 == usize::MAX).then(|| ranks.get(&NodeId::new(g.1)).copied())?;
     if v.iter().any(|g| rank(g).is_none()) {
         return None;
     }
@@ -2439,11 +2396,9 @@ impl DelayPlan {
             .hv_seq
             .iter()
             .flatten()
-            .map(|o| {
-                NodeId::from_untyped(match o {
-                    DelOp::Read(n) => (*n).untyped(),
-                    DelOp::Write(t) => plan.tables[*t].writer.untyped(),
-                })
+            .map(|o| match o {
+                DelOp::Read(n) => *n,
+                DelOp::Write(t) => plan.tables[*t].writer,
             })
             .collect();
         let seq: Vec<String> = ops.iter().map(|n| box_of(*n)).collect();

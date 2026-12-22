@@ -31,7 +31,7 @@ impl SendRecvPlan {
                     w.order
                         .into_iter()
                         .enumerate()
-                        .map(|(i, n)| (NodeId::from_untyped(n), i))
+                        .map(|(i, n)| (n, i))
                         .collect(),
                 );
                 plan.pd_walk = Some(
