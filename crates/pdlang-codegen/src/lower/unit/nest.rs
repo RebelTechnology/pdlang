@@ -14,7 +14,11 @@
 //! ([`lag_inlets`], [`emit_lag`]), and the canvas is otherwise a plain sub-patch whose delay lines see its own block
 //! (`super::region::sub_tick_of_canvas`; 64 for `M = 64`).
 //!
-//! A block above 64 runs ahead of the ticks whose messages it should see, so it stays refused.
+//! A block `M > 64` (a power of two, overlap 1, [`nest_region_m`]) spans several ticks, so its canvas lowers as a
+//! region (`super::region`, a block unit at its place in the tick) whose owner runs at `N` ([`region_owner`]). Pd runs
+//! it at the first run of its owner on a tick `t` with `t mod (M / 64) = 0`, after that tick's messages, so its value
+//! cells are read at the region's call as at the root; its `inlet~` rings hold the owner's first `N` samples of that
+//! tick before the run and the rest after it, so the input is `M - N` samples late (`super::region::emit`).
 
 use super::super::switch::args_ok;
 use super::super::{Patch, CTX_SLOT_BYTES};
@@ -41,6 +45,48 @@ pub(in crate::lower) fn nest_block_n(o: &pdparse::Node) -> Option<usize> {
             && args_ok(o))
         .then_some(64)
     })
+}
+
+/// The block `M` of the `block~` box `o` of a canvas inside a canvas below one tick, when Pd runs that canvas over
+/// `M > 64` samples once every `M / N` runs of its owner and the canvas lowers as a nested region: a power of two,
+/// overlap 1, no resampling, no offset.
+pub(in crate::lower) fn nest_region_m(o: &pdparse::Node) -> Option<usize> {
+    if o.kind != NodeKind::Object || o.name != "block~" || o.args.is_empty() || o.args.len() > 4 {
+        return None;
+    }
+    let mut v = [0f64; 4];
+    for (i, a) in o.args.iter().enumerate() {
+        match a {
+            Arg::Num(x) => v[i] = *x,
+            Arg::Sym(_) => return None,
+        }
+    }
+    let m = v[0];
+    let plain = (v[1] == 0.0 || v[1] == 1.0) && (v[2] == 0.0 || v[2] == 1.0) && v[3] == 0.0;
+    (plain && m.fract() == 0.0 && m > TICK as f64 && (m as u64).is_power_of_two())
+        .then_some(m as usize)
+}
+
+/// The block `N < 64` of the owner of region canvas `c` ([`nest_region_m`]): the block its parent runs at
+/// ([`sub_tick_of_canvas`]); `None` for a region whose parent runs at 64.
+pub(in crate::lower) fn region_owner(p: &Patch, c: usize) -> Option<usize> {
+    if c == 0 {
+        return None;
+    }
+    match p.canvases.get(&c) {
+        Some((parent, _)) if *parent != c => sub_tick_of_canvas(p, *parent),
+        _ => None,
+    }
+}
+
+/// `(M, N)` for canvas `c` when its own `block~ M` is a nested region's ([`nest_region_m`]) inside a canvas of block
+/// `N` below one tick ([`region_owner`]).
+pub(in crate::lower) fn canvas_region_nest(p: &Patch, c: usize) -> Option<(usize, usize)> {
+    let m = match blocks_of(p, c).as_slice() {
+        [o] => nest_region_m(o)?,
+        _ => return None,
+    };
+    region_owner(p, c).map(|n| (m, n))
 }
 
 /// `(M, N)` for canvas `c` when its own `block~ M` ([`nest_block_n`]) is larger than the block `N < 64` its parent
@@ -172,25 +218,52 @@ pub(in crate::lower) fn inlet_refusal(
     None
 }
 
-/// The refusal, if any, of a delay line in a canvas below one tick that holds (or is) a canvas [`canvas_nest`] names:
-/// the lagged `inlet~` is a block unit, which cuts the tick into segments that read every delay line before any is
-/// written, so a line's read within the same tick is not built there. `within` says which canvases are the one checked
-/// or below it; `delay_box` names the delay classes. With the text, the delay line's node.
+/// The refusal, if any, of a delay line in a canvas below one tick that holds (or is) a canvas [`canvas_nest`] or
+/// [`canvas_region_nest`] names: the lagged `inlet~` and the nested region are block units, which cut the tick into
+/// segments that read every delay line before any is written, so a line's read within the same tick is not built there.
+/// `within` says which canvases are the one checked or below it; `delay_box` names the delay classes. With the text,
+/// the delay line's node.
 pub(in crate::lower) fn delay_refusal(
     p: &Patch,
     within: &dyn Fn(usize) -> bool,
     delay_box: &dyn Fn(&pdparse::Node) -> bool,
 ) -> Option<(String, NodeId)> {
-    let (m, n) = p
+    let lagged = p
         .nodes
         .iter()
         .filter(|i| i.name == pdparse::SIG_LET_IN && within(canvas_of(i.index)))
-        .find_map(|i| canvas_nest(p, canvas_of(i.index)))?;
+        .find_map(|i| canvas_nest(p, canvas_of(i.index)));
+    let (m, n, region) = match lagged {
+        Some((m, n)) => (m, n, false),
+        None => {
+            let (m, n) = p
+                .nodes
+                .iter()
+                .filter(|b| within(canvas_of(b.index)))
+                .find_map(|b| canvas_region_nest(p, canvas_of(b.index)))?;
+            (m, n, true)
+        }
+    };
     let d = p
         .nodes
         .iter()
         .filter(|d| delay_box(d) && within(canvas_of(d.index)))
         .min_by_key(|d| d.index)?;
+    if region {
+        return Some((
+            format!(
+                "`{}` (node {}) is a delay line beside a `block~ {}` canvas inside a canvas of a smaller block \
+                 (`block~ {}`): that canvas runs once every {} runs of its owner as a block unit, which cuts the tick, \
+                 and a delay line in a cut tick below one tick is not built",
+                d.name,
+                d.index,
+                m,
+                n,
+                m / n
+            ),
+            d.index,
+        ));
+    }
     Some((
         format!(
             "`{}` (node {}) is a delay line beside a `block~ {}` canvas inside a canvas of a smaller block (`block~ {}`): \
