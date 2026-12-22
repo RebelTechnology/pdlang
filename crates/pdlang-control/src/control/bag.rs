@@ -102,7 +102,7 @@ impl<'a> QSim<'a> {
     /// The cells of bag `node`: the list empty, the unique flag set by `-u`, velocity 0.
     fn bag_cells(&mut self, node: NodeId, n: &Node) -> BagCells {
         let fresh = !self.cell_of.contains_key(&node.untyped());
-        let cnt = self.cell(node.untyped(), 0.0);
+        let cnt = self.cell(node, 0.0);
         if fresh {
             let u = matches!(n.args.first(), Some(Arg::Sym(s)) if s == "-u");
             self.cells.push(if u { 1.0 } else { 0.0 });
@@ -136,9 +136,7 @@ impl<'a> QSim<'a> {
 
     /// Does an outlet of `node` have a connection (an unconnected one needs no code)?
     fn bag_wired(&self, node: NodeId, outlet: OutletIdx) -> bool {
-        self.out
-            .get(&(node.untyped(), outlet))
-            .is_some_and(|d| !d.is_empty())
+        self.out.get(&(node, outlet)).is_some_and(|d| !d.is_empty())
     }
 
     /// A message into `bag` node `node` (libpd / pdlang mode).
@@ -180,13 +178,7 @@ impl<'a> QSim<'a> {
         match body {
             [QAtom::Sym(s), QAtom::F(f), ..] if s == "count" => {
                 let hits = self.bag_hits(n, c, f, out)?;
-                self.emit(
-                    node.untyped(),
-                    OutletIdx::new(1),
-                    &[QAtom::F(hits)],
-                    out,
-                    depth,
-                )
+                self.emit(node, OutletIdx::new(1), &[QAtom::F(hits)], out, depth)
             }
             [QAtom::Sym(s), QAtom::F(f), ..] if s == "unique" => self.bag_if(
                 f.clone(),
@@ -283,7 +275,7 @@ impl<'a> QSim<'a> {
                 out,
                 |s, o| {
                     let v = s.let_(o, QE::Load(c.el.offset(i)))?;
-                    s.emit(node.untyped(), OutletIdx::new(0), &[QAtom::F(v)], o, depth)
+                    s.emit(node, OutletIdx::new(0), &[QAtom::F(v)], o, depth)
                 },
                 |_, _| Ok(()),
             )?;
@@ -336,9 +328,7 @@ impl<'a> QSim<'a> {
                         s.bag_if(
                             hits,
                             o,
-                            |s, o| {
-                                s.emit(node.untyped(), OutletIdx::new(1), &[QAtom::Bang], o, depth)
-                            },
+                            |s, o| s.emit(node, OutletIdx::new(1), &[QAtom::Bang], o, depth),
                             |s, o| s.bag_append(n, c, f, o),
                         )
                     },

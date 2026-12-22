@@ -218,13 +218,7 @@ impl<'a> QSim<'a> {
                 } else {
                     self.bin(n, out, BinOp::Mul, sr, QV::K(f))?
                 };
-                self.emit(
-                    node.untyped(),
-                    OutletIdx::new(0),
-                    &[QAtom::F(v)],
-                    out,
-                    depth,
-                )
+                self.emit(node, OutletIdx::new(0), &[QAtom::F(v)], out, depth)
             }
             _ => Err(err::<Diag>(n, SAMPLERATE_NO_METHOD_REFUSAL).code(Code::NoMethod)),
         }

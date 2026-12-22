@@ -14,7 +14,7 @@ use pdlang_front::ids::OutletIdx;
 use pdlang_front::pdlex::{atom_float, restore_arg, restore_raw, Restored};
 
 /// Per synthetic node of the value-object expansion: the user's node (index, class).
-pub(super) type SynOrigin = HashMap<usize, (usize, String)>;
+pub(super) type SynOrigin = HashMap<NodeId, (NodeId, String)>;
 
 /// The diagnostic a value-object primitive gives when reached from a scheduled dispatch an instant does not fold it at
 /// (`Sim::folds_at`): every build in hvcc mode, and the pd modes' builds before the lifted one. The pd modes' lifted build
@@ -342,7 +342,7 @@ pub(crate) fn parse_msg_body_pd(
 /// is no symbol value there and the box parses with it on the schedules that take no symbols.
 pub(super) fn pd_list_float_box(
     patch: &Patch,
-    out: &HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
+    out: &HashMap<(NodeId, OutletIdx), Vec<(NodeId, InletIdx)>>,
     n: &Node,
 ) -> bool {
     if patch.compat.rules().message_rules() == MessageRules::Hvcc
@@ -358,16 +358,12 @@ pub(super) fn pd_list_float_box(
     sp.remote.is_empty()
         && !sp.local.is_empty()
         && sp.local.iter().all(one_float)
-        && out
-            .get(&(n.index.untyped(), OutletIdx::new(0)))
-            .is_some_and(|ds| {
-                !ds.is_empty()
-                    && ds.iter().all(|(d, _)| {
-                        patch
-                            .node(NodeId::from_untyped(*d))
-                            .is_some_and(is_signal_obj)
-                    })
-            })
+        && out.get(&(n.index, OutletIdx::new(0))).is_some_and(|ds| {
+            !ds.is_empty()
+                && ds
+                    .iter()
+                    .all(|(d, _)| patch.node(*d).is_some_and(is_signal_obj))
+        })
 }
 
 /// The atoms of one message (part): the static path's token rules.
@@ -911,15 +907,10 @@ pub(super) fn is_recv_obj(n: &Node) -> bool {
 /// These connections are appended after every `#X connect` of the file, so the
 /// remote parts fire after the upstream outlet's other receivers.
 /// Returns the augmented patch and, per added node, the original box it came from.
-pub(super) fn augment_remote(patch: &Patch) -> Result<(Patch, HashMap<usize, usize>), Diag> {
+pub(super) fn augment_remote(patch: &Patch) -> Result<(Patch, HashMap<NodeId, NodeId>), Diag> {
     let mut aug = patch.clone();
-    let mut origin: HashMap<usize, usize> = HashMap::new();
-    let mut next = patch
-        .nodes
-        .iter()
-        .map(|n| n.index.untyped() + 1)
-        .max()
-        .unwrap_or(0);
+    let mut origin: HashMap<NodeId, NodeId> = HashMap::new();
+    let mut next = patch.next_id();
     for n in &patch.nodes {
         if !is_seq_msg_in(patch.compat, n) {
             continue;
@@ -970,36 +961,36 @@ pub(super) fn augment_remote(patch: &Patch) -> Result<(Patch, HashMap<usize, usi
                 ));
             }
             let m = next;
-            let s = next + 1;
-            next += 2;
+            let s = next.succ();
+            next = s.succ();
             aug.nodes.push(Node {
-                index: NodeId::from_untyped(m),
+                index: m,
                 kind: NodeKind::Placeholder,
                 name: "msg".to_string(),
                 args: Vec::new(),
                 body: msg.clone(),
             });
             aug.nodes.push(Node {
-                index: NodeId::from_untyped(s),
+                index: s,
                 kind: NodeKind::Object,
                 name: "send".to_string(),
                 args: vec![Arg::Sym(recv.clone())],
                 body: Vec::new(),
             });
-            origin.insert(m, n.index.untyped());
-            origin.insert(s, n.index.untyped());
+            origin.insert(m, n.index);
+            origin.insert(s, n.index);
             for c in &conns {
                 aug.edges.push(Edge {
                     src_node: c.src_node,
                     src_outlet: OutletIdx::new(0),
-                    dst_node: NodeId::from_untyped(m),
+                    dst_node: m,
                     dst_inlet: InletIdx::new(0),
                 });
             }
             aug.edges.push(Edge {
-                src_node: NodeId::from_untyped(m),
+                src_node: m,
                 src_outlet: OutletIdx::new(0),
-                dst_node: NodeId::from_untyped(s),
+                dst_node: s,
                 dst_inlet: InletIdx::new(0),
             });
         }
@@ -1078,15 +1069,15 @@ pub(crate) fn pd_range_words(k: usize) -> Vec<String> {
 /// receivers of its bus.
 pub(super) fn ctl_succ(
     patch: &Patch,
-    out: &HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
-    send_name: &HashMap<usize, String>,
-    bus: &HashMap<String, Vec<usize>>,
-    node: usize,
-) -> Vec<usize> {
+    out: &HashMap<(NodeId, OutletIdx), Vec<(NodeId, InletIdx)>>,
+    send_name: &HashMap<NodeId, String>,
+    bus: &HashMap<String, Vec<NodeId>>,
+    node: NodeId,
+) -> Vec<NodeId> {
     if let Some(nm) = send_name.get(&node) {
         return bus.get(nm).cloned().unwrap_or_default();
     }
-    let mut v: Vec<usize> = out
+    let mut v: Vec<NodeId> = out
         .iter()
         .filter(|((s, _), _)| *s == node)
         .flat_map(|(_, d)| d.iter().map(|(x, _)| *x))
@@ -1100,9 +1091,9 @@ pub(super) fn ctl_succ(
 /// Can a message out of `start` reach a signal object?
 pub(super) fn reaches_signal(
     patch: &Patch,
-    out: &HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
-    send_name: &HashMap<usize, String>,
-    bus: &HashMap<String, Vec<usize>>,
+    out: &HashMap<(NodeId, OutletIdx), Vec<(NodeId, InletIdx)>>,
+    send_name: &HashMap<NodeId, String>,
+    bus: &HashMap<String, Vec<NodeId>>,
     start: NodeId,
 ) -> bool {
     let mut seen = HashSet::new();
@@ -1111,15 +1102,11 @@ pub(super) fn reaches_signal(
         if !seen.insert(x) {
             continue;
         }
-        for d in ctl_succ(patch, out, send_name, bus, x.untyped()) {
-            if patch
-                .node(NodeId::from_untyped(d))
-                .map(is_signal_obj)
-                .unwrap_or(false)
-            {
+        for d in ctl_succ(patch, out, send_name, bus, x) {
+            if patch.node(d).map(is_signal_obj).unwrap_or(false) {
                 return true;
             }
-            stack.push(NodeId::from_untyped(d));
+            stack.push(d);
         }
     }
     false
@@ -1236,16 +1223,16 @@ pub(super) fn pd_trigger_any_words() -> Vec<String> {
 /// `float`, or the incoming symbol message) reach nothing but a print hook, as a print's symbol atoms do.
 pub(super) fn trigger_s_to_print(
     patch: &Patch,
-    out: &HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
+    out: &HashMap<(NodeId, OutletIdx), Vec<(NodeId, InletIdx)>>,
     n: &Node,
 ) -> bool {
     let has_s = n.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == "s"));
     if !has_s {
         return false;
     }
-    let dsts: Vec<&(usize, InletIdx)> = out
+    let dsts: Vec<&(NodeId, InletIdx)> = out
         .iter()
-        .filter(|((src, _), _)| *src == n.index.untyped())
+        .filter(|((src, _), _)| *src == n.index)
         .flat_map(|(_, d)| d.iter())
         .collect();
     let edges_out = patch.edges.iter().filter(|e| e.src_node == n.index).count();
@@ -1254,7 +1241,7 @@ pub(super) fn trigger_s_to_print(
         && dsts.iter().all(|(d, inlet)| {
             *inlet == InletIdx::new(0)
                 && patch
-                    .node(NodeId::from_untyped(*d))
+                    .node(*d)
                     .map(|m| m.kind == NodeKind::Object && m.name == "print")
                     .unwrap_or(false)
         })
@@ -1414,17 +1401,17 @@ pub(crate) fn pd_makenote_method(
     inlet: InletIdx,
     sel: Option<&str>,
 ) -> Option<(usize, &'static str)> {
-    let (org, class) = origin.get(&dst.untyped())?;
+    let (org, class) = origin.get(&dst)?;
     if class != "makenote"
         || inlet != InletIdx::new(0)
         || dst_name != super::HV_SLICE
-        || origin.get(&src.untyped()).is_some_and(|(o, _)| o == org)
+        || origin.get(&src).is_some_and(|(o, _)| o == org)
     {
         return None;
     }
     match sel? {
-        "stop" => Some((*org, "flush")),
-        "clear" => Some((*org, "clear")),
+        "stop" => Some(((*org).untyped(), "flush")),
+        "clear" => Some(((*org).untyped(), "clear")),
         _ => None,
     }
 }

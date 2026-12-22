@@ -5868,7 +5868,7 @@ pub(super) fn expand_values(
     skip: &HashSet<usize>,
 ) -> Result<(Patch, SynOrigin), Diag> {
     let mut p = patch.clone();
-    let mut origin: HashMap<usize, (usize, String)> = HashMap::new();
+    let mut origin: HashMap<NodeId, (NodeId, String)> = HashMap::new();
     let mut next = past_last(&p);
     let mut rounds = 0;
     loop {
@@ -5904,12 +5904,12 @@ pub(super) fn expand_values(
         )?
         .expect("value objects expand");
         // A `sel` / `select` / `route` of the patch itself, not of an expansion ([`USER_CASES_TAG`]).
-        let user_cases = !origin.contains_key(&x.index.untyped())
-            && matches!(x.name.as_str(), "sel" | "select" | "route");
+        let user_cases =
+            !origin.contains_key(&x.index) && matches!(x.name.as_str(), "sel" | "select" | "route");
         let org = origin
-            .get(&x.index.untyped())
+            .get(&x.index)
             .cloned()
-            .unwrap_or((x.index.untyped(), x.name.clone()));
+            .unwrap_or((x.index, x.name.clone()));
         let n_in = t.n_ports(true);
         let n_out = t.n_ports(false);
         for e in &p.edges {
@@ -5971,7 +5971,7 @@ pub(super) fn expand_values(
                 },
             };
             map.insert(ti, next);
-            origin.insert(next.untyped(), org.clone());
+            origin.insert(next, org.clone());
             p.nodes.push(node);
             next = next.succ();
         }
@@ -6181,7 +6181,7 @@ pub(super) fn observable_values(
     defs: &[TableDef],
     sigctl: bool,
     lift: bool,
-) -> (HashSet<usize>, HashSet<usize>) {
+) -> (HashSet<NodeId>, HashSet<usize>) {
     let pd_value_lift = lift && patch.compat.rules().route_rules() == RouteRules::Pd;
     // On that build, each control `expr`'s bare names and the names it stores into, in a patch with a `value` box.
     let expr_names: Vec<(NodeId, Vec<String>, Vec<String>)> = if pd_value_lift
@@ -6370,10 +6370,7 @@ pub(super) fn observable_values(
     }
     let lifted: HashSet<NodeId> = lifted.keys().copied().collect();
     ok.extend(lifted.iter().copied());
-    (
-        ok.into_iter().map(NodeId::untyped).collect(),
-        lifted.into_iter().map(NodeId::untyped).collect(),
-    )
+    (ok, lifted.into_iter().map(NodeId::untyped).collect())
 }
 
 #[cfg(test)]

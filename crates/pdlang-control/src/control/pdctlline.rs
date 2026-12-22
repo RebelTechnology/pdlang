@@ -397,14 +397,7 @@ impl Sim<'_> {
             } else {
                 st.value(now)
             };
-            self.emit(
-                node.untyped(),
-                OutletIdx::new(0),
-                &[MAtom::F(v)],
-                cur,
-                ops,
-                depth,
-            )?;
+            self.emit(node, OutletIdx::new(0), &[MAtom::F(v)], cur, ops, depth)?;
             let st = self.pd_line_st(node);
             st.got = false;
             st.inv = 1.0 / (st.ttime - now);
@@ -421,14 +414,7 @@ impl Sim<'_> {
             st.target = f;
             st.set = f;
             self.pd_line_unset(node);
-            self.emit(
-                node.untyped(),
-                OutletIdx::new(0),
-                &[MAtom::F(f)],
-                cur,
-                ops,
-                depth,
-            )?;
+            self.emit(node, OutletIdx::new(0), &[MAtom::F(f)], cur, ops, depth)?;
         }
         self.pd_line_st(node).got = false;
         Ok(())
@@ -443,7 +429,7 @@ impl Sim<'_> {
         k: usize,
         ops: &mut Vec<CtlOp>,
     ) -> Result<(), Diag> {
-        let n = self.node(node.untyped())?;
+        let n = self.node(node)?;
         let now = self.pd_now(Some(k));
         let st = self.pd_line_st(node);
         if st.pending == Some(k) {
@@ -452,24 +438,10 @@ impl Sim<'_> {
         let since = (now - st.ttime) / PD_UNITS_PER_MS;
         if pd_line_done(since) {
             let t = st.target;
-            return self.emit(
-                node.untyped(),
-                OutletIdx::new(0),
-                &[MAtom::F(t)],
-                Some(k),
-                ops,
-                0,
-            );
+            return self.emit(node, OutletIdx::new(0), &[MAtom::F(t)], Some(k), ops, 0);
         }
         let v = st.value(now);
-        self.emit(
-            node.untyped(),
-            OutletIdx::new(0),
-            &[MAtom::F(v)],
-            Some(k),
-            ops,
-            0,
-        )?;
+        self.emit(node, OutletIdx::new(0), &[MAtom::F(v)], Some(k), ops, 0)?;
         let st = self.pd_line_st(node);
         if st.grain <= 0.0 {
             st.grain = PD_LINE_DEFAULT_GRAIN;

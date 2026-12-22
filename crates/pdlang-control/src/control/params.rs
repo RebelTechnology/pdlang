@@ -512,7 +512,7 @@ pub fn host_params(
     Option<(
         Vec<HostParam>,
         Vec<(String, ExternKind)>,
-        HashMap<usize, u32>,
+        HashMap<NodeId, u32>,
     )>,
     Diag,
 > {
@@ -521,7 +521,7 @@ pub fn host_params(
     // Names + kinds of EVERY extern receive (connected or not): each is a host receiver, so the queue
     // accepts it (an unconnected one dispatches to nothing, as hvcc drops a message to it).
     let mut all_recv: BTreeMap<String, ExternKind> = BTreeMap::new();
-    let mut send_hash: HashMap<usize, u32> = HashMap::new();
+    let mut send_hash: HashMap<NodeId, u32> = HashMap::new();
     let mut any = false;
     // hvcc REMOVES a receive whose outlet has no connection and a send whose inlet has none
     // (HLangReceive / HLangSend.reduce, connection format `_`, a warning; quote) before
@@ -547,7 +547,7 @@ pub fn host_params(
             if is_recv_obj(n) {
                 all_recv.entry(nm.clone()).or_insert(*k);
             } else {
-                send_hash.insert(n.index.untyped(), hv_hash_str(nm));
+                send_hash.insert(n.index, hv_hash_str(nm));
             }
             let live = if is_recv_obj(n) {
                 has_out(n)
@@ -1901,7 +1901,7 @@ pub(crate) fn random_boxes(patch: &Patch) -> Vec<usize> {
 ///
 /// `-fcompat=libpd` / `pdlang`: the seed is box k's raw `x_state`, as Pd's `seed` sets it (an int or unsigned
 /// int, kept modulo 2^32).
-pub(crate) fn random_seed_map(patch: &Patch) -> Result<HashMap<usize, u32>, Diag> {
+pub(crate) fn random_seed_map(patch: &Patch) -> Result<HashMap<NodeId, u32>, Diag> {
     let boxes = random_boxes(patch);
     let seeds: &[i64] = patch.random_seeds.as_deref().unwrap_or(&[]);
     if seeds.len() > boxes.len() {
@@ -1912,7 +1912,7 @@ pub(crate) fn random_seed_map(patch: &Patch) -> Result<HashMap<usize, u32>, Diag
         ));
     }
     let pd = patch.compat.rules().arith_rules() == ArithRules::PdArithmetic;
-    let mut m = HashMap::new();
+    let mut m: HashMap<NodeId, u32> = HashMap::new();
     for (k, b) in boxes.iter().enumerate() {
         let state = match seeds.get(k) {
             Some(s) if pd => {
@@ -1934,7 +1934,7 @@ pub(crate) fn random_seed_map(patch: &Patch) -> Result<HashMap<usize, u32>, Diag
             // Two's complement of the u32; the default is below 2^31, so this is its value.
             None => hv_random_init(pd_random_init_state(k) as i32),
         };
-        m.insert(*b, state);
+        m.insert(NodeId::from_untyped(*b), state);
     }
     Ok(m)
 }

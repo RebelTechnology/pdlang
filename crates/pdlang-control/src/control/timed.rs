@@ -291,35 +291,34 @@ pub(super) fn thr_args(n: &Node) -> Result<(f32, f32, f32, f32), Diag> {
 /// in that order. pdlang applies it to the flattened patch: leaves in node-index order (root
 /// file order), parents by (inlet, `#X connect` order). Only root-canvas `snapshot~`s reach here
 /// when there are several (`NodeId::canvas` 0).
-pub(super) fn snapshot_signal_order(patch: &Patch, snaps: &[&Node]) -> Vec<usize> {
+pub(super) fn snapshot_signal_order(patch: &Patch, snaps: &[&Node]) -> Vec<NodeId> {
     if snaps.is_empty() {
         return Vec::new();
     }
-    let want: HashSet<usize> = snaps.iter().map(|n| n.index.untyped()).collect();
-    let mut nodes: Vec<usize> = patch.nodes.iter().map(|n| n.index.untyped()).collect();
+    let want: HashSet<NodeId> = snaps.iter().map(|n| n.index).collect();
+    let mut nodes: Vec<NodeId> = patch.nodes.iter().map(|n| n.index).collect();
     nodes.sort_unstable();
     // Each node's incoming connections as (inlet, connection order, source), sorted; and the nodes with an outgoing
     // one. Built once: a scan of every edge per node is quadratic in a patch of many abstraction instances.
-    let has_out: HashSet<usize> = patch.edges.iter().map(|e| e.src_node.untyped()).collect();
-    let mut ins_of: HashMap<usize, Vec<(InletIdx, usize, usize)>> = HashMap::new();
+    let has_out: HashSet<NodeId> = patch.edges.iter().map(|e| e.src_node).collect();
+    let mut ins_of: HashMap<NodeId, Vec<(InletIdx, usize, NodeId)>> = HashMap::new();
     for (i, e) in patch.edges.iter().enumerate() {
-        ins_of.entry(e.dst_node.untyped()).or_default().push((
-            e.dst_inlet,
-            i,
-            e.src_node.untyped(),
-        ));
+        ins_of
+            .entry(e.dst_node)
+            .or_default()
+            .push((e.dst_inlet, i, e.src_node));
     }
     for v in ins_of.values_mut() {
         v.sort_unstable();
     }
-    let mut seen: HashSet<usize> = HashSet::new();
-    let mut order: Vec<usize> = Vec::new();
+    let mut seen: HashSet<NodeId> = HashSet::new();
+    let mut order: Vec<NodeId> = Vec::new();
     for &leaf in &nodes {
         if has_out.contains(&leaf) {
             continue;
         }
         // iterative post-order over parents
-        let mut stack: Vec<(usize, bool)> = vec![(leaf, false)];
+        let mut stack: Vec<(NodeId, bool)> = vec![(leaf, false)];
         while let Some((x, done)) = stack.pop() {
             if done {
                 if want.contains(&x) {
@@ -340,8 +339,8 @@ pub(super) fn snapshot_signal_order(patch: &Patch, snaps: &[&Node]) -> Vec<usize
         }
     }
     for n in snaps {
-        if !order.contains(&n.index.untyped()) {
-            order.push(n.index.untyped());
+        if !order.contains(&n.index) {
+            order.push(n.index);
         }
     }
     order
@@ -507,22 +506,22 @@ pub(super) fn timed_queue_refusal(patch: &Patch, n: &Node, what: &str) -> Diag {
 /// section 2). Refused with the run-time-queue diagnostic.
 pub(super) fn check_self_rearming(
     patch: &Patch,
-    out: &HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
-    send_name: &HashMap<usize, String>,
-    bus: &HashMap<String, Vec<usize>>,
+    out: &HashMap<(NodeId, OutletIdx), Vec<(NodeId, InletIdx)>>,
+    send_name: &HashMap<NodeId, String>,
+    bus: &HashMap<String, Vec<NodeId>>,
 ) -> Result<(), Diag> {
     for n in &patch.nodes {
         if !(n.kind == NodeKind::Object && matches!(n.name.as_str(), "del" | "delay" | "pipe")) {
             continue;
         }
         let start = n.index;
-        let mut seen: HashSet<usize> = HashSet::new();
-        let mut stack: Vec<usize> = ctl_succ(patch, out, send_name, bus, start.untyped());
-        let feeds_left = |v: usize| {
+        let mut seen: HashSet<NodeId> = HashSet::new();
+        let mut stack: Vec<NodeId> = ctl_succ(patch, out, send_name, bus, start);
+        let feeds_left = |v: NodeId| {
             out.iter()
-                .any(|((s, _), ds)| *s == v && ds.contains(&(start.untyped(), InletIdx::new(0))))
+                .any(|((s, _), ds)| *s == v && ds.contains(&(start, InletIdx::new(0))))
         };
-        if feeds_left(start.untyped()) {
+        if feeds_left(start) {
             return Err(timed_queue_refusal(patch, n, TIMED_QUEUE_REFUSAL));
         }
         while let Some(v) = stack.pop() {
@@ -532,7 +531,7 @@ pub(super) fn check_self_rearming(
             if feeds_left(v) {
                 return Err(timed_queue_refusal(patch, n, TIMED_QUEUE_REFUSAL));
             }
-            if v != start.untyped() {
+            if v != start {
                 stack.extend(ctl_succ(patch, out, send_name, bus, v));
             }
         }
@@ -980,7 +979,7 @@ impl<'a> Sim<'a> {
             [] | [MAtom::Bang] => {
                 let dsts = self
                     .out
-                    .get(&(n.index.untyped(), OutletIdx::new(0)))
+                    .get(&(n.index, OutletIdx::new(0)))
                     .cloned()
                     .unwrap_or_default();
                 for (d, di) in dsts {
@@ -1081,7 +1080,7 @@ impl<'a> Sim<'a> {
         self.patch.compat.rules().clock().is_pd()
             && n.kind == NodeKind::Object
             && n.name == "pipe"
-            && !self.syn_origin.contains_key(&n.index.untyped())
+            && !self.syn_origin.contains_key(&n.index)
     }
 
     /// Does a `flush` into `n` send the newest pending message first? A pd-mode `pipe` ([`Self::pd_pipe`]) and the
@@ -1093,7 +1092,7 @@ impl<'a> Sim<'a> {
                 && n.name == "pipe"
                 && self
                     .syn_origin
-                    .get(&n.index.untyped())
+                    .get(&n.index)
                     .is_some_and(|(_, c)| c == "makenote"))
     }
 
@@ -1179,10 +1178,10 @@ impl<'a> Sim<'a> {
                 // The user's box: a makenote's `pipe` is reported as the `makenote`.
                 let (org, cls) = self
                     .syn_origin
-                    .get(&n.index.untyped())
+                    .get(&n.index)
                     .cloned()
-                    .unwrap_or_else(|| (n.index.untyped(), n.name.clone()));
-                self.tq().capped.insert(org, cls);
+                    .unwrap_or_else(|| (n.index, n.name.clone()));
+                self.tq().capped.insert(org.untyped(), cls);
                 return Ok(());
             }
         };
@@ -1243,14 +1242,7 @@ impl<'a> Sim<'a> {
             let msg = self.tq().q[q].msg.clone();
             self.tq().q[q].live = false;
             let mut ops = Vec::new();
-            self.emit(
-                n.index.untyped(),
-                OutletIdx::new(0),
-                &msg,
-                None,
-                &mut ops,
-                depth,
-            )?;
+            self.emit(n.index, OutletIdx::new(0), &msg, None, &mut ops, depth)?;
             if !ops.is_empty() {
                 return Err(cerr(
                     n,
@@ -1362,7 +1354,7 @@ impl<'a> Sim<'a> {
                         };
                         let dsts = self
                             .out
-                            .get(&(n.index.untyped(), OutletIdx::new(0)))
+                            .get(&(n.index, OutletIdx::new(0)))
                             .cloned()
                             .unwrap_or_default();
                         for (d, di) in dsts {
@@ -1521,7 +1513,7 @@ impl<'a> Sim<'a> {
     /// node's object; `__delay`'s first clears its executing slot).
     fn tdispatch(&mut self, qi: usize) -> Result<(), Diag> {
         let node = self.tq().q[qi].clone();
-        let dn = self.node(node.delay.untyped())?;
+        let dn = self.node(node.delay)?;
         let st = self.tq();
         st.q[qi].live = false;
         st.now = node.ts.clone();
@@ -1577,7 +1569,7 @@ impl<'a> Sim<'a> {
                 let k = self.snap_k.get(&node.delay.untyped()).copied().unwrap_or(0);
                 let dsts = self
                     .out
-                    .get(&(node.delay.untyped(), OutletIdx::new(0)))
+                    .get(&(node.delay, OutletIdx::new(0)))
                     .cloned()
                     .unwrap_or_default();
                 for (d, di) in dsts {
@@ -1604,14 +1596,7 @@ impl<'a> Sim<'a> {
             }
         }
         let mut ops = Vec::new();
-        self.emit(
-            node.delay.untyped(),
-            OutletIdx::new(0),
-            &node.msg,
-            None,
-            &mut ops,
-            0,
-        )?;
+        self.emit(node.delay, OutletIdx::new(0), &node.msg, None, &mut ops, 0)?;
         if !ops.is_empty() {
             return Err(cerr(
                 dn,

@@ -35,13 +35,16 @@ fn random_seed_map_follows_c_random_init() {
     let body = "#X obj 0 0 random 5;\n#X obj 0 0 random 7;\n#X obj 0 0 print;\n";
     let m = random_seed_map(&pp(body, None)).unwrap();
     assert_eq!(m.len(), 2);
-    assert_eq!(m[&0], pd_random_init_state(0));
-    assert_eq!(m[&1], pd_random_init_state(1));
+    assert_eq!(m[&NodeId::new(0)], pd_random_init_state(0));
+    assert_eq!(m[&NodeId::new(1)], pd_random_init_state(1));
     let m = random_seed_map(&pp(body, Some(vec![0, -969670115]))).unwrap();
-    assert_eq!(m[&0], 1);
-    assert_eq!(m[&1], (-969670115i32) as u32);
+    assert_eq!(m[&NodeId::new(0)], 1);
+    assert_eq!(m[&NodeId::new(1)], (-969670115i32) as u32);
     let m = random_seed_map(&pp(body, Some(vec![3]))).unwrap();
-    assert_eq!((m[&0], m[&1]), (3, pd_random_init_state(1)));
+    assert_eq!(
+        (m[&NodeId::new(0)], m[&NodeId::new(1)]),
+        (3, pd_random_init_state(1))
+    );
     assert!(random_seed_map(&pp(body, Some(vec![3, 4, 5])))
         .unwrap_err()
         .text()

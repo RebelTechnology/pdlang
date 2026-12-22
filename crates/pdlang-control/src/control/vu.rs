@@ -185,13 +185,13 @@ fn vu_expr(text: &str) -> Ex {
 impl<'a> QSim<'a> {
     /// The two state cells of `vu` node `node`: `x_fr`, `x_fp`, both -101 at creation.
     fn pd_vu_cells(&mut self, node: NodeId) -> (u32, u32) {
-        if let Some(c) = self.pd_vu_cell.get(&node.untyped()) {
+        if let Some(c) = self.pd_vu_cell.get(&node) {
             return ((*c).untyped(), (*c).untyped() + 1);
         }
         let c = CellId::new(self.cells.len() as u32);
         self.cells.push(VU_START);
         self.cells.push(VU_START);
-        self.pd_vu_cell.insert(node.untyped(), c);
+        self.pd_vu_cell.insert(node, c);
         (c.untyped(), c.untyped() + 1)
     }
 
@@ -227,21 +227,9 @@ impl<'a> QSim<'a> {
             [QAtom::Bang] | [] if inlet == InletIdx::new(0) => {
                 // `vu_bang`: the peak out of the right outlet, then the rms out of the left one.
                 let p = self.let_(out, QE::Load(CellId::new(fp)))?;
-                self.emit(
-                    node.untyped(),
-                    OutletIdx::new(1),
-                    &[QAtom::F(p)],
-                    out,
-                    depth,
-                )?;
+                self.emit(node, OutletIdx::new(1), &[QAtom::F(p)], out, depth)?;
                 let r = self.let_(out, QE::Load(CellId::new(fr)))?;
-                self.emit(
-                    node.untyped(),
-                    OutletIdx::new(0),
-                    &[QAtom::F(r)],
-                    out,
-                    depth,
-                )
+                self.emit(node, OutletIdx::new(0), &[QAtom::F(r)], out, depth)
             }
             [QAtom::F(a), rest @ ..] => {
                 if inlet == InletIdx::new(0) {
@@ -287,7 +275,7 @@ impl<'a> QSim<'a> {
         let mut run = Vec::new();
         self.push(&mut run, QStmt::Store(CellId::new(cell), q.clone()))?;
         self.emit(
-            node.untyped(),
+            node,
             OutletIdx::new(outlet),
             &[QAtom::F(q)],
             &mut run,

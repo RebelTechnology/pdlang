@@ -647,26 +647,18 @@ impl<'a> super::sim::Sim<'a> {
         let node = n.index;
         let out = match ds_in_static(n, msg)? {
             DsIn::Nothing => return Ok(()),
-            DsIn::Bang => match self.pack_vals.get(&node.untyped()).and_then(|v| v.first()) {
+            DsIn::Bang => match self.pack_vals.get(&node).and_then(|v| v.first()) {
                 Some(MAtom::Sym(s)) => s.clone(),
                 _ => stored,
             },
             DsIn::Sym(s) => {
                 let r = ds_realize(n, &env, &s)?;
-                self.pack_vals
-                    .insert(node.untyped(), vec![MAtom::Sym(r.clone())]);
+                self.pack_vals.insert(node, vec![MAtom::Sym(r.clone())]);
                 r
             }
             DsIn::Rt(()) => unreachable!("the static schedule carries no run-time symbol"),
         };
-        self.emit(
-            node.untyped(),
-            OutletIdx::new(0),
-            &ds_sym_msg(out),
-            cur,
-            ops,
-            depth,
-        )
+        self.emit(node, OutletIdx::new(0), &ds_sym_msg(out), cur, ops, depth)
     }
 }
 
@@ -686,7 +678,7 @@ impl QSim<'_> {
         match ds_in_q(n, msg)? {
             DsIn::Nothing => Ok(()),
             DsIn::Bang if fixed => self.emit(
-                node.untyped(),
+                node,
                 OutletIdx::new(0),
                 &[symbol(), QAtom::Sym(stored)],
                 out,
@@ -694,10 +686,10 @@ impl QSim<'_> {
             ),
             DsIn::Bang => {
                 let init = self.syms.intern(&stored) as f32;
-                let c = self.cell(node.untyped(), init);
+                let c = self.cell(node, init);
                 let v = self.let_(out, QE::Load(c))?;
                 self.emit(
-                    node.untyped(),
+                    node,
                     OutletIdx::new(0),
                     &[symbol(), QAtom::Id(v)],
                     out,
@@ -707,11 +699,11 @@ impl QSim<'_> {
             DsIn::Sym(s) => {
                 let r = ds_realize(n, &env, &s)?;
                 let init = self.syms.intern(&stored) as f32;
-                let c = self.cell(node.untyped(), init);
+                let c = self.cell(node, init);
                 let id = self.syms.intern(&r) as f32;
                 self.push(out, QStmt::Store(c, QV::K(id)))?;
                 self.emit(
-                    node.untyped(),
+                    node,
                     OutletIdx::new(0),
                     &[symbol(), QAtom::Sym(r)],
                     out,
@@ -721,10 +713,10 @@ impl QSim<'_> {
             DsIn::Rt(v) => {
                 let id = self.else_dollsym_rt(node, n, &env, v, out)?;
                 let init = self.syms.intern(&stored) as f32;
-                let c = self.cell(node.untyped(), init);
+                let c = self.cell(node, init);
                 self.push(out, QStmt::Store(c, id.clone()))?;
                 self.emit(
-                    node.untyped(),
+                    node,
                     OutletIdx::new(0),
                     &[symbol(), QAtom::Id(id)],
                     out,
