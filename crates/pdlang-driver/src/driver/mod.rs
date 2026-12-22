@@ -34,6 +34,8 @@ mod mllvm_tests;
 #[cfg(test)]
 mod msgdepth_tests;
 pub(crate) mod opts;
+#[cfg(test)]
+mod rpass_tests;
 pub(crate) mod soundfile;
 #[cfg(test)]
 pub(crate) mod tests;
@@ -103,14 +105,14 @@ fn run_io_as(args: &[String], out: &mut dyn Write, err: &mut dyn Write, child: b
             let _ = writeln!(out, "{}", midend::pipeline(level).unwrap_or(""));
             0
         }
-        Ok(Parsed::Compile(o)) if !o.llvm_args.is_empty() && !child => {
-            compile_in_child(args, &o.llvm_args, out, err)
+        Ok(Parsed::Compile(o)) if !o.llvm_options().is_empty() && !child => {
+            compile_in_child(args, &o, out, err)
         }
         // The libraries of the `--ext-path` descriptors decide whether a bare `args` or `default` box is ELSE's (the
         // loader's `pdtree::elseargs`, `pdtree::elsedefault`).
         Ok(Parsed::Compile(o)) => {
             if child {
-                if let Err(e) = compile::set_llvm_options(&o.llvm_args) {
+                if let Err(e) = compile::set_llvm_options(&o.llvm_options()) {
                     plain_error(err, &e);
                     return EXIT_ERROR;
                 }
@@ -142,19 +144,16 @@ const LLVM_PARSED_MARK: &str = "\u{1e}pdlang: llvm option parsed";
 /// Written on standard output by [`llvm_options_child`] before LLVM's list of its options.
 const LLVM_LIST_MARK: &str = "\u{1e}pdlang: llvm options";
 
-/// A compile with `-mllvm` options (`llvm`, of the driver's `args`): LLVM keeps an option it parsed for the rest of
-/// the process and has no way to set one back to its default, so the compile runs in a child process of the
-/// running `pdlang` ([`run_child`]) and this process's LLVM is left as it was. The options are first checked in
-/// another child ([`llvm_options_child`], [`check_llvm_options`]): LLVM's option parser (as the C API calls it)
-/// ignores an option it does not know without a word, so pdlang checks each name against LLVM's own list, and
-/// refuses one LLVM wrote an error about (a bad value). The children's standard output and error are passed on
-/// whole once each ends, the compile's exit status returned.
-fn compile_in_child(
-    args: &[String],
-    llvm: &[String],
-    out: &mut dyn Write,
-    err: &mut dyn Write,
-) -> u8 {
+/// A compile with LLVM options (`o`'s [`Options::llvm_options`], of the driver's `args`: the `-mllvm` values and
+/// the `-Rpass*` flags' options): LLVM keeps an option it parsed for the rest of the process and has no way to set
+/// one back to its default, so the compile runs in a child process of the running `pdlang` ([`run_child`]) and this
+/// process's LLVM is left as it was. The options are first checked in another child ([`llvm_options_child`],
+/// [`check_llvm_options`]): LLVM's option parser (as the C API calls it) ignores an option it does not know without
+/// a word, so pdlang checks each name against LLVM's own list, and refuses one LLVM wrote an error about (a bad
+/// value); a `-Rpass*` regex LLVM cannot compile is refused as clang refuses it ([`remark_pattern_error`]). The
+/// children's standard output and error are passed on whole once each ends, the compile's exit status returned.
+fn compile_in_child(args: &[String], o: &Options, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
+    let llvm = o.llvm_options();
     let mut check = vec!["dev".to_string(), "llvm-options".to_string()];
     check.extend(llvm.iter().cloned());
     let r = match child_output(&check) {
@@ -164,7 +163,10 @@ fn compile_in_child(
             return EXIT_ERROR;
         }
     };
-    match check_llvm_options(llvm, &r) {
+    if let Some(e) = remark_pattern_error(o, &r) {
+        return usage_error(err, &e);
+    }
+    match check_llvm_options(&llvm, &r) {
         LlvmCheck::Pass => {}
         LlvmCheck::Exited => {
             // `-mllvm -help`, `-mllvm -version`: LLVM printed and ended the process, as in clang.
@@ -368,6 +370,29 @@ fn check_llvm_options(args: &[String], r: &std::process::Output) -> LlvmCheck {
         }
     }
     LlvmCheck::Pass
+}
+
+/// The error of a `-Rpass*` flag of `o` whose regex LLVM could not compile, from the output of
+/// [`llvm_options_child`] on [`Options::llvm_options`]: LLVM ends the process at the option (`LLVM ERROR: Invalid
+/// regular expression '<regex>' in -pass-remarks: <why>`), after the marks of the options before it. The text is
+/// clang's: `in pattern '-Rpass=<regex>': <why>`. `None` when the check failed at no `-Rpass*` flag's option.
+fn remark_pattern_error(o: &Options, r: &std::process::Output) -> Option<opts::UsageError> {
+    if r.status.success() {
+        return None;
+    }
+    let stderr = String::from_utf8_lossy(&r.stderr);
+    let parsed = stderr.lines().filter(|l| *l == LLVM_PARSED_MARK).count();
+    let k = parsed.checked_sub(llvm_groups(&o.llvm_args).len())?;
+    let (flag, _) = o.remark_options().into_iter().nth(k)?;
+    let why = stderr.lines().find_map(|l| {
+        let rest = l.strip_prefix("LLVM ERROR: Invalid regular expression '")?;
+        let i = rest.rfind("' in -pass-remarks")?;
+        rest[i..].split_once(": ").map(|(_, w)| w.to_string())
+    })?;
+    Some(opts::UsageError {
+        message: format!("in pattern '{}': {}", flag, why),
+        notes: Vec::new(),
+    })
 }
 
 /// `args` as given on the command line, each after its `-mllvm` but the first.

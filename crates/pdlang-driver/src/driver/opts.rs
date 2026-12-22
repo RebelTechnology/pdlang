@@ -40,6 +40,9 @@ pub(crate) struct Options {
     /// The `-mllvm <option>` values but `-print-pipeline-passes`, in order: LLVM's own options, which
     /// the compile sets in a child process (`super::compile_in_child`).
     pub(crate) llvm_args: Vec<String>,
+    /// `-Rpass=<regex>`, `-Rpass-missed=<regex>`, `-Rpass-analysis=<regex>`, the last of each, in
+    /// [`REMARK_FLAGS`] order: the passes whose optimisation remarks LLVM prints ([`Options::llvm_options`]).
+    pub(crate) remarks: [Option<String>; 3],
     pub(crate) target: Target,
     /// The target's LLVM CPU. On the native target `-march=<cpu>` (the last one wins), with that
     /// CPU's default features; `None` = the host's CPU and features (no flag, or `-march=native`).
@@ -262,6 +265,44 @@ impl Options {
         self.sample_unroll_flag
             .unwrap_or_else(|| pdlang_codegen::midend::default_sample_unroll(self.opt_level()))
     }
+
+    /// The `-Rpass*` flags given, in [`REMARK_FLAGS`] order: each as written (`-Rpass=licm`) and as LLVM's
+    /// option (`-pass-remarks=licm`).
+    pub(crate) fn remark_options(&self) -> Vec<(String, String)> {
+        REMARK_FLAGS
+            .iter()
+            .zip(&self.remarks)
+            .filter_map(|((flag, llvm), re)| {
+                re.as_ref()
+                    .map(|re| (format!("{}{}", flag, re), format!("{}{}", llvm, re)))
+            })
+            .collect()
+    }
+
+    /// Every LLVM option the compile sets (in a child process, `super::compile_in_child`): the `-mllvm` values,
+    /// then the LLVM option of each `-Rpass*` flag. LLVM keeps the last value of an option given twice, so a
+    /// `-Rpass` flag wins over an `-mllvm -pass-remarks` of its own option.
+    pub(crate) fn llvm_options(&self) -> Vec<String> {
+        let mut v = self.llvm_args.clone();
+        v.extend(self.remark_options().into_iter().map(|(_, l)| l));
+        v
+    }
+}
+
+/// clang's optimisation-remark flags, each with the LLVM option it sets: LLVM prints the remarks of the passes whose
+/// name the regex matches (LLVM's `DiagnosticHandler`), as LLVM's default printer writes them (docs/CLI.md, the
+/// `-Rpass` rows).
+pub(crate) const REMARK_FLAGS: [(&str, &str); 3] = [
+    ("-Rpass=", "-pass-remarks="),
+    ("-Rpass-missed=", "-pass-remarks-missed="),
+    ("-Rpass-analysis=", "-pass-remarks-analysis="),
+];
+
+/// The index in [`REMARK_FLAGS`] of the flag `arg` is, with its regex or without (`-Rpass`).
+fn remark_flag(arg: &str) -> Option<usize> {
+    REMARK_FLAGS
+        .iter()
+        .position(|(f, _)| arg.starts_with(f) || arg == f.trim_end_matches('='))
 }
 
 /// What the command line asks for.
@@ -378,6 +419,11 @@ OPTIONS:
   -mllvm <option>         Pass <option> to LLVM's own option parser, as clang does (repeatable,
                           in order; -mllvm -help-list-hidden lists them): it acts on the mid-end
                           and the code generator. An option LLVM does not take is an error.
+  -Rpass=<regex>          Print LLVM's optimisation remarks of the passes whose name matches
+                          <regex>: what each did (-Rpass=), did not do (-Rpass-missed=) or
+  -Rpass-missed=<regex>   found in its analysis (-Rpass-analysis=), as clang does (the last
+  -Rpass-analysis=<regex> of each wins). Each is LLVM's own line on standard error,
+                          'remark: <unknown>:0:0: <message>'; the output does not change.
   -Xclang -disable-llvm-passes
                           With -emit-llvm: write the module as that pipeline receives it,
                           before the pipeline and the code generator (also
@@ -558,6 +604,9 @@ const KNOWN: &[&str] = &[
     "-emit-llvm",
     "-print-pipeline-passes",
     "-mllvm",
+    "-Rpass=",
+    "-Rpass-missed=",
+    "-Rpass-analysis=",
     "-Xclang",
     "-o",
     "-I",
@@ -1155,6 +1204,7 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
         emit_llvm: false,
         disable_llvm_passes: false,
         llvm_args: Vec::new(),
+        remarks: [None, None, None],
         target: Target::Native,
         cpu: None,
         opt_level: None,
@@ -1271,6 +1321,15 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
             }
             _ if a.starts_with("-march=") => march = Some(a["-march=".len()..].to_string()),
             _ if a.starts_with("-mcpu=") => mcpu = Some(a["-mcpu=".len()..].to_string()),
+            // The regex is joined, as clang takes it. LLVM reads an empty one as none: no remark would print.
+            _ if remark_flag(a).is_some() => {
+                let k = remark_flag(a).unwrap_or_default();
+                let flag = REMARK_FLAGS[k].0.trim_end_matches('=');
+                match a.get(flag.len() + 1..) {
+                    Some(re) if !re.is_empty() => o.remarks[k] = Some(re.to_string()),
+                    _ => return Err(err(format!("argument to '{}' is missing", flag))),
+                }
+            }
             _ if a.starts_with("--max-sample-rate=") => {
                 o.max_sample_rate = Some(parse_hz(&a["--max-sample-rate=".len()..])?)
             }
