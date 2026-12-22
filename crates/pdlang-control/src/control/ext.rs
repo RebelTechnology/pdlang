@@ -5204,7 +5204,7 @@ pub struct ExtTable {
 /// A box reading a table, for [`ExtClass::patch_tables`]: its node, its place in Pd's creation order and, per name it
 /// looks up that a table of the patch has, that table's place (`None`: not known, [`CreationOrder`]).
 struct ReaderPlaces {
-    node: usize,
+    node: NodeId,
     place: Option<usize>,
     named: Vec<(String, Option<usize>)>,
 }
@@ -5228,11 +5228,11 @@ impl<'a> CreationOrder<'a> {
     }
 
     /// The place of the box `node`; `None` for a box the flattening kept no record serial of.
-    fn node(&self, node: usize) -> Option<usize> {
+    fn node(&self, node: NodeId) -> Option<usize> {
         let serial = if self.p.nesting.is_empty() {
-            node
+            node.index()
         } else {
-            self.p.nesting.get(&NodeId::from_untyped(node))?.1
+            self.p.nesting.get(&node)?.1
         };
         Some(2 * serial + 1)
     }
@@ -5252,7 +5252,7 @@ impl<'a> CreationOrder<'a> {
                 && n.name == "table"
                 && matches!(n.args.first(), Some(Arg::Sym(s)) if s == name)
         })?;
-        self.node(n.index.untyped())
+        self.node(n.index)
     }
 }
 
@@ -5325,7 +5325,7 @@ impl ExtClass {
                 continue;
             };
             let n = p
-                .node(NodeId::from_untyped(e.node))
+                .node(e.node)
                 .ok_or_else(|| diag!("an external box the patch does not hold (internal)"))?;
             let refuse =
                 |why: String| super::cerr::<Diag>(n, &format!("{}: {}", PD_EXT_TABLE_REFUSAL, why));
@@ -5354,9 +5354,7 @@ impl ExtClass {
                 )));
             };
             if let Some((w, why)) = table_writer(p, &t.name) {
-                let wn = p
-                    .node(NodeId::from_untyped(w))
-                    .map_or("?", |w| w.name.as_str());
+                let wn = p.node(w).map_or("?", |w| w.name.as_str());
                 return Err(refuse(format!(
                     "`{}` reads the table `{}`, which `{}` (node {}) writes at run time: {}",
                     n.name, t.name, wn, w, why
@@ -5401,12 +5399,10 @@ impl ExtClass {
             })
             .collect();
         // a box (the reader or a `table` box) the flattening kept no record serial of
-        let unshown = |node: usize, t: &str| {
-            let n = p
-                .node(NodeId::from_untyped(node))
-                .map_or("?", |n| n.name.as_str());
+        let unshown = |node: NodeId, t: &str| {
+            let n = p.node(node).map_or("?", |n| n.name.as_str());
             super::cerr::<Diag>(
-                p.node(NodeId::from_untyped(node)).expect("a box of the patch"),
+                p.node(node).expect("a box of the patch"),
                 &format!(
                     "{}: `{}` and the table `{}`: which of the two Pd makes first is not known (a box the \
                      flattening kept no place in the file of)",
@@ -5464,9 +5460,7 @@ impl ExtClass {
                     .map(|o| o.name.as_str())
             });
             if pd_found != found {
-                let n = p
-                    .node(NodeId::from_untyped(*node))
-                    .expect("a box of the patch");
+                let n = p.node(*node).expect("a box of the patch");
                 return Err(super::cerr(
                     n,
                     &format!(
@@ -5540,7 +5534,7 @@ impl ExtClass {
 /// signal table writer (`tabwrite`, `tabwrite~`, `tabsend~`, an `array` but `array define`) naming it or naming its
 /// table at run time (no symbol argument), any `soundfiler`, a `send` to it, or a message box that names it after a
 /// `;`.
-pub(crate) fn table_writer(p: &super::Patch, name: &str) -> Option<(usize, String)> {
+pub(crate) fn table_writer(p: &super::Patch, name: &str) -> Option<(NodeId, String)> {
     use crate::pdparse::NodeKind;
     let names =
         |n: &crate::pdparse::Node| n.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == name));
@@ -5548,7 +5542,7 @@ pub(crate) fn table_writer(p: &super::Patch, name: &str) -> Option<(usize, Strin
     for n in &p.nodes {
         match n.kind {
             NodeKind::Object if n.name == "soundfiler" => {
-                return Some((n.index.untyped(), "`soundfiler` may load any table".into()))
+                return Some((n.index, "`soundfiler` may load any table".into()))
             }
             NodeKind::Object
                 if matches!(n.name.as_str(), "tabwrite" | "tabwrite~" | "tabsend~")
@@ -5556,23 +5550,23 @@ pub(crate) fn table_writer(p: &super::Patch, name: &str) -> Option<(usize, Strin
                         && !matches!(n.args.first(), Some(Arg::Sym(s)) if s == "define" || s == "d")) =>
             {
                 if names(n) {
-                    return Some((n.index.untyped(), "it writes the table".into()));
+                    return Some((n.index, "it writes the table".into()));
                 }
                 if no_name(n) || (n.name == "array" && n.args.len() < 2) {
-                    return Some((n.index.untyped(), "it names its table at run time".into()));
+                    return Some((n.index, "it names its table at run time".into()));
                 }
             }
             NodeKind::Object
                 if matches!(n.name.as_str(), "s" | "send")
                     && matches!(n.args.first(), Some(Arg::Sym(s)) if s == name) =>
             {
-                return Some((n.index.untyped(), "it sends messages to the table".into()))
+                return Some((n.index, "it sends messages to the table".into()))
             }
             NodeKind::Placeholder if n.name == "msg" => {
                 let mut after_semi = false;
                 for t in &n.body {
                     if after_semi && t.trim_end_matches(['\\', ',', ';']) == name {
-                        return Some((n.index.untyped(), "it sends messages to the table".into()));
+                        return Some((n.index, "it sends messages to the table".into()));
                     }
                     after_semi = t.ends_with(';');
                 }

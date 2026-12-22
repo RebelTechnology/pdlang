@@ -403,9 +403,9 @@ pub struct QExtArm {
 
 /// A C external instance of a plan (libpd / pdlang mode): the box the run-time queue calls methods of, in box order, so
 /// `QStmt::ExtCall::inst` is its index. Empty on every plan without one (unchanged layout and IR).
-#[derive(Clone, Debug, PartialEq, Default)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct QExt {
-    pub node: usize,
+    pub node: NodeId,
     /// The class name as the externals runtime knows it, its `setup` function and its creation atoms, floats and
     /// symbols, constant once the loader realised the box's dollar arguments (`$0-x` is `1001-x`).
     pub class: String,

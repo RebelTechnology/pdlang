@@ -620,7 +620,7 @@ pub(in crate::lower) fn build_plan(
                 u.ext_inst = Some(
                     boxes
                         .iter()
-                        .position(|b| b.node == u.node.untyped())
+                        .position(|b| b.node == u.node)
                         .ok_or_else(|| format!("node {} is not an external box", u.node))?,
                 );
                 u.out_vecs = ext::out_vecs(patch, u.node, u.class.n_in, u.class.n_out);

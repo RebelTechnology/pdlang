@@ -552,9 +552,7 @@ fn extrt_in_lets(patch: &Patch, e: &pdlang_control::control::QExt) -> String {
         .char_indices()
         .map(|(k, c)| {
             let reached = patch.edges.iter().any(|d| {
-                d.dst_node == NodeId::from_untyped(e.node)
-                    && d.dst_inlet == InletIdx::new(k)
-                    && !is_call_edge(patch, d)
+                d.dst_node == e.node && d.dst_inlet == InletIdx::new(k) && !is_call_edge(patch, d)
             });
             if c == 's' && (k == 0 || cls.ctor_scalar(InletIdx::new(k), &e.creation)) && !reached {
                 'k'
@@ -822,10 +820,10 @@ pub(in crate::lower) fn emit_init<'ctx>(
         .find_map(|(e, cls)| cls.target_refusal(target, &e.creation).map(|why| (e, why)))
     {
         let name = patch
-            .node(NodeId::from_untyped(e.node))
+            .node(e.node)
             .map_or(e.class.as_str(), |n| n.name.as_str());
         return Err(diag!("control: `{}` (node {}): {}", name, e.node, why)
-            .at_node(NodeId::from_untyped(e.node), name)
+            .at_node(e.node, name)
             .code(Code::ClassNotLowered));
     }
     // the FFT tables of the boxes' largest transform, one block of the heap the ctx's boxes share
@@ -839,13 +837,9 @@ pub(in crate::lower) fn emit_init<'ctx>(
     for ((e, cls), bytes) in boxes.iter().zip(&classes).zip(&box_heaps) {
         if !cls.msgheap.is_empty() || cls.heap_msg > 0 {
             let name = patch
-                .node(NodeId::from_untyped(e.node))
+                .node(e.node)
                 .map_or(e.class.as_str(), |n| n.name.as_str());
-            pdlang_control::control::warn::emit(ext_message_heap_warning(
-                name,
-                NodeId::from_untyped(e.node),
-                *bytes,
-            ));
+            pdlang_control::control::warn::emit(ext_message_heap_warning(name, e.node, *bytes));
         }
     }
     let (i32t, f64t, voidt) = (ctx.i32_type(), ctx.f64_type(), ctx.void_type());

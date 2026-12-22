@@ -1912,7 +1912,7 @@ fn bq_mkfn_domains(
             let node = super::ext_q::ext_numbers(&c.g.p)
                 .into_iter()
                 .find(|(_, k)| *k == inst)
-                .and_then(|(i, _)| ext_box(NodeId::from_untyped(i)));
+                .and_then(|(i, _)| ext_box(i));
             return Err(match node {
                 Some(n) => cerr(n, &what),
                 None => diag!("control: {}", what),
