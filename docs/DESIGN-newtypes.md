@@ -1,6 +1,6 @@
 # DESIGN — index newtypes (`NodeId`, `InletIdx`, `OutletIdx`, `CellId`)
 
-Status: a census, the types and a build order; steps 1 (the types), 2 (`OutletIdx`), 3 (`InletIdx`), 4 (`CellId`) and 5 (the `NodeId` flip) are built, and of the node propagation steps 6b (the codegen pipeline and the driver, the front end left), 7 (control's schedule, less the declarations its maps share with the simulators and codegen), 8 (`control/desugar.rs`), 9 (`control/desugar/`), 10 (control's simulators, with the schedule's maps they take whole), 11 (control's libraries less `ext.rs` / `ext_q.rs`), 12 (`lower/resolve.rs`), 13 (`lower/eval*`, `lower/sigexpr*`, `lower/filters.rs`, `lower/switch.rs`) and 14 (`lower/unit*`, `lower/delay*`) (section 3). Every place the compiler's Rust carries the index of
+Status: a census, the types and a build order; steps 1 (the types), 2 (`OutletIdx`), 3 (`InletIdx`), 4 (`CellId`) and 5 (the `NodeId` flip) are built, and of the node propagation steps 6b (the codegen pipeline and the driver, the front end left), 7 (control's schedule, less the declarations its maps share with the simulators and codegen), 8 (`control/desugar.rs`), 9 (`control/desugar/`), 10 (control's simulators, with the schedule's maps they take whole), 11 (control's libraries, `ext.rs` / `ext_q.rs` among them), 12 (`lower/resolve.rs`), 13 (`lower/eval*`, `lower/sigexpr*`, `lower/filters.rs`, `lower/switch.rs`) and 14 (`lower/unit*`, `lower/delay*`) (section 3). Every place the compiler's Rust carries the index of
 a node, an inlet, an outlet or a run-time queue cell as a bare `usize` / `u32` is counted below, by crate, by kind and
 by the shape that carries it, so that the four index newtypes of `docs/ARCHITECTURE.md` 3.2 row O16 (R1.4 entity ids,
 R2.4) can be built one behaviour-preserving step at a time. Measured on the tree of 2026-12-20.
@@ -797,7 +797,7 @@ bridge-script step is regenerated on a newer base rather than rebased: rerun the
 
    **Step 11 built** (control's libraries: `hostgui.rs`, `host.rs`, `soundfiler.rs`, `elsereceiver.rs`,
    `elseformat.rs`, `vline.rs`, `ctlexpr.rs`, `dollsym.rs`, `makefilename.rs`, `poly.rs`, `bag.rs`, `pdctlline.rs`,
-   `pdline.rs`, `samplerate.rs`, `vu.rs`; less `ext.rs` / `ext_q.rs`, left for a later step): their node declarations
+   `pdline.rs`, `samplerate.rs`, `vu.rs`; less `ext.rs` / `ext_q.rs`, step 11b): their node declarations
    are `NodeId`. A transform from a hand-read site list edited 195 sites, 129 of them declarations, the others their
    2.3 method sites and typed reads (the census's 104 node rows of the family and its unclassified rows read by
    hand; 5 sites matched across a split line): in `hostgui.rs` the listed
@@ -1030,6 +1030,37 @@ bridge-script step is regenerated on a newer base rather than rebased: rerun the
    pdlang mode `differing=0` (4,817, 6,333 and 6,293 comparisons), the error-text comparison 0 differing, 0 timeout
    and 0 panicking (27,924, 27,924 and 1,434 compiles), `cargo test` the base's count (4,588 passed, 9 ignored),
    `cargo clippy --all-targets` and `cargo fmt --check` clean, no allow added.
+
+   **Step 11b built** (`ext.rs` / `ext_q.rs`, the C external boxes, with `QExt::node` and its codegen readers):
+   their node declarations are `NodeId`. A hand-read site list typed 21 declarations: `QExt::node` (whose
+   `Default` derive went, as `NodeId` has none and nothing made a default `QExt`), `QSim::ext_inst`'s key and
+   `ext_numbers`' box map and list, `ReaderPlaces::node`, `CreationOrder::node`'s parameter, `table_writer`'s box,
+   the arms' `BUSY` stack, `parsed_index`, `signal_into`, `pd_ext_q` and `ext_arms`' box, `canvas_chain` /
+   `instance_of`'s node, and `else_lb_init_escape` with its walk (the reached closure, the seen set, the next list),
+   `bang_only_inputs` and `resampled_canvas`. The `SUB_BASE` arithmetic left the files: the load-time call's
+   source is `n.index.succ()`, the canvas splits read `NodeId::canvas`. Then the script: 3 runs (91 edits: `ext_q.rs`
+   48, `ext.rs` 27, codegen's `lower/unit/ext.rs` 10 and `lower/unit.rs` 2, `build_queue.rs` 2, `qsim.rs` 2), the
+   last, `--reverse`, clean with no edit; the hand edits: the derive, `CreationOrder::node`'s flat-patch serial
+   (`node.index()`: a record serial, which the first run had bridged into a `NodeId`) and three projections that
+   only took the index out (`ext_numbers`' list, `parsed_index`' fallback, the `-init` walk's edge ends).
+   `permanent` (on the files the step's diff edits) renamed none: those files' bridges left are other declarations'
+   seams. Not nodes, kept `usize` / `u32`: `CreationOrder::node`'s return (a place in Pd's creation order),
+   `ListKind::One`'s outlets, the counts, lengths, argument positions and size bounds of the descriptor rules, the
+   instance number, the runtime's method index and the canvas ids. The census's node rows of the two files went
+   from 11 to 1 (that return) and its unclassified ones from 24 to 19, each read by hand. The bridge lines
+   (base / after): `ext.rs` 12 / 0, `ext_q.rs` 29 / 0, codegen's `lower/unit/ext.rs` 5 / 0 and `lower/unit.rs` 1 /
+   0, `build_queue.rs` 76 / 75, `qsim.rs` 36 / 35; the tests' own (`ext_tests.rs` 4, `ext_q_tests.rs` 2) are the
+   tests' integers. Measured: the diff check with the bridges erased on both sides 217 diff lines in 4 files, the
+   declared types and the 2.3 method sites. The release irdiffs against the base in hvcc, libpd and pdlang mode
+   `differing=0` (4,817, 6,333 and 6,293 comparisons), the error-text comparison 0 differing, 0 timeout and 0
+   panicking (27,924, 27,924 and 1,434 compiles), `cargo test` the base's count (4,594 passed, 9 ignored), `cargo
+   clippy --all-targets` and `cargo fmt --check` clean, no allow added.
+
+   The seams left for step 15, crate-wide (`git grep -c 'from_untyped(\|\.untyped()'` over `crates/` and `src/`,
+   every newtype's bridges): 777 lines in 94 files (826 in 98 before this step), 622 of them in 49 non-test files;
+   by crate the control crate 434, codegen 178, the front end 129 (step 6a's), the driver 34, the root crate 2. The
+   largest: `build_queue.rs` 75, `pdparse.rs` 55, `lower/delay.rs` 48, `pdtree.rs` 38, `qsim.rs` 35, `t4.rs` 29,
+   `lower/build.rs` 29, `lower/rt.rs` 26, `lower/resolve.rs` 22, `plan.rs` 21, `bounds.rs` 21.
 
 - **Step 15, the end**: the `untyped` bridge pairs are deleted from `ids.rs` and `queue.rs`; the build proves that no
    seam is left. The census run again: every declaration it reads as a node, inlet, outlet or cell carries the newtype,

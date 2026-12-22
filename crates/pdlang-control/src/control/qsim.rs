@@ -1030,7 +1030,7 @@ pub(super) struct QSim<'a> {
     pub(super) hdr_gid: u32,
     /// Each C external box ([`super::ext_q::is_pd_ext_box`], libpd / pdlang mode) -> its instance number in
     /// [`super::QueuePlan::exts`] (box order).
-    pub(super) ext_inst: HashMap<usize, u32>,
+    pub(super) ext_inst: HashMap<NodeId, u32>,
 }
 
 /// `atom_string` of a symbol atom (src/m_atom.c:83-109): a backslash before each `;`, `,`, `\`, space and a `$`
@@ -3592,7 +3592,7 @@ impl<'a> QSim<'a> {
         }
         // A C external (ext_q.rs): the method call and the outlets' downstream.
         if self.p.compat.rules().class_model() == ClassModel::Pd && super::ext_q::is_pd_ext_box(n) {
-            return self.pd_ext_q(node.untyped(), n, inlet, msg, out, depth);
+            return self.pd_ext_q(node, n, inlet, msg, out, depth);
         }
         if self.p.compat.rules().class_model() == ClassModel::Pd && super::bag::is_pd_bag_box(n) {
             return self.pd_bag_q(node, n, inlet, msg, out, depth);
