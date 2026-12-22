@@ -3019,6 +3019,40 @@ row, `EXTRT_ABI` 4.
    docs/OBJECTS.md and pdlang-else's inventory name `symbol2any` lowered for plain names. Sized for one task; `break`
    (its selectors and symbol atoms in one message, a `s` atom past atom 0) and `listfunnel` (a `list2` of an index
    and an echoed atom) are the later parts of this step.
+
+   **Step 3 built for `symbol2any`.** As designed, with these changes. *The heap:* `symbol2any_symbol` copies the
+   name into a `getbytes` block and frees it before it returns, so with `heap_msg 0` the probes measure `it takes heap
+   (256 -> 272 bytes)` and the slot stays out. The manifest's `heap_msg` for `symbol2any` is 256, and
+   `symatoms_fits` allows a call a heap high-water up to the class's `heap_msg` above the one before it (a share taken
+   and given back), while `measure_symatoms` sends each probe twice and refuses a slot whose high-water grows from
+   the first call to the second (`it keeps heap`). The plain-name check bounds the name by the same share: its copy,
+   `len + 1` bytes rounded up to the runtime's 16-byte unit, must fit in `heap_msg`, so a name of 256 bytes or more
+   is refused with `PD_EXT_OUTLET_MADE_REFUSAL` (one of 255 echoes). *The table:* `SymTab`'s order is unchanged; the
+   box's creation symbols and each constant name a call into a class with an `(s)` shape carries are interned by
+   `ext_q.rs` (`intern_box_names`, `intern_call_names`), and `qsym_search` (`lower/queue_gen.rs`) builds
+   `pdlang_qsymsort`, the table's ids sorted by their bytes, beside `qsym_globals` with the search
+   `pdlang_q_symfind` (no libc), only in a module with a given-selector arm. *The arm:* `QExtArm::sel` is
+   `Option<QExtSel>` (`Const` or `Given`); `ext_out_fn` binds the found id, as its `f32` value, to the arm's local.
+   *The selector classes:* `OutSel` (`control/ext.rs`) parses `(s)` and `(n)`; a `(n)` shape makes a symbol (refused
+   at build time as an `n` atom is), any other selector holding `(` or `)` is malformed, and a selector class below
+   format 17 is refused naming the key. *The empty symbol:* `symbol` of no atom (`[symbol(`) calls an admitted
+   `symbol` slot with the empty name, as Pd's `pd_typedmess` calls it with `&s_` (it was `PD_EXT_MSG_REFUSAL`); for
+   `symbol2any` that sends a bang. No change in `symvals.rs`, `build_queue.rs`, `bounds.rs` or `qsim.rs`: the arm's
+   selector is copied whole and the run-time selector is S1's. pdlang-else's `scripts/gen_suite.py` writes the three
+   refused rows' `tests/suite/deviations.tsv` entries.
+
+   Measured. The generator gives `symbol2any.desc` `format 17`, `heap_msg 256`, `symatoms symbol=0` and `outshapes
+   0=bang:-,(s):-`, its only descriptor change in either library (pdlang-else's `make check-descriptors`, 267
+   descriptors, and pdlang-cyclone's, 72, at the new generator); `test_ext_descgen.py`'s `synecho` (an echo as
+   `symbol2any`'s) gives `0=bang:-,(s):-` with the slot admitted, `synmade` (a name it makes, as the selector)
+   `0=(n):-` with the slot left out. pdlang-else's `pel_s2a_sym` (`s2a: foo` twice), `pel_s2a_empty` (`s2a: bang`
+   three times), `pel_s2a_route` (`rej: baz`, `foo: bang`, `bar: bang`) and `pel_s2a_t` (`right: foo`, `left: foo`)
+   are exact and line-exact vs libpd running ELSE's C in both pd modes, `pel_s2a_sym` also linked with the library;
+   `pel_s2a_refused_space`, `pel_s2a_refused_kw` and `pel_s2a_refused_num` are refused naming the box with
+   `PD_EXT_OUTLET_MADE_REFUSAL` (the rows' run: 28 checks of 17 rows passed). Unit tests: the `(s)` / `(n)` parse and
+   their format (`ext_tests.rs`), the reference machine's echo, route and `t a a`, the empty symbol and the refused
+   names (`ext_q_tests.rs`), the given-selector arm's IR (`queue_gen/ext_tests.rs`), the generator's selector
+   classes, `outshape_fits` and the heap share (`test_ext_descgen.py`). Left in this step: `break` and `listfunnel`.
 4. *The clock and perform forms: `limit`.* `pdlang_ext_clock_fire_a` and `pdlang_ext_perform_a` in
    `externals/extrt/extrt.c`, `ext_clock_targets` (`control/ext_q.rs`) and the clock call in `lower/queue_gen/ext.rs`,
    `header.rs`, docs/STATE-ABI.md.
