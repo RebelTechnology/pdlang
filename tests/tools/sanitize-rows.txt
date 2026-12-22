@@ -85,6 +85,8 @@ pdul_a_abs-libpd
 pdollsym_a_resize-libpd
 # dolrecv
 pdrv_a_queue-libpd
+# dsblock
+pdsm_32d2h-libpd
 # emptysym
 pes_a_box-libpd
 # emsg
