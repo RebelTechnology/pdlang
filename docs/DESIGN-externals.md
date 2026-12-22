@@ -2744,7 +2744,7 @@ is ELSE's `float2bits`, which sends constant selectors and floats and takes no s
 | `float2bits` | bang / float: `list` of 32 floats (39); `split`: `mantissa` 23 floats, `exponent` 8, `sign` 1 (27-29); constant selectors, float atoms, no symbol in | 1 |
 | `factor` | floats only: a float for 1 (20), else a list of its 1 to 24 prime factors (37), `pd_error` out of range (16): its outlet is `c:anything` for the lengths, not for a symbol | 2 |
 | `listspread` | per atom of a list, a float or an echoed symbol (48, 50), a bang for a one-atom list (33): a bang and a float on one outlet | 2 (floats), 3 (symbols) |
-| `symbol2any` | the parts of the symbol it got, split at a space: bang for the empty symbol (99), a float (86), a list (88), an `anything` whose selector is the first part (92); a part is `gensym` of a copy (34, 37), so a name with no space comes back as itself (an echo) and only a name holding a space makes new ones, which no constant name the queue passes holds | 3 |
+| `symbol2any` | the parts of the symbol it got, split at a space: bang for the empty symbol (99), a float (86), a list (88), an `anything` whose selector is the first part (92); a part is `gensym` of a copy (34, 37), or a float where `strtod` reads it whole and it is no hex (32-39), so a name with no space that is no number comes back as itself (an echo), a name `strtod` reads (`7`, `inf`) as a float, and a name holding a space makes new ones (step 3's design, measured) | 3 |
 | `break` | the message it got cut at its symbols, each symbol a selector (`outlet_anything`, 22-66): echo | 3 |
 | `delace`, `unmerge`, `routeall` | the list they got, dealt or grouped, symbols echoed (`delace.c` 32-34, `unmerge.c` 19-55, `routeall.c` 46-135); their float lists are lowered today by their `listsends` rules | 3 (a symbol atom past atom 0 of a list into the call, 2.12's next step, first) |
 | `changed` | the message it got, on either outlet (`changed.c` 37, 65, 69): echo; a float reaches its `anything` method (Pd's `pd_defaultfloat`, `src/m_class.c` 338-350 at f009fd8d: no `list` method) | 3 (its `anything` call first) |
@@ -2850,7 +2850,10 @@ entries there keep the float hook).
 **The codegen.** `ext_out_fn` (`lower/queue_gen/ext.rs`): a call with a `Some` arm is built with the atom hook's
 signature (`ptr ud, i32 inst, i32 outlet, i32 mode, ptr sel, i32 argc, ptr argv, ptr syms`); each arm tests outlet,
 count and, for a `Some` arm, the selector; a `None` arm of that call keeps its count-only test; the drop branch is
-today's. `ext_call` then calls `pdlang_ext_call_a` with that hook, passing `syms` as `_call_fs` does (null for a
+today's. Every arm of such a call holds floats only and also needs a null `syms` (one `icmp` of the hook's last
+parameter, and-ed into each arm's match): `emit` passes a symbol atom as float 0 with its name in `syms`, so without
+the test a message `mantissa foo` would match `mantissa:f1` and send `mantissa 0` on; with it the message takes the
+drop post, as an unmatched count does. `ext_call` then calls `pdlang_ext_call_a` with that hook, passing `syms` as `_call_fs` does (null for a
 float-only message); every call without a `Some` arm calls `_call_f` / `_call_fs` as now, so no module that builds
 today changes. `crates/pdlang-driver/src/driver/header.rs` `EXT_IMPORTS` lists the entry after `pdlang_ext_call_fs`
 (a module imports it only when a call has a shape arm), and docs/STATE-ABI.md's "C externals as units" table gains its
@@ -2924,6 +2927,98 @@ row, `EXTRT_ABI` 4.
    constant symbols, `PD_EXT_OUTLET_MADE_REFUSAL`), `control/symvals.rs` (`SymTab` order), `lower/queue_gen.rs`
    (`pdlang_qsymsort`), `lower/queue_gen/ext.rs` (the search), their tests; then the list and `anything` classes
    (`delace`, `unmerge`, `routeall`, `changed`, `listspread`'s symbols) behind 2.12's atoms past atom 0.
+
+   **Step 3 for `symbol2any` (design).** *Pd, measured* (libpd running ELSE's `symbol2any.c`, both pd modes; probes
+   kept outside the tree, a loadbang sending each name, then a bang, into `[symbol2any]` wired to `[print s2a]`, or
+   to `[route float list]` / `[route bang float list symbol]` with a `print` per outlet to show each message's type).
+   `symbol foo` then a bang prints `s2a: foo` twice (the bang sends the last again); the empty symbol (`[symbol(`)
+   then a bang `s2a: bang` twice; `symbol foo\ 1` (a name holding a space) `s2a: foo 1` twice. Through the route:
+   `foo` reaches the reject outlet as `foo` (an `anything` of no atom), `foo\ 1` as `foo 1`, `0x10` as `0x10` (a hex
+   name stays a symbol, `ishex`), `1\ foo` the `list` outlet as `1 foo`, and the names `7` (from `[makefilename
+   %d]`) and `inf` the `float` outlet as `7` and `inf`: `strtod` reads them whole. A name that is one of Pd's own
+   selectors is no echo downstream: `bang` reaches the `bang` outlet, `float` the `float` outlet as `0`, `list` the
+   `bang` outlet, `symbol` the `symbol` outlet as the empty symbol (Pd's `pd_typedmess` calls the method the selector
+   names), while `-` reaches the reject outlet as `-`. pdlang refuses every one of these patches at `symbol2any`'s
+   input, in both pd modes: ``a message into a C external other than a bang, a float, a list of floats or a message
+   of one of its methods with float arguments (a symbol, `anything` or a run-time symbol: not lowered yet) is not
+   lowered in libpd / pdlang mode`` (`PD_EXT_MSG_REFUSAL`). So the echo is not a property of every name without a
+   space: the build step echoes only the names below and refuses the rest.
+
+   *The selector in `outshapes`.* `measure_outshapes` writes a selector as it is: with `outshapes symbol2any` added,
+   the generator's `--class` form (`--outshapes --symatoms`) gives `outshapes 0=bang:-,x:-`, `x` the name its `symbol
+   x` probe gave, and the note ``symatoms `symbol`: not admitted: `symbol x` into `symbol2any `: it sends `x` from
+   outlet 0``. Today's reader takes `x:-` as the constant selector `x`, which no patch's message matches (any other
+   name would be dropped with the shape post): a misread, so no manifest lists `outshapes symbol2any` before the
+   generator classifies selectors. It classifies a selector as it does a symbol atom: one the probes gave (`given`)
+   and that follows the renamed run (`x`, then `w`: `OUTSHAPE_RENAME`) is written `(s)`, one the class makes `(n)`
+   (refused at build time, `PD_EXT_OUTLET_MADE_REFUSAL`), one that stays the same the constant it is today. `(` is
+   one of `SELECTOR_SPECIAL`, so no literal selector is written `(s)`; a line holding one is format 17 (`FORMAT_MAX`
+   17, the writer's `format` line), since a format-16 reader would read `(s)` as a literal selector and refuses a
+   format-17 descriptor by its `format` line. `symbol2any` then measures `0=bang:-,(s):-`. No probe reaches a float
+   or a list shape (the driver types an atom by its text, so none sends the symbol `7`): a name that would make one
+   is refused at build time (below), never dropped at run time.
+
+   *The slot.* `measure_symatoms` leaves the `symbol` slot out because the call sends a selector other than a float
+   one (`symatoms_fits`). It admits a slot when each message of the probes' calls fits a shape of its outlet's
+   `outshapes` line (an `(s)` selector fitting when it is the probe's own name), giving `symatoms symbol=0`;
+   `slot_symbol_call` (`control/ext_q.rs`) then calls the `symbol` method with the constant name as atom 0, as it
+   does cyclone's `onebang`, and a bang calls the `bang` method as now.
+
+   *The arm.* `QExtArm::sel` becomes a selector match: a constant (each `Some` arm today) or the given selector
+   (`(s)`). For a `(s):-` shape `ext_arms` builds an arm of no float that matches any selector, its message the
+   run-time selector bound to a local (`QAtom::Id(QV::L(..))`, no atom after it), behind the `bang:-` arm so that a
+   bang stays a bang. `ext_out_fn` tests outlet, `argc == 0` and a null `syms` for it, compares no selector bytes,
+   and looks the selector up in the sorted index (`pdlang_qsymsort`, the binary search above); a miss goes to the
+   drop post. A C external box gets only constant names (a run-time symbol into it is `PD_EXT_MSG_REFUSAL`) and the
+   compiler puts each in the table, so the lookup always finds the echo. `walk_ext` and `ExtHost::call_sel` match
+   the given selector the same way.
+
+   *Downstream.* S1's consumers take the run-time selector (`control/symvals.rs`): `print` prints the name, `route`
+   matches it as `route_anything`, `symbol` stores and sends it, `t a` / `t b`, `spigot`, `send` and the case
+   outlets of a `sel` pass it on, and a message box's `$k` finds no atom. `sel` / `select` and a `trigger` outlet
+   other than `a` / `b` refuse a run-time selector by their own texts, every other object with `QUEUE_SYMID_REFUSAL`,
+   another C external with `PD_EXT_MSG_REFUSAL`.
+
+   *Names refused at build time.* The queue treats a run-time selector spelling `bang`, `float`, `symbol` or `list`
+   as an ordinary selector where Pd calls that method (symvals.rs), and `symbol2any` makes a float of a name
+   `strtod` reads. So a constant name into a slot whose outlet has an `(s)` shape is admitted only when it is plain:
+   its first byte a letter or `_`, the others letters, digits, `_`, `-` or `.`, and it is none of `bang`, `float`,
+   `symbol`, `list`, `pointer` and, in any case, `inf`, `infinity`, `nan` (the only words `strtod` reads whole that
+   start with a letter). Any other constant name (holding a space, led by a digit, a sign or a dot, a selector of
+   Pd's) is refused naming the box with `PD_EXT_OUTLET_MADE_REFUSAL`: the class's output is made from the name's
+   text. The empty symbol is the `bang:-` shape. The rule is the compiler's, not the class's, and conservative for
+   every class with an `(s)` shape (`0x10`, which `symbol2any` echoes, is refused); the generator's `symbol x` probe
+   checks that a plain name echoes.
+
+   *Files* (each grepped at this tree): `harness/ext_descgen.py` (`measure_outshapes`: the selector's class;
+   `symatoms_fits` / `measure_symatoms`: a slot admitted by its outlets' shapes; the format-17 `format` line) and
+   `harness/test_ext_descgen.py`; `crates/pdlang-control/src/control/ext.rs` (`parse_outshapes`, `OutShape::sel` a
+   constant or the given selector, `FORMAT_MAX`, `KEYS`) and `ext_tests.rs`; `control/queue.rs` (`QExtArm::sel`,
+   `walk_ext`, `ExtHost::call_sel`); `control/ext_q.rs` (`ext_arms`, `shape_message`, the plain-name check in
+   `slot_symbol_call`) and `ext_q_tests.rs`; the builders that copy `sel` (`control/build_queue.rs`, `bounds.rs`,
+   `qsim.rs`); `control/symvals.rs` (`SymTab`: the names into a C external box); `lower/queue_gen.rs`
+   (`qsym_globals_named`: `pdlang_qsymsort`); `lower/queue_gen/ext.rs` (`ext_out_fn`: the given-selector arm and
+   the search) and its `ext_tests.rs`; docs/DESIGN-compat.md (`ext-outlet-shape`), docs/STATUS.md and
+   docs/OBJECTS.md, `ci/else.pin`. In pdlang-else: `manifest.txt` (`outshapes symbol2any`, `symatoms symbol2any`),
+   `descriptors/symbol2any.desc` (regenerated), `scripts/gen_probes.py` (`symbol2any` leaves `NO_ROW`), its rows
+   (`tests/suite/cases/else.mk` by `scripts/gen_suite.py`) and `docs/INVENTORY.md`.
+
+   *Rows* (pdlang-else, the prefix `pel_s2a_` free): `pel_s2a_sym` (`symbol foo` then a bang), `pel_s2a_empty` (a
+   bang before any name, the empty symbol, then a bang), `pel_s2a_route` (`symbol foo` and `symbol bar` into `[route
+   foo bar]`, a `print` per outlet) and `pel_s2a_t` (`symbol foo` through `[t a a]` into two prints), exact and
+   line-exact vs libpd running ELSE's C in both pd modes, the first also linked with the library (`-extlib`);
+   `pel_s2a_refused_space` (`symbol foo\ 1`), `pel_s2a_refused_kw` (`symbol float`) and `pel_s2a_refused_num`
+   (`symbol inf`), each refused with `PD_EXT_OUTLET_MADE_REFUSAL`. Unit tests: the `(s)` parse and its format, the
+   given-selector arm's IR (no selector compare, the null and count tests, the search call), a float-only call's IR
+   unchanged, the reference machine's echo through `call_sel`, and the generator's selector classes in
+   `test_ext_descgen.py`'s fixture.
+
+   *Definition of Done.* The rows above pass (the refused ones naming the text); `bash ci/gate.sh else-ext` passes
+   at the moved pin with no other descriptor of either library moved (each library's `make check-descriptors`); the
+   pd-mode irdiffs `differing-outside-new=0` with the new rows `tag=new`, hvcc mode `differing=0`; docs/STATUS.md,
+   docs/OBJECTS.md and pdlang-else's inventory name `symbol2any` lowered for plain names. Sized for one task; `break`
+   (its selectors and symbol atoms in one message, a `s` atom past atom 0) and `listfunnel` (a `list2` of an index
+   and an echoed atom) are the later parts of this step.
 4. *The clock and perform forms: `limit`.* `pdlang_ext_clock_fire_a` and `pdlang_ext_perform_a` in
    `externals/extrt/extrt.c`, `ext_clock_targets` (`control/ext_q.rs`) and the clock call in `lower/queue_gen/ext.rs`,
    `header.rs`, docs/STATE-ABI.md.
