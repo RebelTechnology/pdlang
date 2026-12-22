@@ -252,8 +252,9 @@ in-process pipeline, so every opt-based entry re-runs pdlang's own `-O2` pipelin
   Every remark reads `<unknown>:0:0`: pdlang emits no debug locations, so a remark names the function and the
   reason but not the loop or the call (llvm-reduce below finds the call).
 - Verdict: adopt as a one-off recipe (`s2_remarks.sh`) for "why was this not vectorised / inlined" questions, the
-  use `docs/OWL-PROFILING.md`'s profiling rule names. Later: a pdlang flag for remarks (clang's `-Rpass=` /
-  `-fsave-optimization-record`) on the real pipeline, and debug locations (`-g`) so a remark points at a patch object.
+  use `docs/OWL-PROFILING.md`'s profiling rule names. pdlang's `-Rpass=`, `-Rpass-missed=` and `-Rpass-analysis=`
+  (`docs/CLI.md`) print the remarks of the real pipeline. Later: clang's `-fsave-optimization-record`, and debug
+  locations (`-g`) so a remark points at a patch object.
 
 **llvm-remarkutil** (`s2_remarks.txt`, `s3_size.txt`).
 - Does: counts, filters, converts and diffs remark files; `size-diff` compares per-function instruction counts and
