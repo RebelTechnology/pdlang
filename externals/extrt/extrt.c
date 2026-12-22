@@ -105,6 +105,11 @@ typedef void (*pdlang_ext_print_fn)(void *ud, int level, const char *line);
 typedef void (*pdlang_ext_out_fn)(void *ud, int inst, int outlet, int mode, t_symbol *sel, int argc, t_atom *argv);
 /* the outlet hook of pdlang_ext_call_f: a message of floats only, so the caller names no t_atom layout */
 typedef void (*pdlang_ext_outf_fn)(void *ud, int inst, int outlet, int mode, int argc, const float *argv);
+/* the outlet hook of pdlang_ext_call_a: each message's selector (Pd's `bang`, `float`, `symbol`, `list` or an
+ * `anything`'s own), its atoms as floats (0 at a symbol) and, only when an atom is a symbol, `syms` with the name at a
+ * symbol and NULL at a float (NULL when every atom is a float) */
+typedef void (*pdlang_ext_outa_fn)(void *ud, int inst, int outlet, int mode, const char *sel, int argc, const float *argv,
+    const char *const *syms);
 
 /* ---- Pd's builtin symbols (gensym returns these for their names) -------------------------------------------- */
 t_symbol s_pointer = {"pointer", 0, 0}, s_float = {"float", 0, 0}, s_symbol = {"symbol", 0, 0}, s_bang = {"bang", 0, 0},
@@ -201,8 +206,9 @@ struct extrt {
     struct pdlang_ext_counts n;
     const void *key;
     t_float sr; int blk;
-    /* the hooks of the running pdlang_ext_call_f (nested calls restore the caller's) */
-    pdlang_ext_print_fn cprint; pdlang_ext_outf_fn cout; void *callud;
+    /* the hooks of the running pdlang_ext_call_f or pdlang_ext_call_a (nested calls restore the caller's); at most one
+     * of cout and couta is set */
+    pdlang_ext_print_fn cprint; pdlang_ext_outf_fn cout; pdlang_ext_outa_fn couta; void *callud;
     double systime;
     /* the heap every instance allocates from, the measurements the introspection build reports (heap_hi an offset in
      * S.h; heap_fail counts every pool's refusals), and the two counts pdlang_extrt_heap_stats reports: the heap's
@@ -1493,6 +1499,24 @@ static void emit(t_outlet *o, t_symbol *sel, int argc, t_atom *argv)
     in = &S.insts[o->inst];
     if (in->inert) return;
     if (S.frame && S.frame->mode == M_PERFORM) in->n_emit_perform++;
+    if (S.couta) {
+        /* the running pdlang_ext_call_a takes floats and symbols: any other atom (a pointer) is a shape no descriptor
+         * declares; a message past the buffer is clipped as the float hook clips it */
+        float f[PDLANG_EXT_OUTLET_MAX];
+        const char *nm[PDLANG_EXT_OUTLET_MAX];
+        int i, n = argc < PDLANG_EXT_OUTLET_MAX ? argc : PDLANG_EXT_OUTLET_MAX, anysym = 0;
+        for (i = 0; i < n; i++) {
+            if (argv[i].a_type == A_FLOAT) { f[i] = argv[i].a_w.w_float; nm[i] = 0; }
+            else if (argv[i].a_type == A_SYMBOL) { f[i] = 0; nm[i] = argv[i].a_w.w_symbol->s_name; anysym = 1; }
+            else {
+                if (!in->posted_shape) { in->posted_shape = 1; say(1, "pdlang: %s outlet %d emitted a message of an undeclared shape, dropped", in->cls->name->s_name, o->index); }
+                return;
+            }
+        }
+        S.couta(S.callud, o->inst, o->index, S.frame ? S.frame->mode : M_METHOD, sel ? sel->s_name : "", n, f,
+            anysym ? nm : 0);
+        return;
+    }
     if (S.cout) {
         /* the running pdlang_ext_call_f takes floats only: any other atom is a shape the descriptor does not declare */
         float f[PDLANG_EXT_OUTLET_MAX];
@@ -2399,12 +2423,13 @@ void pdlang_ext_perform(BLOCK_ARG int inst)
 void pdlang_ext_perform_f(BLOCK_ARG void *ud, pdlang_ext_outf_fn outf, int inst)
 {
     pdlang_ext_outf_fn oo;
+    pdlang_ext_outa_fn oa;
     void *oud;
     ENTER;
-    oo = S.cout; oud = S.callud;
-    S.cout = outf; S.callud = ud;
+    oo = S.cout; oa = S.couta; oud = S.callud;
+    S.cout = outf; S.couta = 0; S.callud = ud;
     perform_on(inst);
-    S.cout = oo; S.callud = oud;
+    S.cout = oo; S.couta = oa; S.callud = oud;
     LEAVE;
 }
 
@@ -2495,14 +2520,15 @@ static int call_f_on(void *ud, pdlang_ext_outf_fn outf, pdlang_ext_print_fn pr, 
     t_atom a[PDLANG_EXT_CALL_MAX];
     int i, r;
     pdlang_ext_outf_fn oo = S.cout;
+    pdlang_ext_outa_fn oa = S.couta;
     pdlang_ext_print_fn op = S.cprint;
     void *oud = S.callud;
     if (argc < 0) argc = 0;
     if (argc > PDLANG_EXT_CALL_MAX) return 0;
     for (i = 0; i < argc; i++) SETFLOAT(&a[i], (t_float)argv[i]);
-    S.cout = outf; S.cprint = pr; S.callud = ud;
+    S.cout = outf; S.couta = 0; S.cprint = pr; S.callud = ud;
     r = pdlang_ext_call(inst, method, argc, a);
-    S.cout = oo; S.cprint = op; S.callud = oud;
+    S.cout = oo; S.couta = oa; S.cprint = op; S.callud = oud;
     return r;
 }
 int pdlang_ext_call_f(BLOCK_ARG void *ud, pdlang_ext_outf_fn outf, pdlang_ext_print_fn pr, int inst, int method, int argc,
@@ -2521,25 +2547,32 @@ int pdlang_ext_call_f(BLOCK_ARG void *ud, pdlang_ext_outf_fn outf, pdlang_ext_pr
  * table is found there and takes no room, so a module's constant names take one entry each for the life of the state.
  * A full table interns the text as gensym does when full (its post, to this call's print hook, and `&s_`), and the
  * method runs. A call pdlang_ext_call would not run (an inert or unknown instance, a negative method) interns nothing.
- * The bound, the hooks and the result are pdlang_ext_call_f's. */
-static int call_fs_on(void *ud, pdlang_ext_outf_fn outf, pdlang_ext_print_fn pr, int inst, int method, int argc,
-    const float *argv, const char *const *syms)
+ * The bound, the hooks and the result are pdlang_ext_call_f's. One of `outf` and `outa` is the call's outlet hook (the
+ * other NULL): pdlang_ext_call_fs passes the float hook, pdlang_ext_call_a the atom hook. */
+static int call_atoms_on(void *ud, pdlang_ext_outf_fn outf, pdlang_ext_outa_fn outa, pdlang_ext_print_fn pr, int inst,
+    int method, int argc, const float *argv, const char *const *syms)
 {
     t_atom a[PDLANG_EXT_CALL_MAX];
     int i, r;
     pdlang_ext_outf_fn oo = S.cout;
+    pdlang_ext_outa_fn oa = S.couta;
     pdlang_ext_print_fn op = S.cprint;
     void *oud = S.callud;
     if (argc < 0) argc = 0;
     if (argc > PDLANG_EXT_CALL_MAX || pdlang_extrt_inert(0, inst) || method < 0) return 0;
-    S.cout = outf; S.cprint = pr; S.callud = ud;
+    S.cout = outf; S.couta = outa; S.cprint = pr; S.callud = ud;
     for (i = 0; i < argc; i++) {
         if (syms && syms[i]) SETSYMBOL(&a[i], gensym(syms[i]));
         else SETFLOAT(&a[i], argv ? (t_float)argv[i] : 0);
     }
     r = pdlang_ext_call(inst, method, argc, a);
-    S.cout = oo; S.cprint = op; S.callud = oud;
+    S.cout = oo; S.couta = oa; S.cprint = op; S.callud = oud;
     return r;
+}
+static int call_fs_on(void *ud, pdlang_ext_outf_fn outf, pdlang_ext_print_fn pr, int inst, int method, int argc,
+    const float *argv, const char *const *syms)
+{
+    return call_atoms_on(ud, outf, 0, pr, inst, method, argc, argv, syms);
 }
 int pdlang_ext_call_fs(BLOCK_ARG void *ud, pdlang_ext_outf_fn outf, pdlang_ext_print_fn pr, int inst, int method, int argc,
     const float *argv, const char *const *syms)
@@ -2547,6 +2580,19 @@ int pdlang_ext_call_fs(BLOCK_ARG void *ud, pdlang_ext_outf_fn outf, pdlang_ext_p
     int r;
     ENTER;
     r = call_fs_on(ud, outf, pr, inst, method, argc, argv, syms);
+    LEAVE;
+    return r;
+}
+
+/* pdlang_ext_call_fs whose outlet hook is the atom hook: `outa` gets each message the method sends with its selector
+ * and its symbol atoms' names (pdlang_ext_outa_fn), so a module can tell `mantissa 0 1` from `list 0 1`. A float call
+ * nested inside the hook runs with its own float hook (the four float entries clear this one for their frame). */
+int pdlang_ext_call_a(BLOCK_ARG void *ud, pdlang_ext_outa_fn outa, pdlang_ext_print_fn pr, int inst, int method, int argc,
+    const float *argv, const char *const *syms)
+{
+    int r;
+    ENTER;
+    r = call_atoms_on(ud, 0, outa, pr, inst, method, argc, argv, syms);
     LEAVE;
     return r;
 }
@@ -2656,13 +2702,14 @@ static int clock_fire_f_on(void *ud, pdlang_ext_outf_fn outf, pdlang_ext_print_f
     int r;
     t_clock *c = clock_of(inst, n);
     pdlang_ext_outf_fn oo = S.cout;
+    pdlang_ext_outa_fn oa = S.couta;
     pdlang_ext_print_fn op = S.cprint;
     void *oud = S.callud;
     if (!c || pdlang_extrt_inert(0, inst)) return 0;
     c->settime = 0; /* due: pdlang_ext_clock_fire runs a set clock only */
-    S.cout = outf; S.cprint = pr; S.callud = ud;
+    S.cout = outf; S.couta = 0; S.cprint = pr; S.callud = ud;
     r = pdlang_ext_clock_fire(inst, n);
-    S.cout = oo; S.cprint = op; S.callud = oud;
+    S.cout = oo; S.couta = oa; S.cprint = op; S.callud = oud;
     return r;
 }
 int pdlang_ext_clock_fire_f(BLOCK_ARG void *ud, pdlang_ext_outf_fn outf, pdlang_ext_print_fn pr, int inst, int n)
