@@ -563,11 +563,14 @@ pub(in crate::lower) fn ran_this_tick<'ctx>(
 pub(in crate::lower) struct Shape {
     /// Pd's block length `N` in samples (a multiple of 64, or a power of two below 64 when the canvas down-samples).
     pub(in crate::lower) n: usize,
-    /// The ticks between two runs, `N / overlap / 64`.
+    /// The ticks between two runs, `N / overlap / 64` (1 for a nested region whose hop is below one tick).
     pub(in crate::lower) period: usize,
+    /// The hop `N / overlap` in samples (`64 period` for a region that does not resample).
+    pub(in crate::lower) hop: usize,
     /// The block length its owner runs at: 64, or `N' < 64` for a nested region, a canvas inside a canvas below one
     /// tick (`nest::region_owner`). Pd runs a nested region at the owner's first run of a due tick, after the owner's
-    /// first `N'` samples of the tick have reached its `inlet~` rings ([`emit`]).
+    /// first `N'` samples of the tick have reached its `inlet~` rings; one whose hop is below one tick at each run of
+    /// the owner whose piece starts at a multiple of the hop, after that piece ([`emit`]).
     pub(in crate::lower) owner: usize,
     /// The up-sampling factor `U` ([`resampling`]): 1, or a power of two with overlap 1 and period `N / 64 U` (1
     /// where that is below 1).
@@ -774,6 +777,15 @@ fn params(b: &pdparse::Node) -> Result<(usize, usize, usize, usize), Diag> {
         up,
         1,
     ))
+}
+
+/// The block length, ticks per run and resampling factors (1, 1) of a nested region's `block~` `b`
+/// (`nest::nest_region_m`) whose hop is at least its owner's block (`nest::region_owner_hop`): a hop below one tick
+/// runs at least once a tick, period 1. `None` for any other `block~`.
+fn nested_params(p: &Patch, b: &pdparse::Node) -> Option<(usize, usize, usize, usize)> {
+    let (h, _) = nest::region_owner_hop(p, canvas_of(b.index))?;
+    let m = nest::nest_region_m(b)?;
+    Some((m, (h / TICK as usize).max(1), 1, 1))
 }
 
 /// The down-sampling factor Pd's `block_set` makes of a third argument `f` between 0 and 1: `1.0 / f` of the binary32
@@ -1228,8 +1240,12 @@ pub(in crate::lower) fn shape_of(patch: &Patch, b: &pdparse::Node) -> Option<Sha
     if !is_region_block(b) {
         return None;
     }
-    let (n, period, up, down) = params(b).ok()?;
     let canvas = canvas_of(b.index);
+    let owner = nest::region_owner(patch, canvas);
+    let (n, period, up, down) = match owner {
+        Some(_) => nested_params(patch, b)?,
+        None => params(b).ok()?,
+    };
     let lets = |name: &str| {
         let mut v: Vec<NodeId> = patch
             .nodes
@@ -1262,10 +1278,15 @@ pub(in crate::lower) fn shape_of(patch: &Patch, b: &pdparse::Node) -> Option<Sha
         .map(|x| x.index)
         .collect();
     bangs.sort_unstable();
+    let hop = match owner {
+        Some(_) => n / nest::nest_region_overlap(b),
+        None => period * TICK as usize,
+    };
     Some(Shape {
         n,
         period,
-        owner: nest::region_owner(patch, canvas).unwrap_or(TICK as usize),
+        hop,
+        owner: owner.unwrap_or(TICK as usize),
         up,
         down,
         ins,
@@ -1296,13 +1317,17 @@ impl Shape {
         if self.up > 1 || self.down > 1 {
             1
         } else {
-            self.n / (self.period * TICK as usize)
+            self.n / self.hop
         }
     }
 
     /// The runs a tick of a resampling canvas, `R / N` with `R = 64 U / D` (Pd's `frequency`,
-    /// `src/d_ugen.c:1140-1145`, the count `block_epilog` runs the body for, `:321-336`); 1 for every other region.
+    /// `src/d_ugen.c:1140-1145`, the count `block_epilog` runs the body for, `:321-336`); 1 for every other region
+    /// (a nested region whose hop is below one tick runs at several of its owner's runs instead, [`emit`]).
     pub(in crate::lower) fn runs(&self) -> usize {
+        if self.up == 1 && self.down == 1 {
+            return 1;
+        }
         (TICK as usize * self.up / (self.n * self.down)).max(1)
     }
 
@@ -1411,7 +1436,33 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), Diag> 
     if c == 0 {
         return Ok(());
     }
-    let (n, _, up, down) = params(b)?;
+    // A nested region's block and hop the check of its owner's canvas holds to (`check_sub_tick`'s nest walk).
+    let nested = nested_params(p, b);
+    let (n, _, up, down) = match nested {
+        Some(v) => v,
+        None => params(b)?,
+    };
+    // A `line~` counts its ramp in runs at the canvas's rate (`control::line_block`), which takes a block and hop of
+    // at least one tick.
+    if let Some(l) = signal
+        .iter()
+        .filter(|s| {
+            nested.is_some()
+                && (n < TICK as usize || n / nest::nest_region_overlap(b) < TICK as usize)
+                && s.name == "line~"
+        })
+        .min_by_key(|s| s.index)
+    {
+        return Err(err_naming(
+            b,
+            &format!(
+                "`line~` (node {}) inside a nested `block~` canvas whose block or hop is below one tick is not built \
+                 (its ramp's rate there is not modelled)",
+                l.index
+            ),
+            &[l.index],
+        ));
+    }
     // A `line~` counts its ramp in runs at the canvas's rate (`control::line_block`), which takes the overlap alone.
     if let Some(l) = signal
         .iter()
@@ -1777,6 +1828,26 @@ fn nested_refusal(s: &pdparse::Node, own: &[&pdparse::Node], n: usize) -> String
     }
 }
 
+/// The refusal of signal object `s` in a canvas whose `block~ M O` box `o` (`nest::nest_region_m`, an overlap `O`
+/// above 1) has a hop `M / O` below the block `n` of its owner, a canvas below one tick: Pd runs it `n O / M` times
+/// within one run of its owner (`frequency`, `src/d_ugen.c` 1139-1145), which is not built.
+fn region_hop_refusal(s: &pdparse::Node, o: &pdparse::Node, n: usize) -> String {
+    let name = s.name.strip_prefix("@let ").unwrap_or(&s.name);
+    let m = nest::nest_region_m(o).unwrap_or(0);
+    let ov = nest::nest_region_overlap(o);
+    format!(
+        "`{}` (node {}) is in a `block~ {} {}` canvas inside a canvas below one tick (`block~ {}`): its hop of {} \
+         samples is below its owner's block, so Pd runs it {} times within one run of its owner, which is not built",
+        name,
+        s.index,
+        m,
+        ov,
+        n,
+        m / ov,
+        n * ov / m.max(1)
+    )
+}
+
 /// The refusal, if any, of signal object `s` in the nested region canvas `k` of block `m` (`nest::nest_region_m`)
 /// that the check of a canvas below one tick walks through: its owner's runs must be the tick's consecutive pieces, so
 /// no canvas above it runs less often than its own owner (`nest::canvas_nest`: Pd runs such a canvas's runs, and the
@@ -1914,6 +1985,11 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
                 if region {
                     if let Some(e) = region_owner_refusal(p, s, k, m) {
                         return Err(err_naming(b, &e, &[s.index]));
+                    }
+                    if let (Some(n), None) =
+                        (nest::region_owner(p, k), nest::region_owner_hop(p, k))
+                    {
+                        return Err(err_naming(b, &region_hop_refusal(s, own[0], n), &[s.index]));
                     }
                 }
             }
@@ -2253,6 +2329,8 @@ impl Resample {
 pub(in crate::lower) struct Body {
     pub(in crate::lower) n: usize,
     pub(in crate::lower) period: usize,
+    /// [`Shape::hop`].
+    hop: usize,
     /// [`Shape::owner`].
     owner: usize,
     pub(in crate::lower) in_keys: Vec<MemoKey>,
@@ -2539,6 +2617,7 @@ impl Body {
         Ok(Body {
             n: sh.n,
             period: sh.period,
+            hop: sh.hop,
             owner: sh.owner,
             in_keys: sh.ins[..sh.lets]
                 .iter()
@@ -3214,7 +3293,7 @@ pub(in crate::lower) fn emit<'ctx>(
     let slots = if ring_up {
         body.period as u64
     } else {
-        n / TICK
+        (n / TICK).max(1)
     };
     let slot = if up && !ring_up {
         c64(0)
@@ -3234,10 +3313,16 @@ pub(in crate::lower) fn emit<'ctx>(
     // `N`): the owner's first run of the tick, its first `N'` samples, before the run, so the window the run reads
     // (from the slot after this tick's, oldest first) ends `N'` samples into the tick, and the other `64 - N'` after
     // it (Pd's `vinlet_doprolog` at each run of the owner, the body between the first and the second).
+    // A nested region whose hop is below one tick runs at several of the owner's runs a tick (`pieces`): each group
+    // of `hop / N'` owner runs stores its first piece, runs, stores the rest and reads its `hop` output samples.
     let owner = body.owner as u64;
-    let split = !up && owner < TICK;
+    let hop = body.hop as u64;
+    let pieces = !up && owner < TICK && hop < TICK;
+    let split = !up && owner < TICK && !pieces;
     if up {
         resample_ins(env, body, rt, ins, at);
+    } else if pieces {
+        // Stored group by group below.
     } else if split {
         let first = builder
             .build_int_add(off, c64(TICK - owner), "reg.off.nest")
@@ -3301,9 +3386,9 @@ pub(in crate::lower) fn emit<'ctx>(
         }
         None => off,
     };
-    // One run of the body: `at` is the ring word its window and add head start at when the canvas runs several times
-    // a tick, `None` for the one run of every other region.
-    let one_run = |at: Option<IntValue<'ctx>>| {
+    // One run of the body: `at` is the ring words its add head and its window start at when the canvas runs several
+    // times a tick, `None` for the one run of every other region.
+    let one_run = |at: Option<(IntValue<'ctx>, IntValue<'ctx>)>| {
         // Pd's block-end rounding of an exact pd `osc~` falls after the run's `N`th sample ([`Body::osc_slots`]).
         for &i in &body.osc_slots {
             let o = &env.oscs[i];
@@ -3322,7 +3407,7 @@ pub(in crate::lower) fn emit<'ctx>(
         }
         // The window starts at the oldest of the last `N` samples: the slot after this tick's.
         let (head, base) = match at {
-            Some(at) => (at, at),
+            Some(at) => at,
             None if up && !ring_up => (head, c64(0)),
             None => {
                 let next = builder.build_int_add(off, c64(step), "reg.next").unwrap();
@@ -3452,7 +3537,64 @@ pub(in crate::lower) fn emit<'ctx>(
             runs,
             &mut |k| {
                 let k = builder.build_int_z_extend(k, i64t, "reg.k").unwrap();
-                one_run(Some(builder.build_int_mul(k, c64(n), "reg.at").unwrap()));
+                let at = builder.build_int_mul(k, c64(n), "reg.at").unwrap();
+                one_run(Some((at, at)));
+            },
+        );
+    } else if pieces {
+        // Owner run `j` (piece `i` of tick `t`, `j = 64 t / N' + i`) holds input samples `j N' ..` at ring words
+        // `(j N') mod N` (the slot's 64 words of a tick, or the whole ring when `N <= 64`). A run is due at each owner
+        // run whose piece starts at a multiple of the hop (`j mod (hop / N') = 0`, Pd's phase from the start of DSP):
+        // after that piece's store it reads the newest `N` words (from the word after the piece, oldest first) and
+        // adds its `N` outputs from the piece's word on, which each owner run reads and zeroes `N'` at a time
+        // (`vinlet_doprolog`, `voutlet_perform`'s hop, `voutlet_doepilog`).
+        debug_assert!(body.flag.is_none(), "a nested region has no switch~ flag");
+        for_range(
+            ctx,
+            builder,
+            func,
+            "reg.grp",
+            i32t.const_zero(),
+            i32t.const_int(TICK / hop, false),
+            &mut |g| {
+                let g = builder.build_int_z_extend(g, i64t, "reg.g").unwrap();
+                let start = builder.build_int_mul(g, c64(hop), "reg.gs").unwrap();
+                let at0 = builder.build_int_add(off, start, "reg.ga0").unwrap();
+                let at = builder
+                    .build_int_unsigned_rem(at0, c64(n), "reg.ga")
+                    .unwrap();
+                let store = |from: u64, len: u64| {
+                    let src = builder.build_int_add(start, c64(from), "reg.gsrc").unwrap();
+                    let dst = builder.build_int_add(at, c64(from), "reg.gdst").unwrap();
+                    for (e, inp) in ins.iter().enumerate().take(rt.ins.len()) {
+                        builder
+                            .build_memcpy(
+                                gep(rt.ins[e], dst),
+                                4,
+                                gep(*inp, src),
+                                4,
+                                i32t.const_int(len * 4, false),
+                            )
+                            .unwrap();
+                    }
+                };
+                store(0, owner);
+                let base0 = builder.build_int_add(at, c64(owner), "reg.gb0").unwrap();
+                let base = builder
+                    .build_int_unsigned_rem(base0, c64(n), "reg.gb")
+                    .unwrap();
+                one_run(Some((at, base)));
+                if hop > owner {
+                    store(owner, hop - owner);
+                }
+                let hb = i32t.const_int(hop * 4, false);
+                for (p, o) in outs.iter().enumerate() {
+                    let src = gep(rt.outs[p], at);
+                    builder.build_memcpy(gep(*o, start), 4, src, 4, hb).unwrap();
+                    builder
+                        .build_memset(src, 4, ctx.i8_type().const_zero(), hb)
+                        .unwrap();
+                }
             },
         );
     } else {
@@ -3483,6 +3625,8 @@ pub(in crate::lower) fn emit<'ctx>(
         if !ring_up {
             return;
         }
+    } else if pieces {
+        // Read group by group above.
     } else {
         // The tick's output: 64 samples of each ring at this tick's slot, read and zeroed.
         for (p, o) in outs.iter().enumerate() {
