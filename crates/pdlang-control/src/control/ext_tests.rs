@@ -5268,3 +5268,105 @@ fn an_outshapes_line_gives_each_outlets_messages() {
         e
     );
 }
+
+/// ELSE's `factor` and `listspread` descriptors as the generator writes them (pdlang-else's `descriptors/`): factor's
+/// one outlet has 25 shapes, a float and a list of each length 1 to 24; listspread's `outshapes` line, after its
+/// `letshapes` line, is read before the rows, each of which has its own over its outlets (a float and a bang from
+/// each, the bang first on the last), and a box at a row's value takes the row's.
+#[test]
+fn factors_and_listspreads_outshapes_as_generated() {
+    let head = |class: &str, creation: &str, outlets: &str, methods: &str, size: u32, heap: u32| {
+        format!(
+            "format             16\nclass              {class}\nsetup              {class}_setup\n\
+             library            test\npd                 0.56-5 f009fd8d  extrt 1\ncreation           {creation}\n\
+             inlets             c\noutlets            {outlets}\nmethods            {methods}\n\
+             size               {size}\nheap_ctor          const {heap}\nheap_msg           0\nclocks             0\n\
+             alloc_in_perform   no\nemits_from_perform no\nvariadic           none\n"
+        )
+    };
+    let lists: Vec<String> = [4, 6]
+        .iter()
+        .map(|n| format!("list:f{}", n))
+        .chain(std::iter::once("float:f1".to_string()))
+        .chain(
+            [10, 1, 2, 3, 5, 7, 8, 9]
+                .iter()
+                .chain(&[11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24])
+                .map(|n| format!("list:f{}", n)),
+        )
+        .collect();
+    let factor = parse_descriptor(&format!(
+        "{}sends              float=0:1\noutshapes          0={}\n",
+        head("factor", "(none)", "c:anything", "float", 56, 0),
+        lists.join(",")
+    ))
+    .unwrap();
+    let (o, shapes) = &factor.outshapes[0];
+    let got: std::collections::BTreeSet<(String, usize)> = shapes
+        .iter()
+        .map(|s| (s.sel.clone(), s.floats().unwrap()))
+        .collect();
+    let want = std::iter::once(("float".to_string(), 1))
+        .chain((1..=24).map(|n| ("list".to_string(), n)))
+        .collect();
+    assert_eq!((*o, shapes.len(), got), (0, 25, want));
+    let outs = |n: usize| vec!["c:anything"; n].join(" ");
+    let row_shapes = |n: usize| {
+        (0..n)
+            .map(|k| {
+                if k + 1 == n {
+                    format!("{}=bang:-,float:f1", k)
+                } else {
+                    format!("{}=float:f1,bang:-", k)
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let rows: Vec<String> = [1usize, 3, 4, 5, 6, 7, 8]
+        .iter()
+        .map(|&n| {
+            let range = if n == 8 {
+                "8".to_string()
+            } else {
+                format!("{}..<{}", n, n + 1)
+            };
+            let sends = (0..n)
+                .map(|k| format!("{}:1", k))
+                .collect::<Vec<_>>()
+                .join(",");
+            let heap = 64 + 16 * n.div_ceil(2) as u32;
+            format!(
+                "arg0={} in c out {} heap {} sends list={} outshapes {}",
+                range,
+                outs(n),
+                heap,
+                sends,
+                row_shapes(n)
+            )
+        })
+        .collect();
+    let lsp = parse_descriptor(&format!(
+        "{}sends              list=0:1,1:1\nletvalues          arg0=<1,2..<3\nletshapes          {}\n\
+         outshapes          0=float:f1,bang:- 1=bang:-,float:f1\n",
+        head("listspread", "A_DEFFLOAT", &outs(2), "list", 64, 80),
+        rows.join(" ; ")
+    ))
+    .unwrap();
+    assert_eq!(lsp.letshapes.len(), 7);
+    for s in &lsp.letshapes {
+        let n = s.outlets.len();
+        assert_eq!(
+            s.outshapes.iter().map(|(o, _)| *o).collect::<Vec<_>>(),
+            (0..n).collect::<Vec<_>>()
+        );
+        let last = &s.outshapes[n - 1].1;
+        assert_eq!(
+            (last[0].sel.as_str(), last[1].sel.as_str()),
+            ("bang", "float")
+        );
+    }
+    let b = lsp.box_lets(&[Arg::Num(5.0)]);
+    assert_eq!((b.outlets.len(), b.outshapes.len()), (5, 5));
+    assert_eq!(lsp.box_lets(&[]).outshapes, lsp.outshapes.as_slice());
+}

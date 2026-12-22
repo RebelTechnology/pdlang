@@ -3496,3 +3496,120 @@ fn an_outshape_with_a_made_symbol_is_refused_by_name() {
         assert_eq!(ext_calls_of(&q), vec![(5, vec![])], "{:?}", mode);
     }
 }
+
+/// `pfxlsp`: ELSE's `listspread` descriptor (pdlang-else's `descriptors/listspread.desc`: its lines, its `outshapes`
+/// line and its row at 3, whose three outlets each send a float or a bang), registered from a directory of its own
+/// (once per process).
+fn listspread_class() {
+    static DONE: std::sync::Once = std::sync::Once::new();
+    DONE.call_once(|| {
+        let d = std::env::temp_dir().join(format!("pdlang_ext_q_lsp_{}", std::process::id()));
+        std::fs::create_dir_all(&d).expect("temp dir");
+        let text = "format             16\nclass              pfxlsp\nsetup              pfxlsp_setup\n\
+                    library            test\npd                 0.56-5 f009fd8d  extrt 1\n\
+                    creation           A_DEFFLOAT\ninlets             c\noutlets            c:anything c:anything\n\
+                    methods            list\nsize               64\nheap_ctor          const 80\n\
+                    heap_msg           0\nclocks             0\nalloc_in_perform   no\nemits_from_perform no\n\
+                    variadic           none\nsends              list=0:1,1:1\n\
+                    letvalues          arg0=<1,2..<3\n\
+                    letshapes          arg0=3..<4 in c out c:anything c:anything c:anything heap 96 sends \
+                    list=0:1,1:1,2:1 outshapes 0=float:f1,bang:- 1=float:f1,bang:- 2=bang:-,float:f1\n\
+                    outshapes          0=float:f1,bang:- 1=bang:-,float:f1\n";
+        std::fs::write(d.join("pfxlsp.desc"), text).expect("write");
+        ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], &["pfxlsp"]).expect("loads");
+    });
+}
+
+/// listspread run as its C runs (ELSE's `listspread.c`, `listspread_list`), `n` outlets: a list of one atom bangs the
+/// outlet it names (clipped to 1..n), a longer one sends its atoms past the first as floats from that outlet on, right
+/// to left, the atoms past the last outlet dropped.
+struct Lsp {
+    n: usize,
+}
+
+impl ExtHost for Lsp {
+    fn call(&mut self, _inst: u32, _method: u32, _args: &[f32]) -> Vec<(u32, Vec<f32>)> {
+        panic!("a call with an arm of a selector runs on call_sel")
+    }
+
+    fn call_sel(
+        &mut self,
+        _inst: u32,
+        _method: u32,
+        args: &[f32],
+        _syms: &[Option<String>],
+    ) -> Vec<(u32, Option<String>, Vec<f32>)> {
+        let Some(first) = args.first() else {
+            return Vec::new();
+        };
+        let ndx = (*first as i32).clamp(1, self.n as i32) as usize - 1;
+        if args.len() == 1 {
+            return vec![(ndx as u32, Some("bang".to_string()), Vec::new())];
+        }
+        let mut out: Vec<(u32, Option<String>, Vec<f32>)> = args[1..]
+            .iter()
+            .enumerate()
+            .filter(|(k, _)| ndx + k < self.n)
+            .map(|(k, v)| ((ndx + k) as u32, Some("float".to_string()), vec![*v]))
+            .collect();
+        out.reverse();
+        out
+    }
+}
+
+/// A `pfxlsp 3` box takes its row's `outshapes`: each of its three outlets, wired, has an arm per shape of the row
+/// (`float:f1`, `bang:-`), outlet 2 included, which the class's own line does not have. The reference machine prints
+/// Pd's trace of the probe (libpd running ELSE's `listspread.c`: `2`, `1 5 6` and `2 9 8 7` into `[listspread 3]`):
+/// `o1: bang`, `o1: 6`, `o0: 5`, `o2: 8`, `o1: 9`. In both pd modes.
+#[test]
+fn a_listspread_3_box_has_its_rows_arms_on_outlets_0_to_2() {
+    listspread_class();
+    let p = "#X obj 0 0 loadbang;\n#X msg 0 0 2 \\, 1 5 6 \\, 2 9 8 7;\n#X obj 0 0 pfxlsp 3;\n\
+             #X obj 0 0 print o0;\n#X obj 0 0 print o1;\n#X obj 0 0 print o2;\n#X connect 0 0 1 0;\n\
+             #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 1 4 0;\n#X connect 2 2 5 0;\n";
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let q = queue(&pt(p, mode)).unwrap_or_else(|e| panic!("{:?}: does not lower: {}", mode, e));
+        let arms: Vec<Vec<(usize, Option<&str>, u32)>> = q.targets[0]
+            .body
+            .iter()
+            .filter_map(|s| match s {
+                QStmt::ExtCall { arms, .. } => Some(
+                    arms.iter()
+                        .map(|a| (a.outlet.index(), a.sel.as_deref(), a.nfloats))
+                        .collect(),
+                ),
+                _ => None,
+            })
+            .collect();
+        let row = vec![
+            (0, Some("float"), 1),
+            (0, Some("bang"), 0),
+            (1, Some("float"), 1),
+            (1, Some("bang"), 0),
+            (2, Some("bang"), 0),
+            (2, Some("float"), 1),
+        ];
+        assert_eq!(arms, vec![row.clone(), row.clone(), row], "{:?}", mode);
+        let prints: Vec<String> = q
+            .run_ext(48000.0, 64, &mut Lsp { n: 3 })
+            .into_iter()
+            .map(|(_, label, atoms)| {
+                let v: Vec<String> = atoms
+                    .iter()
+                    .map(|a| match a {
+                        TVal::F(f) => format!("{}", f),
+                        TVal::S(s) => s.clone(),
+                        TVal::Bang => "bang".to_string(),
+                    })
+                    .collect();
+                format!("{}: {}", label, v.join(" "))
+            })
+            .collect();
+        assert_eq!(
+            prints,
+            ["o1: bang", "o1: 6", "o0: 5", "o2: 8", "o1: 9"],
+            "{:?}",
+            mode
+        );
+    }
+}

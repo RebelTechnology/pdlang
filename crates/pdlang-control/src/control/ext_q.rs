@@ -1412,7 +1412,8 @@ impl<'a> QSim<'a> {
     /// [`list_rule_of`]) has instead an arm per (outlet, length) the rule gives on each connected outlet
     /// ([`list_arm_shapes`]), whatever the outlet's token, and none on an outlet the call does not send from; such an
     /// arm of no float sends the empty list on. On a method call (`shaped`; not a clock's callback nor a `perform`) a
-    /// connected outlet with an `outshapes` entry ([`ExtClass::outshapes`]) has an arm per shape, whatever its token
+    /// connected outlet with an `outshapes` entry (the box's: its `letshapes` row's or the class's,
+    /// [`ExtClass::box_lets`]) has an arm per shape, whatever its token
     /// ([`shape_message`]); a shape holding a symbol is refused ([`PD_EXT_OUTLET_MADE_REFUSAL`] for one the class
     /// makes, [`PD_EXT_OUTLET_REFUSAL`] for any other).
     fn ext_arms(
@@ -1453,6 +1454,7 @@ impl<'a> QSim<'a> {
                 continue;
             }
             if let Some((_, os)) = cls
+                .box_lets(&n.args)
                 .outshapes
                 .iter()
                 .find(|(o, _)| *o == outlet)

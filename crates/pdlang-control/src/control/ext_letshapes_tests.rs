@@ -570,3 +570,128 @@ fn a_rows_bad_sends_are_refused_naming_the_row() {
         )
     );
 }
+
+/// The `letshapes` value of ELSE's `listspread` at its rows 1 and 3 (pdlang-else's `descriptors/listspread.desc`),
+/// each row's `outshapes` replaced by `o1` and `o3` (none when empty).
+fn listspread_rows(o1: &str, o3: &str) -> String {
+    let os = |o: &str| {
+        if o.is_empty() {
+            String::new()
+        } else {
+            format!(" outshapes {}", o)
+        }
+    };
+    format!(
+        "arg0=1..<2 in c out c:anything heap 80 sends list=0:1{} ; arg0=3..<4 in c out c:anything c:anything \
+         c:anything heap 96 sends list=0:1,1:1,2:1{}",
+        os(o1),
+        os(o3)
+    )
+}
+
+/// ELSE's `listspread` with the `letshapes` value `rows` and the class's `outshapes` value `line` (no line when empty).
+fn listspread_text(rows: &str, line: &str) -> String {
+    let mut t = else_control(
+        "listspread",
+        &format!(
+            "inlets             c\n\
+             outlets            c:anything c:anything\n\
+             methods            list\n\
+             size               64\n\
+             heap_ctor          const 80\n\
+             sends              list=0:1,1:1\n\
+             letvalues          arg0=<1,2..<3\n\
+             letshapes          {}\n",
+            rows
+        ),
+    )
+    .replace("format             12", "format             16")
+    .replace("A_DEFFLOAT A_DEFFLOAT", "A_DEFFLOAT");
+    if !line.is_empty() {
+        t.push_str(&format!("outshapes          {}\n", line));
+    }
+    t
+}
+
+/// A row's `outshapes` are the box's at a value of the row (`listspread 3`: a bang or a float from each of its three
+/// outlets; `listspread 1`: its one outlet), the class's line at a `letvalues` value and with no atom.
+#[test]
+fn a_rows_outshapes_are_the_boxs_at_listspread_1_and_3() {
+    let three = "0=float:f1,bang:- 1=float:f1,bang:- 2=bang:-,float:f1";
+    let c = parse_descriptor(&listspread_text(
+        &listspread_rows("0=bang:-,float:f1", three),
+        "0=float:f1,bang:- 1=bang:-,float:f1",
+    ))
+    .unwrap();
+    let shapes = |args: &[Arg]| -> Vec<(usize, Vec<String>)> {
+        c.box_lets(args)
+            .outshapes
+            .iter()
+            .map(|(o, ss)| {
+                let names = ss
+                    .iter()
+                    .map(|s| format!("{}:{}", s.sel, s.len()))
+                    .collect();
+                (*o, names)
+            })
+            .collect()
+    };
+    let fb = || vec!["float:1".to_string(), "bang:0".to_string()];
+    let bf = || vec!["bang:0".to_string(), "float:1".to_string()];
+    assert_eq!(shapes(&num(&[3.0])), vec![(0, fb()), (1, fb()), (2, bf())]);
+    assert_eq!(shapes(&num(&[3.5])), shapes(&num(&[3.0])));
+    assert_eq!(shapes(&num(&[1.0])), vec![(0, bf())]);
+    assert_eq!(shapes(&num(&[2.0])), vec![(0, fb()), (1, bf())]);
+    assert_eq!(shapes(&[]), shapes(&num(&[2.0])));
+    assert_eq!(c.letshapes[1].outshapes, c.box_lets(&num(&[3.0])).outshapes);
+}
+
+/// A row's `outshapes` refusals, each naming the row: entries on a class with no `outshapes` line, none on a class
+/// with one, an outlet past the row's, and a shape the grammar does not read.
+#[test]
+fn a_rows_bad_outshapes_are_refused_naming_the_row() {
+    let pre = "descriptor of `listspread`: key `letshapes`: row ";
+    let one = "arg0=1..<2 in c out c:anything heap 80 sends list=0:1";
+    let line = "0=float:f1,bang:- 1=bang:-,float:f1";
+    let ok3 = "0=float:f1 1=float:f1 2=float:f1";
+    assert_eq!(
+        refusal(&listspread_text(&listspread_rows("0=bang:-", ok3), "")),
+        format!(
+            "{}`{} outshapes 0=bang:-`: has `outshapes` entries, and the class has no `outshapes` line",
+            pre, one
+        )
+    );
+    assert_eq!(
+        refusal(&listspread_text(&listspread_rows("", ok3), line)),
+        format!(
+            "{}`{}`: has no `outshapes` entries, and the class has an `outshapes` line",
+            pre, one
+        )
+    );
+    assert_eq!(
+        refusal(&listspread_text(&listspread_rows("1=bang:-", ok3), line)),
+        format!(
+            "{}`{} outshapes 1=bang:-`: `outshapes`: `1=bang:-`: outlet 1 is past the class's 1 outlet(s)",
+            pre, one
+        )
+    );
+    assert_eq!(
+        refusal(&listspread_text(&listspread_rows("0=bang", ok3), line)),
+        format!(
+            "{}`{} outshapes 0=bang`: `outshapes`: `0=bang`: an entry is `<outlet>=<selector>:<atoms>[,<selector>:\
+             <atoms>...]`, the atoms `-` or runs of `f<n>`, `s<n>`, `n<n>` and `c<name>` joined by `+`",
+            pre, one
+        )
+    );
+    // `outshapes` before `sends` is out of the row's order
+    let swapped = format!(
+        "arg0=1..<2 in c out c:anything heap 80 outshapes 0=bang:- sends list=0:1 ; {}",
+        listspread_rows("0=bang:-", ok3)
+            .split(" ; ")
+            .nth(1)
+            .unwrap()
+    );
+    assert!(
+        refusal(&listspread_text(&swapped, line)).contains("not `arg<i>=<range> in <inlet tokens>")
+    );
+}

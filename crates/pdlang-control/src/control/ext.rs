@@ -945,7 +945,7 @@ impl LetRange {
 const LETSHAPE_TOP: f64 = 8.0;
 
 /// One row of the `letshapes` line, `arg<i>=<range> in <lets> out <lets> heap <bytes> [scalars <entries>] [proxies
-/// <entries>] [sends <entries>]`: the lets the constructor makes when the value of the `letvalues` entry's atom is in
+/// <entries>] [sends <entries>] [outshapes <entries>]`: the lets the constructor makes when the value of the `letvalues` entry's atom is in
 /// `range`, a range none of the entry's own ranges meets (ELSE's `xfade~ 2`: five signal inlets, two outlets), and what
 /// goes with those lets there, as the generator measured it at the range's points of its grid.
 #[derive(Debug, Clone, PartialEq)]
@@ -962,6 +962,9 @@ pub struct LetShape {
     pub proxies: Vec<ProxyInlet>,
     /// What each method sends from the row's outlets, in the order of `methods`; `None` for a class with no `sends` line.
     pub sends: Option<Vec<MethodSends>>,
+    /// The messages each outlet of the row sends (the `outshapes` grammar over the row's outlets); empty for a class
+    /// with no `outshapes` line.
+    pub outshapes: Vec<(usize, Vec<OutShape>)>,
 }
 
 /// The lets of one box of a class and what is read with them ([`ExtClass::box_lets`]): its row's
@@ -974,6 +977,7 @@ pub struct BoxLets<'a> {
     pub inlet_scalars: &'a [InletScalar],
     pub proxies: &'a [ProxyInlet],
     pub sends: Option<&'a [MethodSends]>,
+    pub outshapes: &'a [(usize, Vec<OutShape>)],
     /// The row's heap in bytes; `None` for the class's own lets, whose heap its rules give ([`ExtClass::ctor_heap`]).
     pub heap: Option<u32>,
 }
@@ -1304,7 +1308,8 @@ pub struct ExtClass {
     pub symatoms: Vec<(String, Vec<usize>)>,
     /// The `outshapes` line (format 16): per outlet that sends, ascending, the messages the generator measured it
     /// sending, each a selector and its atoms ([`OutShape`]), in the order the class first sent them; empty when the
-    /// descriptor has no such line (docs/DESIGN-externals.md 2.13).
+    /// descriptor has no such line (docs/DESIGN-externals.md 2.13). A box at a value of a `letshapes` row has the
+    /// row's instead ([`LetShape::outshapes`], [`ExtClass::box_lets`]).
     pub outshapes: Vec<(usize, Vec<OutShape>)>,
     /// The heap each method that allocates past the constructor takes (the `msgheap` line), in the order of `methods`;
     /// empty when the descriptor has no such line. A box's heap is these rules over its constant messages
@@ -2342,6 +2347,7 @@ impl ExtClass {
                 inlet_scalars: &s.inlet_scalars,
                 proxies: &s.proxies,
                 sends: s.sends.as_deref(),
+                outshapes: &s.outshapes,
                 heap: Some(s.heap),
             },
             None => BoxLets {
@@ -2350,6 +2356,7 @@ impl ExtClass {
                 inlet_scalars: &self.inlet_scalars,
                 proxies: &self.proxies,
                 sends: self.sends.as_deref(),
+                outshapes: &self.outshapes,
                 heap: None,
             },
         }
@@ -3839,6 +3846,11 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
         words,
         heap_shape,
     };
+    // before `letshapes`, whose rows give their own `outshapes` when the class has the line
+    if vals.iter().any(|(k, _)| *k == "outshapes") {
+        cls.outshapes = parse_outshapes(get("outshapes")?, cls.outlets.len())
+            .map_err(|e| refuse("outshapes", e.text()))?;
+    }
     if vals.iter().any(|(k, _)| *k == "letshapes") {
         cls.letshapes =
             parse_letshapes(get("letshapes")?, &cls).map_err(|e| refuse("letshapes", e.text()))?;
@@ -3850,10 +3862,6 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
     if vals.iter().any(|(k, _)| *k == "symatoms") {
         cls.symatoms = parse_symatoms(get("symatoms")?, &cls.methods)
             .map_err(|e| refuse("symatoms", e.text()))?;
-    }
-    if vals.iter().any(|(k, _)| *k == "outshapes") {
-        cls.outshapes = parse_outshapes(get("outshapes")?, cls.outlets.len())
-            .map_err(|e| refuse("outshapes", e.text()))?;
     }
     Ok(cls)
 }
@@ -4208,18 +4216,20 @@ fn parse_listsends(v: &str, cls: &ExtClass) -> Result<Vec<ListRule>, Diag> {
 }
 
 /// The words that open the parts of a `letshapes` row after its lets, in the order a row writes them.
-const LETSHAPE_PARTS: [&str; 4] = ["heap", "scalars", "proxies", "sends"];
+const LETSHAPE_PARTS: [&str; 5] = ["heap", "scalars", "proxies", "sends", "outshapes"];
 
 /// Parse the `letshapes` value ([`LetShape`]) of the class `cls`, every other line of it read: rows joined by ` ; `,
 /// each `arg<i>=<range> in <inlet tokens> out <outlet tokens> heap <bytes>`, then `scalars <entries>` (the
-/// `inlet_scalars` grammar), `proxies <entries>` (the `proxy_inlets` grammar) and `sends <entries>` (the `sends`
-/// grammar, proxy entries included), each at most once and in that order, over the row's lets. The refusals name the
+/// `inlet_scalars` grammar), `proxies <entries>` (the `proxy_inlets` grammar), `sends <entries>` (the `sends`
+/// grammar, proxy entries included) and `outshapes <entries>` (the `outshapes` grammar), each at most once and in that
+/// order, over the row's lets. The refusals name the
 /// row: a class with a `words` line, a `variadic table` or a rule of its own over its creation atoms (they give its
 /// outlets already), or whose `letvalues` line is not one entry; an atom other than the entry's; a range that is not
 /// one, that reaches above [`LETSHAPE_TOP`], that is not above the row before it or that meets the entry's ranges;
 /// lets the `inlets` / `outlets` grammar does not read (a list outlet with no length among them) or that make another
-/// kind of class than the lines; scalars, proxies or sends the row's lets do not take; no `heap`; `sends` on a class
-/// with no `sends` line, or none on a class with one.
+/// kind of class than the lines; scalars, proxies, sends or outshapes the row's lets do not take; no `heap`; `sends`
+/// on a class with no `sends` line, or none on a class with one; the same of `outshapes` and the class's `outshapes`
+/// line.
 fn parse_letshapes(v: &str, cls: &ExtClass) -> Result<Vec<LetShape>, Diag> {
     let mut out: Vec<LetShape> = Vec::new();
     for text in v.split(" ; ").map(str::trim) {
@@ -4393,6 +4403,21 @@ fn parse_letshapes(v: &str, cls: &ExtClass) -> Result<Vec<LetShape>, Diag> {
                 ))
             }
         };
+        let outshapes = match (part("outshapes"), cls.outshapes.is_empty()) {
+            (Some(s), false) => parse_outshapes(&s, outlets.len())
+                .map_err(|e| row(format!("`outshapes`: {}", e.text())))?,
+            (None, true) => Vec::new(),
+            (Some(_), true) => {
+                return Err(row(
+                    "has `outshapes` entries, and the class has no `outshapes` line".to_string(),
+                ))
+            }
+            (None, false) => {
+                return Err(row(
+                    "has no `outshapes` entries, and the class has an `outshapes` line".to_string(),
+                ))
+            }
+        };
         out.push(LetShape {
             range,
             inlets,
@@ -4401,6 +4426,7 @@ fn parse_letshapes(v: &str, cls: &ExtClass) -> Result<Vec<LetShape>, Diag> {
             inlet_scalars,
             proxies,
             sends,
+            outshapes,
         });
     }
     Ok(out)
