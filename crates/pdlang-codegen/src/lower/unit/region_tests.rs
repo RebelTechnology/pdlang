@@ -1742,9 +1742,7 @@ fn a_down_sampling_block_runs_several_times_a_tick_or_once_every_period() {
             for method in ["hold", "pad", ""] {
                 let (l, _) = render(&counter_out(block, method), mode, 640);
                 for (s, v) in l.iter().enumerate() {
-                    let want = if s < lat {
-                        0.0
-                    } else if method == "pad" && (s - lat) % d != 0 {
+                    let want = if s < lat || (method == "pad" && (s - lat) % d != 0) {
                         0.0
                     } else {
                         ((s - lat) / d * d + 1) as f32
