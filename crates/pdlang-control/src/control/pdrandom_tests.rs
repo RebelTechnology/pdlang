@@ -104,14 +104,17 @@ fn static_messages_follow_pd() {
 fn supplied_seed_is_the_raw_state() {
     let body = "#X obj 0 0 random 5;\n#X obj 0 0 random 7;\n#X obj 0 0 print;\n";
     let m = random_seed_map(&pp(body, CompatMode::Libpd, Some(vec![0, -1]))).unwrap();
-    assert_eq!((m[&0], m[&1]), (0, u32::MAX));
+    assert_eq!((m[&NodeId::new(0)], m[&NodeId::new(1)]), (0, u32::MAX));
     let m = random_seed_map(&pp(body, CompatMode::Pdlang, None)).unwrap();
     assert_eq!(
-        (m[&0], m[&1]),
+        (m[&NodeId::new(0)], m[&NodeId::new(1)]),
         (pd_random_init_state(0), pd_random_init_state(1))
     );
     let m = random_seed_map(&pp(body, CompatMode::Libpd, Some(vec![3]))).unwrap();
-    assert_eq!((m[&0], m[&1]), (3, pd_random_init_state(1)));
+    assert_eq!(
+        (m[&NodeId::new(0)], m[&NodeId::new(1)]),
+        (3, pd_random_init_state(1))
+    );
     assert!(
         random_seed_map(&pp(body, CompatMode::Libpd, Some(vec![3, 4, 5])))
             .unwrap_err()

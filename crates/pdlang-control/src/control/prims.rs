@@ -70,7 +70,7 @@ pub(super) fn hash_atom(a: &MAtom) -> Option<(usize, &str)> {
 }
 
 /// The refusal a hash atom gives anywhere but a `list store` `send` name, in the pd modes' words when `pd`.
-pub(super) fn hash_refusal(node: usize, pd: bool) -> Diag {
+pub(super) fn hash_refusal(node: NodeId, pd: bool) -> Diag {
     diag!(
         "control: `symbol` (node {}): {}",
         node,
@@ -80,7 +80,7 @@ pub(super) fn hash_refusal(node: usize, pd: bool) -> Diag {
             SYMBOL_HASH_ARG_REFUSAL
         }
     )
-    .at_node(NodeId::from_untyped(node), "symbol")
+    .at_node(node, "symbol")
     .code(Code::SymbolValue)
     .id("SYMBOL_HASH_ARG_REFUSAL")
 }
@@ -135,17 +135,13 @@ pub(super) fn symhash_ok(patch: &Patch, n: &Node) -> bool {
 
 /// Rewrite every symhash_ok `symbol` to HV_SYMHASH (the same node index).
 pub(super) fn symhash_rewrite(mut p: Patch) -> Patch {
-    let ok: Vec<usize> = p
+    let ok: Vec<NodeId> = p
         .nodes
         .iter()
         .filter(|n| symhash_ok(&p, n))
-        .map(|n| n.index.untyped())
+        .map(|n| n.index)
         .collect();
-    for n in p
-        .nodes
-        .iter_mut()
-        .filter(|n| ok.contains(&n.index.untyped()))
-    {
+    for n in p.nodes.iter_mut().filter(|n| ok.contains(&n.index)) {
         n.name = HV_SYMHASH.to_string();
     }
     p
@@ -1105,8 +1101,8 @@ pub(crate) const PD_ROUTE_SYM1_IN1_REFUSAL: &str =
 /// one symbol case (Pd gives it a symbol inlet, which hvcc's template ends in an `__inlet_right` sink)?
 pub(crate) fn is_sym_route1(
     p: &super::Patch,
-    origin: &HashMap<usize, (usize, String)>,
-    node: usize,
+    origin: &HashMap<NodeId, (NodeId, String)>,
+    node: NodeId,
 ) -> bool {
     let Some((org, class)) = origin.get(&node) else {
         return false;
@@ -1114,7 +1110,7 @@ pub(crate) fn is_sym_route1(
     class == "route"
         && origin.iter().any(|(i, (o, _))| {
             o == org
-                && p.node(NodeId::from_untyped(*i)).is_some_and(|x| {
+                && p.node(*i).is_some_and(|x| {
                     x.name.starts_with(HV_SWITCH) && matches!(x.args.as_slice(), [Arg::Sym(_)])
                 })
         })
@@ -1696,7 +1692,7 @@ fn pd_array_data_skip(
     reader: &Node,
     name: &str,
     writable: bool,
-    skip: Option<usize>,
+    skip: Option<NodeId>,
 ) -> Result<Vec<f32>, Diag> {
     let tref = |why: String| {
         Diag::from(pd_reader_refusal(
@@ -1704,11 +1700,7 @@ fn pd_array_data_skip(
             &format!("over table `{}`: {}", name, why),
         ))
     };
-    for m in patch
-        .nodes
-        .iter()
-        .filter(|m| Some(m.index.untyped()) != skip)
-    {
+    for m in patch.nodes.iter().filter(|m| Some(m.index) != skip) {
         // A `tabwrite` a constant `set` points at the table writes it too.
         if pd_ctl_writes(patch, m, name) {
             if writable {
@@ -2944,7 +2936,7 @@ pub fn pd_sendtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, Diag>
                 );
             }
         }
-        let data = pd_array_data_skip(patch, r, name, false, Some(s.index.untyped()))
+        let data = pd_array_data_skip(patch, r, name, false, Some(s.index))
             .map_err(|w| super::coded_as(cerr(r, w.text()), &w))?;
         if data.len() > PD_MTAB_MAX_LEN {
             let why = pd_mtab_cap_why(name, data.len());
@@ -3276,7 +3268,7 @@ fn pd_tabosc_len_ok(p: u32) -> bool {
 /// it can take (sorted, distinct, the load length among them).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct PdResize {
-    pub(crate) node: usize,
+    pub(crate) node: NodeId,
     pub(crate) load: usize,
     pub(crate) lens: Vec<u32>,
 }
@@ -3424,7 +3416,7 @@ pub(crate) fn pd_resize_lens(patch: &Patch) -> Result<HashMap<String, PdResize>,
         }
         let spec = pd_array_spec(patch, n).map_err(|w| super::coded_as(cerr(n, w.text()), &w))?;
         let r = out.entry(name.clone()).or_insert_with(|| PdResize {
-            node: n.index.untyped(),
+            node: n.index,
             load: spec.data.len(),
             lens: vec![spec.data.len() as u32],
         });

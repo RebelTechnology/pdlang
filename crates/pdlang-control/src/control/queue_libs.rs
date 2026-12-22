@@ -642,12 +642,8 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), D
                         .edges
                         .iter()
                         .any(|e| e.dst_node == x.index && e.dst_inlet == InletIdx::new(1))
-                        || (!origin.contains_key(&x.index.untyped())
-                            && super::symvals::pd_list_may_reach(
-                                &p,
-                                &origin,
-                                x.index.untyped(),
-                            ))) =>
+                        || (!origin.contains_key(&x.index)
+                            && super::symvals::pd_list_may_reach(&p, &origin, x.index))) =>
             {
                 super::symvals::pd_sel1_tmpl(&x)
             }
@@ -706,9 +702,9 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), D
             _ => t,
         };
         let org = origin
-            .get(&x.index.untyped())
+            .get(&x.index)
             .cloned()
-            .unwrap_or((x.index.untyped(), x.name.clone()));
+            .unwrap_or((x.index, x.name.clone()));
         let (xd, xk) = meta
             .get(&x.index.untyped())
             .cloned()
@@ -769,7 +765,7 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), D
                 },
             };
             map.insert(ti, NodeId::from_untyped(next));
-            origin.insert(next, org.clone());
+            origin.insert(NodeId::from_untyped(next), org.clone());
             let mut k = xk.clone();
             k.push(ti);
             meta.insert(next, (xd + 1, k));

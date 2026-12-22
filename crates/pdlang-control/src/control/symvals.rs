@@ -337,7 +337,7 @@ pub(crate) const PD_NO_BANG_QUEUE_CLASSES: &[(&str, &str)] = &[
 /// box's own expansion is the template's).
 pub(crate) fn pd_no_bang_box_q(
     origin: &super::SynOrigin,
-    src: usize,
+    src: NodeId,
     dst: &Node,
     inlet: InletIdx,
 ) -> Option<(usize, &'static str)> {
@@ -346,16 +346,14 @@ pub(crate) fn pd_no_bang_box_q(
             .iter()
             .find(|(n, _)| *n == dst.name)
         {
-            let org = origin
-                .get(&dst.index.untyped())
-                .map_or(dst.index, |o| NodeId::from_untyped(o.0));
-            let inside = origin.get(&src).is_some_and(|(o, _)| *o == org.untyped());
+            let org = origin.get(&dst.index).map_or(dst.index, |o| o.0);
+            let inside = origin.get(&src).is_some_and(|(o, _)| *o == org);
             return (inlet == InletIdx::new(0) && !inside).then_some((org.untyped(), *c));
         }
     }
-    let (org, class, entry) = match origin.get(&dst.index.untyped()) {
+    let (org, class, entry) = match origin.get(&dst.index) {
         Some((org, c)) => (*org, c.as_str(), Some(dst.name.as_str())),
-        None if dst.kind == NodeKind::Object => (dst.index.untyped(), dst.name.as_str(), None),
+        None if dst.kind == NodeKind::Object => (dst.index, dst.name.as_str(), None),
         None => return None,
     };
     if inlet != InletIdx::new(0) || origin.get(&src).is_some_and(|(o, _)| *o == org) {
@@ -364,7 +362,7 @@ pub(crate) fn pd_no_bang_box_q(
     super::sim::PD_NO_BANG_CLASSES
         .iter()
         .find(|(c, e)| *c == class && *e == entry)
-        .map(|(c, _)| (org, *c))
+        .map(|(c, _)| (org.untyped(), *c))
 }
 
 /// The words of Pd's `pd_defaultanything` post (src/m_class.c) for a bang into a box of `class`.
@@ -695,8 +693,8 @@ pub(super) fn pd_sel1_tmpl(n: &Node) -> Tmpl {
 /// box's expansion (`origin`) answers as its user box's class.
 pub(super) fn pd_list_may_reach(
     p: &super::Patch,
-    origin: &HashMap<usize, (usize, String)>,
-    x: usize,
+    origin: &HashMap<NodeId, (NodeId, String)>,
+    x: NodeId,
 ) -> bool {
     const ONE_ATOM: &[&str] = &[
         "f",
@@ -790,15 +788,16 @@ pub(super) fn pd_list_may_reach(
         "symbolatom",
     ];
     let mut seen = std::collections::HashSet::new();
-    let mut todo: Vec<(usize, Option<usize>)> = vec![(x, Some(0))];
+    let mut todo: Vec<(NodeId, Option<usize>)> = vec![(x, Some(0))];
     let any_semi = p.nodes.iter().any(|m| {
         m.kind == NodeKind::Placeholder && m.name == "msg" && m.body.iter().any(|t| t == "\\;")
     });
     while let Some((dst, inlet)) = todo.pop() {
-        for e in p.edges.iter().filter(|e| {
-            e.dst_node == NodeId::from_untyped(dst)
-                && inlet.is_none_or(|i| e.dst_inlet == InletIdx::new(i))
-        }) {
+        for e in p
+            .edges
+            .iter()
+            .filter(|e| e.dst_node == dst && inlet.is_none_or(|i| e.dst_inlet == InletIdx::new(i)))
+        {
             if !seen.insert((e.src_node, e.src_outlet)) {
                 continue;
             }
@@ -812,25 +811,23 @@ pub(super) fn pd_list_may_reach(
                 continue;
             }
             let class = origin
-                .get(&m.index.untyped())
+                .get(&m.index)
                 .map_or(m.name.as_str(), |(_, c)| c.as_str());
             match class {
                 c if ONE_ATOM.contains(&c) => {}
                 // inside a `route`'s expansion: the walk goes on through its nodes to the box's feeders
-                "route" if origin.contains_key(&m.index.untyped()) => {
-                    todo.push((m.index.untyped(), None))
-                }
+                "route" if origin.contains_key(&m.index) => todo.push((m.index, None)),
                 "t" | "trigger" => {
                     let pass = match m.args.get(e.src_outlet.index()) {
                         Some(Arg::Sym(s)) => s.starts_with('a') || s.starts_with('l'),
                         _ => false,
                     };
                     if pass {
-                        todo.push((m.index.untyped(), Some(0)));
+                        todo.push((m.index, Some(0)));
                     }
                 }
-                "route" | "spigot" => todo.push((m.index.untyped(), Some(0))),
-                "inlet" | "outlet" => todo.push((m.index.untyped(), None)),
+                "route" | "spigot" => todo.push((m.index, Some(0))),
+                "inlet" | "outlet" => todo.push((m.index, None)),
                 "r" | "receive" => {
                     let Some(name) = m.args.first() else {
                         return true;
@@ -843,7 +840,7 @@ pub(super) fn pd_list_may_reach(
                             && matches!(s.name.as_str(), "s" | "send")
                             && s.args.first() == Some(name)
                     }) {
-                        todo.push((s.index.untyped(), Some(0)));
+                        todo.push((s.index, Some(0)));
                     }
                 }
                 _ => return true,
@@ -997,13 +994,13 @@ impl<'a> QSim<'a> {
         let generic = super::qsim::pd_trigger_ql(msg) == super::msg::PdTrigL::Generic;
         match pd_trigger_sym(msg) {
             Some(s) => self.emit(
-                n.index.untyped(),
+                n.index,
                 OutletIdx::new(k),
                 &[QAtom::Sym("symbol".into()), s],
                 out,
                 depth,
             ),
-            None if generic && !self.origin.contains_key(&n.index.untyped()) => {
+            None if generic && !self.origin.contains_key(&n.index) => {
                 self.pd_trigger_any_qpost(out)
             }
             None if generic => Err(cerr::<Diag>(n, PD_TRIGGER_S_REFUSAL).code(Code::NoMethod)),
@@ -1052,7 +1049,7 @@ impl<'a> QSim<'a> {
                 return Ok(false);
             };
             self.emit(
-                node.untyped(),
+                node,
                 OutletIdx::new(k),
                 &[QAtom::Sym("symbol".into()), a],
                 out,
@@ -1094,13 +1091,11 @@ impl<'a> QSim<'a> {
                 };
                 self.sel_id(n, msg, &v, out, depth)
             }
-            PdRoute::Out(i, m) if i == k => {
-                self.emit(node.untyped(), OutletIdx::new(k), &m, out, depth)
-            }
+            PdRoute::Out(i, m) if i == k => self.emit(node, OutletIdx::new(k), &m, out, depth),
             PdRoute::Out(i, m) => {
                 let dsts = self
                     .out
-                    .get(&(node.untyped(), OutletIdx::new(i)))
+                    .get(&(node, OutletIdx::new(i)))
                     .cloned()
                     .unwrap_or_default();
                 for (d, _) in dsts {
@@ -1121,7 +1116,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn pd_pack_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -1212,7 +1207,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn pd_sel1_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -1343,7 +1338,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn pd_route1_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -1418,7 +1413,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn pd_route1_sym_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         c: CellId,
         inlet: InletIdx,
@@ -1505,7 +1500,7 @@ impl<'a> QSim<'a> {
             // a `route` case's `__slice` (it drops the selector); `unpack`'s slices would make a lone symbol
             // atom a selector
             || (nm == super::HV_SLICE
-                && matches!(self.origin.get(&n.index.untyped()), Some((_, o)) if o == "route"))
+                && matches!(self.origin.get(&n.index), Some((_, o)) if o == "route"))
             || (nm == super::HV_PACK && n.args.iter().any(pack_sym_arg))
             || nm.starts_with(super::HV_SWITCH)
             || nm == super::HV_CAST_B
@@ -1550,14 +1545,14 @@ impl<'a> QSim<'a> {
             || nm == "t"
             || nm == "trigger"
             || (matches!(nm, "s" | "send")
-                && !self.host_send.contains_key(&n.index.untyped())
-                && !self.param_send.contains_key(&n.index.untyped()))
+                && !self.host_send.contains_key(&n.index)
+                && !self.param_send.contains_key(&n.index))
     }
 
     /// `[symbol]` ([`PD_SYMBOL`], module doc).
     pub(super) fn pd_symbol_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -1608,7 +1603,7 @@ impl<'a> QSim<'a> {
     /// load.
     pub(super) fn pd_symatom_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -1687,10 +1682,10 @@ impl<'a> QSim<'a> {
             _ => Vec::new(),
         };
         let mut chain: Vec<QStmt> = Vec::new();
-        self.emit(node.untyped(), OutletIdx::new(k), msg, &mut chain, depth)?;
+        self.emit(node, OutletIdx::new(k), msg, &mut chain, depth)?;
         for (i, id) in ids.iter().enumerate().rev() {
             let mut a = Vec::new();
-            self.emit(node.untyped(), OutletIdx::new(i), msg, &mut a, depth)?;
+            self.emit(node, OutletIdx::new(i), msg, &mut a, depth)?;
             chain = vec![QStmt::If(
                 super::QCond::BitsEq(v.clone(), (*id as f32).to_bits()),
                 a,
@@ -1824,13 +1819,10 @@ pub(crate) fn is_pd_value_switch(p: &super::Patch, n: &Node) -> bool {
 
 /// Does message `i` fire exactly once, at load: its one connection comes from a `loadbang` nothing feeds, directly
 /// or through `trigger`s each fed by one connection that fires once?
-pub(crate) fn pd_fires_once_at_load(p: &super::Patch, i: usize) -> bool {
+pub(crate) fn pd_fires_once_at_load(p: &super::Patch, i: NodeId) -> bool {
     let mut at = i;
     for _ in 0..64 {
-        let mut ins = p
-            .edges
-            .iter()
-            .filter(|e| e.dst_node == NodeId::from_untyped(at));
+        let mut ins = p.edges.iter().filter(|e| e.dst_node == at);
         let (Some(e), None) = (ins.next(), ins.next()) else {
             return false;
         };
@@ -1842,7 +1834,7 @@ pub(crate) fn pd_fires_once_at_load(p: &super::Patch, i: usize) -> bool {
         }
         match s.name.as_str() {
             "loadbang" => return !p.edges.iter().any(|e| e.dst_node == s.index),
-            "t" | "trigger" => at = s.index.untyped(),
+            "t" | "trigger" => at = s.index,
             _ => return false,
         }
     }
@@ -1909,7 +1901,7 @@ pub(crate) fn pd_load_name_folds(
     tabs: &HashMap<u32, (NodeId, makefilename::MkKind)>,
     facts: Option<&super::RangeFacts>,
     syms: &SymTab,
-) -> Vec<(usize, Option<String>)> {
+) -> Vec<(NodeId, Option<String>)> {
     // Each recording (box, its value, or None where it disqualifies the box: outside the load target or in a
     // loop); returns per box the most recordings one path through `body` runs (the arms of an `If` are two paths).
     // `load`: target 0's facts, whose decided `If`s walk only the arm the load runs.
@@ -1967,19 +1959,19 @@ pub(crate) fn pd_load_name_folds(
             once = c;
         }
     }
-    let mut nodes: Vec<usize> = recs.iter().map(|r| r.0).collect();
+    let mut nodes: Vec<NodeId> = recs.iter().map(|r| NodeId::from_untyped(r.0)).collect();
     nodes.sort_unstable();
     nodes.dedup();
     let names = syms.names();
     let mut folds = Vec::new();
     for node in nodes {
-        if once.get(&node) != Some(&1) {
+        if once.get(&node.untyped()) != Some(&1) {
             continue;
         }
         let mut iv = super::Iv::EMPTY;
         let mut known = true;
         let mut ok = true;
-        for (_, v) in recs.iter().filter(|r| r.0 == node) {
+        for (_, v) in recs.iter().filter(|r| r.0 == node.untyped()) {
             let x = match (v, facts) {
                 (None, _) => {
                     ok = false;
@@ -2045,7 +2037,7 @@ pub(crate) fn pd_value_fold_name(p: &super::Patch, n: &Node) -> Option<String> {
     let plain = super::plain_symbol(s)
         && !s.contains('$')
         && pdlang_front::pdlex::pd_float_text(s).is_none();
-    (plain && pd_fires_once_at_load(p, m.index.untyped())).then(|| s.clone())
+    (plain && pd_fires_once_at_load(p, m.index)).then(|| s.clone())
 }
 
 /// The load-time fold of a pd-mode patch's nameless `value` switches: each switch and the name it takes once at load
@@ -2109,7 +2101,7 @@ impl<'a> QSim<'a> {
     /// constant ones, then the declared tables the queue's id range names, each checked as a candidate
     /// ([`super::prims::pd_array_specs_rt`]); and the box's [`ArrRt`]. A probe generation (every id possible) holds every
     /// declared table. Done once per box, replacing the constant-names specs of `arr_spec`.
-    pub(super) fn pd_array_rt_init(&mut self, node: usize, n: &Node) -> Result<(), Diag> {
+    pub(super) fn pd_array_rt_init(&mut self, node: NodeId, n: &Node) -> Result<(), Diag> {
         // `None`: every declared table is a candidate (a probe generation, or no site sends the box an id);
         // `Some(range)`: the analysis's id range, empty (`(1, 0)`) when it is open (the name store refuses).
         let span = self.tab_name_range(node);
@@ -2172,7 +2164,7 @@ impl<'a> QSim<'a> {
     /// bound is recorded in a probe generation and refused when open.
     pub(super) fn pd_array_name_rt_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         v: &QV,
         cell: Option<CellId>,
@@ -2248,7 +2240,7 @@ impl<'a> QSim<'a> {
     /// `set $k` site sends the box an id); `Some((a, b))` the analysis's id range (`(1, 0)`, empty, when the range
     /// is open: the `set` that carries the id then refuses). The single place the control readers, the signal
     /// readers / writer and `pd_array_rt_init` read the range from (`self.mkfn.doms`, `makefilename::int_span`).
-    fn tab_name_range(&self, node: usize) -> Option<(u32, u32)> {
+    fn tab_name_range(&self, node: NodeId) -> Option<(u32, u32)> {
         let nsyms = self.syms.names().len() as i64;
         if self.mkfn.probe {
             return None;
@@ -2256,7 +2248,7 @@ impl<'a> QSim<'a> {
         match self
             .mkfn
             .doms
-            .get(&(NodeId::from_untyped(node), makefilename::MkKind::Name(0)))
+            .get(&(node, makefilename::MkKind::Name(0)))
             .cloned()
         {
             None => None,
@@ -2278,7 +2270,7 @@ impl<'a> QSim<'a> {
     /// list and whether a run-time `set $k` box re-targets it (`rt`).
     pub(super) fn pd_sig_tab_names(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
     ) -> Result<(Vec<String>, bool), Diag> {
         let rt = super::pd_tab_set_names_rt(self.p, n, &|_| true, false)?.1;
@@ -2298,7 +2290,7 @@ impl<'a> QSim<'a> {
     /// The tables of control box `n` (`tabread` / `tabread4` / `tabwrite`) and, when a `set $k` is wired to it, its
     /// [`TabRt`]: the declared tables the id range names after the constant ones, then the range's other strings.
     /// A probe generation (every id possible) holds every declared table.
-    pub(super) fn pd_tab_names_q(&mut self, node: usize, n: &Node) -> Result<Vec<String>, Diag> {
+    pub(super) fn pd_tab_names_q(&mut self, node: NodeId, n: &Node) -> Result<Vec<String>, Diag> {
         let (_, rt) = super::pd_tab_set_names_rt(self.p, n, &|_| true, false)?;
         if !rt {
             return super::pd_tab_set_names(self.p, n);
@@ -2345,7 +2337,7 @@ impl<'a> QSim<'a> {
     /// store. The id's bound is recorded in a probe generation and refused when open.
     pub(super) fn pd_tab_set_rt(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         v: &QV,
         cell: Option<CellId>,
@@ -2416,7 +2408,7 @@ impl<'a> QSim<'a> {
     /// range the analysis does not bound is refused ([`PD_TAB_NAME_OPEN_REFUSAL`]).
     pub(super) fn pd_sig_tab_set_rt(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         v: &QV,
         c: CellId,
@@ -2514,19 +2506,19 @@ impl<'a> QSim<'a> {
     fn name_span(
         &mut self,
         n: &Node,
-        node: usize,
+        node: NodeId,
         kind: makefilename::MkKind,
         v: &QV,
         out: &mut Vec<QStmt>,
     ) -> Result<Option<(u32, u32)>, Diag> {
         if self.mkfn.probe {
-            self.mkfn_probe(NodeId::from_untyped(node), kind, v, None, out)?;
+            self.mkfn_probe(node, kind, v, None, out)?;
             return Ok(None);
         }
         let nsyms = self.syms.names().len() as i64;
         self.mkfn
             .doms
-            .get(&(NodeId::from_untyped(node), kind))
+            .get(&(node, kind))
             .and_then(|iv| makefilename::int_span(iv, 4_294_967_296.0))
             .filter(|(a, b)| {
                 *a >= 0 && *b < nsyms && ((*b - *a) as usize) < makefilename::MKFN_SET_CAP
@@ -2539,7 +2531,7 @@ impl<'a> QSim<'a> {
     fn name_cases(
         &mut self,
         n: &Node,
-        node: usize,
+        node: NodeId,
         kind: makefilename::MkKind,
         v: &QV,
         names: &[String],
@@ -2570,7 +2562,7 @@ impl<'a> QSim<'a> {
     /// that domain is open. Outside a probe: `names`.
     fn probe_send_names(
         &mut self,
-        node: usize,
+        node: NodeId,
         kind: makefilename::MkKind,
         names: Vec<String>,
     ) -> Vec<String> {
@@ -2581,7 +2573,7 @@ impl<'a> QSim<'a> {
         for s in &names {
             self.syms.intern(s);
         }
-        let Some(iv) = self.mkfn.doms.get(&(NodeId::from_untyped(node), kind)) else {
+        let Some(iv) = self.mkfn.doms.get(&(node, kind)) else {
             return Vec::new();
         };
         let Some((a, b)) = makefilename::int_span(iv, 4_294_967_296.0) else {
@@ -2600,7 +2592,7 @@ impl<'a> QSim<'a> {
     /// A synchronous-loop refusal `e` ([`super::host::QUEUE_DEPTH_REFUSAL`]) raised inside the case of send switch
     /// `node` that sends to `name`, with the switch and the name added ([`PD_SEND_LOOP_NOTE`]) by the innermost switch
     /// on the loop: the noted refusal takes that note's `id`, so an enclosing switch adds none.
-    fn send_loop_note(&self, node: usize, name: &str, e: Diag) -> Diag {
+    fn send_loop_note(&self, node: NodeId, name: &str, e: Diag) -> Diag {
         if !e.is("QUEUE_DEPTH_REFUSAL") {
             return e;
         }
@@ -2652,7 +2644,7 @@ impl<'a> QSim<'a> {
     /// ([`pd_send_fold_name`]) has one case, its name; a probe generation records each id stored ([`PD_NAME_SET`]).
     pub(super) fn pd_send_switch(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -2667,7 +2659,7 @@ impl<'a> QSim<'a> {
                     .ok_or_else(|| cerr::<Diag>(n, PD_SEND_IN1_REFUSAL).code(Code::NoMethod))?;
                 let v = self.sym_qv(&a);
                 if self.mkfn.probe {
-                    self.mkfn_probe(NodeId::from_untyped(node), PD_NAME_SET, &v, None, out)?;
+                    self.mkfn_probe(node, PD_NAME_SET, &v, None, out)?;
                 }
                 self.push(out, QStmt::Store(c, v))
             }
@@ -2756,7 +2748,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn pd_semi_box(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         parts: SemiParts,
         msg: &[QAtom],
@@ -2831,7 +2823,7 @@ impl<'a> QSim<'a> {
     /// the private cell otherwise.
     pub(super) fn pd_value_switch(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -2860,13 +2852,13 @@ impl<'a> QSim<'a> {
                 }
                 _ => QV::K(f32::NAN),
             };
-            self.mkfn_probe(NodeId::from_untyped(node), PD_NAME_SET, &v, None, out)?;
+            self.mkfn_probe(node, PD_NAME_SET, &v, None, out)?;
         }
         if let (Some(f), 1) = (&folds, inlet.index()) {
             // `value_symbol2` once, at load: the name's `vcommon` is made (or found) and kept.
             let name = f
                 .iter()
-                .find(|(i, _)| *i == node)
+                .find(|(i, _)| *i == node.untyped())
                 .map(|(_, s)| s.clone())
                 .unwrap_or_default();
             let v = self.sym_qv(&QAtom::Sym(name.clone()));
@@ -2926,8 +2918,8 @@ impl<'a> QSim<'a> {
         let mut cells: Vec<(u32, u32)> = Vec::with_capacity(cases.len());
         for (k, s) in &cases {
             let c = if named.contains(s) {
-                let cn = super::pd_value_cell_node(self.p, s, NodeId::from_untyped(node));
-                self.cell(cn.untyped(), 0.0)
+                let cn = super::pd_value_cell_node(self.p, s, node);
+                self.cell(cn, 0.0)
             } else {
                 CellId::from_untyped(self.fold_cells(s).0)
             };

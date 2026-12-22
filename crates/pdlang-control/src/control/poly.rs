@@ -169,7 +169,7 @@ impl<'a> QSim<'a> {
             Some(Arg::Num(v)) if (*v as f32) != 0.0 => 1.0,
             _ => 0.0,
         };
-        let steal = self.cell(node.untyped(), steal_init);
+        let steal = self.cell(node, steal_init);
         if fresh {
             self.cells.extend(std::iter::repeat_n(0.0, 7 + 3 * voices));
         }
@@ -337,21 +337,21 @@ impl<'a> QSim<'a> {
         depth: usize,
     ) -> Result<(), Diag> {
         self.emit(
-            node.untyped(),
+            node,
             OutletIdx::new(2),
             &[QAtom::F(vel.clone())],
             out,
             depth,
         )?;
         self.emit(
-            node.untyped(),
+            node,
             OutletIdx::new(1),
             &[QAtom::F(pitch.clone())],
             out,
             depth,
         )?;
         self.emit(
-            node.untyped(),
+            node,
             OutletIdx::new(0),
             &[QAtom::F(voice.clone())],
             out,

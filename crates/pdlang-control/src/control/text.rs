@@ -864,16 +864,16 @@ pub(crate) fn text_written(patch: &Patch, name: &str) -> bool {
     if writer {
         return true;
     }
-    let defines: Vec<usize> = patch
+    let defines: Vec<NodeId> = patch
         .nodes
         .iter()
         .filter(|n| {
             is_pd_text_box(n) && matches!(text_box(n), Ok(TextBox::Define(Some(m))) if m == name)
         })
-        .map(|n| n.index.untyped())
+        .map(|n| n.index)
         .collect();
     patch.edges.iter().any(|e| {
-        if !defines.contains(&e.dst_node.untyped()) || e.dst_inlet != InletIdx::new(0) {
+        if !defines.contains(&e.dst_node) || e.dst_inlet != InletIdx::new(0) {
             return false;
         }
         let Some(s) = patch.node(e.src_node) else {
@@ -1607,7 +1607,7 @@ impl<'a> QSim<'a> {
     /// A message into pd-mode `text` box `n` (module doc).
     pub(in crate::control) fn pd_text_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &'a Node,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -1635,7 +1635,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn pd_text_named_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &'a Node,
         b: TextBox,
         inlet: InletIdx,
@@ -1652,7 +1652,7 @@ impl<'a> QSim<'a> {
                 self.p
                     .edges
                     .iter()
-                    .any(|e| e.dst_node == NodeId::from_untyped(node) && e.dst_inlet == k)
+                    .any(|e| e.dst_node == node && e.dst_inlet == k)
             };
             if let Some(w) = written_client_refusal(&b, fed, written) {
                 return Err(cerr(n, w));
@@ -1705,7 +1705,7 @@ impl<'a> QSim<'a> {
     /// `text define`'s methods (module doc).
     fn pd_text_define_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &'a Node,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -1825,7 +1825,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn pd_text_size_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &'a Node,
         name: &str,
         lines: &[TxLine],
@@ -1881,7 +1881,7 @@ impl<'a> QSim<'a> {
 
     /// `text get`'s field number / count cells (Pd's `x_f1`, `x_f2`; the creation values at start), when a field
     /// inlet is connected.
-    fn text_get_cells(&mut self, node: usize, f1: f32, f2: f32) -> CellId {
+    fn text_get_cells(&mut self, node: NodeId, f1: f32, f2: f32) -> CellId {
         if let Some(c) = self.text_cells.get(&node) {
             return *c;
         }
@@ -1895,7 +1895,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn pd_text_get_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &'a Node,
         name: &str,
         lines: &[TxLine],
@@ -1909,7 +1909,7 @@ impl<'a> QSim<'a> {
             self.p
                 .edges
                 .iter()
-                .any(|e| e.dst_node == NodeId::from_untyped(node) && e.dst_inlet == k)
+                .any(|e| e.dst_node == node && e.dst_inlet == k)
         };
         let dynf = fed(InletIdx::new(1)) || fed(InletIdx::new(2));
         let f = text_float(msg)
@@ -1992,7 +1992,7 @@ impl<'a> QSim<'a> {
     /// The whole line `l`: its terminator on the right outlet, then the line on the left.
     fn text_whole_line(
         &mut self,
-        node: usize,
+        node: NodeId,
         name: &str,
         lines: &[TxLine],
         l: &QV,
@@ -2025,7 +2025,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn text_fields(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         name: &str,
         lines: &[TxLine],
@@ -2078,7 +2078,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn text_window(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         name: &str,
         lines: &[TxLine],
@@ -2145,7 +2145,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn text_count_chain(
         &mut self,
-        node: usize,
+        node: NodeId,
         name: &str,
         lines: &[TxLine],
         nf: &QV,
@@ -2177,7 +2177,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn text_dispatch(
         &mut self,
-        node: usize,
+        node: NodeId,
         name: &str,
         lines: &[TxLine],
         what: &str,
@@ -2238,7 +2238,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn text_shape_msg(
         &mut self,
-        node: usize,
+        node: NodeId,
         name: &str,
         lines: &[TxLine],
         sh: &[bool],
@@ -2265,7 +2265,7 @@ impl<'a> QSim<'a> {
     }
 
     /// A client's scratch cells (`init` their values at start), allocated once per box.
-    fn text_box_cells(&mut self, node: usize, init: &[f32]) -> CellId {
+    fn text_box_cells(&mut self, node: NodeId, init: &[f32]) -> CellId {
         if let Some(c) = self.text_cells.get(&node) {
             return *c;
         }
@@ -2279,7 +2279,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn pd_text_search_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &'a Node,
         name: &str,
         keys: &[SearchKey],
@@ -2589,7 +2589,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn pd_text_seq_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &'a Node,
         name: &str,
         cfg: &SeqCfg,
@@ -2689,7 +2689,7 @@ impl<'a> QSim<'a> {
     /// The message one sequence step sends: out of an outlet, or to every receiver of a `-g` line's name.
     fn text_seq_out(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         o: &SeqOut,
         out: &mut Vec<QStmt>,
@@ -2709,7 +2709,7 @@ impl<'a> QSim<'a> {
 
     /// The receivers of a `-g` line's name, in Pd's bus order; refused when none, or when something other than a
     /// `receive` binds the name.
-    fn text_seq_receivers(&self, n: &Node, to: &str) -> Result<Vec<usize>, Diag> {
+    fn text_seq_receivers(&self, n: &Node, to: &str) -> Result<Vec<NodeId>, Diag> {
         let rs = self.bus.get(to).cloned().unwrap_or_default();
         let other = self.tab_defs.contains_key(to)
             || text_defs(self.p).is_ok_and(|d| d.iter().any(|(m, _, _)| m == to))
@@ -2731,7 +2731,7 @@ impl<'a> QSim<'a> {
     /// its left outlet (or the receivers of its `-g` names) along wires and sends, stopping at a `delay` / `pipe`.
     fn text_seq_check(
         &self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         cfg: &SeqCfg,
         steps: &[SeqStep],
@@ -2749,12 +2749,12 @@ impl<'a> QSim<'a> {
     /// [`Self::text_seq_check`] for the `-g` target names `names`.
     fn text_seq_check_names(
         &self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         cfg: &SeqCfg,
         names: &[String],
     ) -> Result<(), Diag> {
-        let mut todo: Vec<(usize, OutletIdx)> = Vec::new();
+        let mut todo: Vec<(NodeId, OutletIdx)> = Vec::new();
         if let (Some(m), _, _) = cfg.outlets() {
             todo.push((node, m));
         }
@@ -2769,7 +2769,7 @@ impl<'a> QSim<'a> {
                 if d == node {
                     return Err(cerr(n, PD_TEXT_SEQ_REENTRY_REFUSAL));
                 }
-                if !seen.insert(d) || self.delay_of.contains_key(&d) {
+                if !seen.insert(d.untyped()) || self.delay_of.contains_key(&d) {
                     continue;
                 }
                 if let Some(nm) = self.send_name.get(&d) {
@@ -2836,7 +2836,7 @@ impl<'a> QSim<'a> {
     /// The texts of `text` client `b` (box `n`), whose name inlet is fed, built once ([`TxRt`]). An id range from
     /// the symbol-value analysis keeps the `text define`s whose name is in it; a probe generation (every id
     /// possible) keeps them all. A `symbol NAME` message box wired to the inlet adds its name.
-    fn pd_text_rt_init(&mut self, node: usize, n: &Node, b: &TextBox) -> Result<(), Diag> {
+    fn pd_text_rt_init(&mut self, node: NodeId, n: &Node, b: &TextBox) -> Result<(), Diag> {
         if self.txt_rt.contains_key(&node) {
             return Ok(());
         }
@@ -2852,7 +2852,7 @@ impl<'a> QSim<'a> {
             .p
             .edges
             .iter()
-            .filter(|e| e.dst_node == NodeId::from_untyped(node) && e.dst_inlet == ni)
+            .filter(|e| e.dst_node == node && e.dst_inlet == ni)
         {
             if let Some(s) = self
                 .p
@@ -2870,10 +2870,7 @@ impl<'a> QSim<'a> {
         let dom = self
             .mkfn
             .doms
-            .get(&(
-                NodeId::from_untyped(node),
-                super::makefilename::MkKind::Name(0),
-            ))
+            .get(&(node, super::makefilename::MkKind::Name(0)))
             .cloned();
         // `None`: every `text define` is a candidate (a probe generation, or no site sends the box an id);
         // `Some(range)`: the analysis's id range, empty when it is open (the name store refuses).
@@ -2959,7 +2956,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn pd_text_rt_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &'a Node,
         b: &TextBox,
         inlet: InletIdx,
@@ -3037,7 +3034,7 @@ impl<'a> QSim<'a> {
     /// the constant's state; anything else is refused.
     fn pd_text_name_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         msg: &[QAtom],
         rt: &TxRt,
@@ -3081,7 +3078,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn pd_text_written_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &'a Node,
         b: &TextBox,
         name: &str,
@@ -3311,7 +3308,7 @@ impl<'a> QSim<'a> {
     /// `text size` of a written text: a bang the line count, a float line `(int) f`'s atoms or -1.
     fn tx_size_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &'a Node,
         name: &str,
         msg: &[QAtom],
@@ -3349,7 +3346,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn tx_get_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &'a Node,
         name: &str,
         (f1, f2): (f32, f32),
@@ -3361,9 +3358,11 @@ impl<'a> QSim<'a> {
             .ok_or_else(|| cerr::<Diag>(n, PD_TEXT_MSG_REFUSAL).code(Code::NoMethod))?;
         let c = self.tx_cells(n, name)?;
         let shapes = self.tx_shapes(name);
-        let fed = self.p.edges.iter().any(|e| {
-            e.dst_node == NodeId::from_untyped(node) && matches!(e.dst_inlet.index(), 1 | 2)
-        });
+        let fed = self
+            .p
+            .edges
+            .iter()
+            .any(|e| e.dst_node == node && matches!(e.dst_inlet.index(), 1 | 2));
         if fed {
             let cf = self.text_get_cells(node, f1, f2);
             let v1 = self.let_(out, QE::Load(cf))?;
@@ -3423,7 +3422,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn tx_get_dyn(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &'a Node,
         name: &str,
         c: &TxCells,
@@ -3483,7 +3482,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn tx_fields(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         name: &str,
         c: &TxCells,
@@ -3567,7 +3566,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn tx_count_chain(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         name: &str,
         c: &TxCells,
@@ -3620,7 +3619,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn tx_search_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &'a Node,
         name: &str,
         keys: &[SearchKey],
@@ -3807,15 +3806,16 @@ impl<'a> QSim<'a> {
     /// constant below 0 is refused: Pd posts).
     fn tx_line_arg(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         f1: f32,
         out: &mut Vec<QStmt>,
     ) -> Result<QV, Diag> {
-        let fed =
-            self.p.edges.iter().any(|e| {
-                e.dst_node == NodeId::from_untyped(node) && e.dst_inlet == InletIdx::new(1)
-            });
+        let fed = self
+            .p
+            .edges
+            .iter()
+            .any(|e| e.dst_node == node && e.dst_inlet == InletIdx::new(1));
         if fed {
             let c = self.text_box_cells(node, &[f1]);
             return self.let_(out, QE::Load(c));
@@ -4255,7 +4255,7 @@ const SEQ_NO_ONSET: f32 = 1_073_741_824.0;
 
 /// What one `text sequence` over a written text generates code for.
 struct SeqCtx<'b> {
-    node: usize,
+    node: NodeId,
     cfg: &'b SeqCfg,
     c: TxCells,
     /// The sequence's cells: the onset (`x_onset`, an atom index into the binbuf with its terminators counted),
@@ -4334,7 +4334,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn tx_seq_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &'a Node,
         name: &str,
         cfg: &SeqCfg,

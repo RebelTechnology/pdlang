@@ -1036,7 +1036,7 @@ impl<'a> QSim<'a> {
                     self.nloc += 1;
                     let mut a = vec![QStmt::Let(l, QE::Pay(0))];
                     let m = [QAtom::Sym("symbol".into()), QAtom::Id(QV::L(l))];
-                    self.emit(entry.untyped(), OutletIdx::new(0), &m, &mut a, 0)?;
+                    self.emit(entry, OutletIdx::new(0), &m, &mut a, 0)?;
                     arms.push((QTarget::host_sym_header(&[2], 0), a));
                     return Ok(arms);
                 }
@@ -1060,7 +1060,7 @@ impl<'a> QSim<'a> {
                             if kinds[0] == 2 {
                                 m.insert(0, QAtom::Sym("list".into()));
                             }
-                            self.emit(entry.untyped(), OutletIdx::new(0), &m, &mut a, 0)?;
+                            self.emit(entry, OutletIdx::new(0), &m, &mut a, 0)?;
                             arms.push((QTarget::host_sym_header(&kinds, 0), a));
                         }
                     }
@@ -1070,13 +1070,7 @@ impl<'a> QSim<'a> {
                     let l = self.nloc;
                     self.nloc += 1;
                     let mut a = vec![QStmt::Let(l, QE::Pay(0))];
-                    self.emit(
-                        entry.untyped(),
-                        OutletIdx::new(0),
-                        &[QAtom::F(QV::L(l))],
-                        &mut a,
-                        0,
-                    )?;
+                    self.emit(entry, OutletIdx::new(0), &[QAtom::F(QV::L(l))], &mut a, 0)?;
                     arms.push((QTarget::host_header(1), a));
                 }
                 if bang {
@@ -1086,7 +1080,7 @@ impl<'a> QSim<'a> {
                     } else {
                         QAtom::Bang
                     };
-                    self.emit(entry.untyped(), OutletIdx::new(0), &[msg], &mut a, 0)?;
+                    self.emit(entry, OutletIdx::new(0), &[msg], &mut a, 0)?;
                     arms.push((QTarget::host_header(0), a));
                 }
                 Ok(arms)
@@ -1137,8 +1131,8 @@ impl<'a> QSim<'a> {
         let mut ks: Vec<NodeId> = self
             .origin
             .iter()
-            .filter(|(_, (o, _))| *o == node.untyped())
-            .map(|(k, _)| NodeId::from_untyped(*k))
+            .filter(|(_, (o, _))| *o == node)
+            .map(|(k, _)| *k)
             .collect();
         ks.sort_unstable();
         ks.insert(0, node);
@@ -1147,7 +1141,7 @@ impl<'a> QSim<'a> {
                 return Some(*c);
             }
             if let Some(v) = self.p.node(k).and_then(init) {
-                return Some(self.cell(k.untyped(), v));
+                return Some(self.cell(k, v));
             }
         }
         None
@@ -1168,13 +1162,13 @@ impl<'a> QSim<'a> {
                 continue;
             };
             let (cell, nv) = match b.cls {
-                "vu" => match self.pd_vu_cell.get(&node.untyped()) {
+                "vu" => match self.pd_vu_cell.get(&node) {
                     Some(c) => (*c, 2),
                     None => {
                         let c = CellId::new(self.cells.len() as u32);
                         self.cells.push(VU_START);
                         self.cells.push(VU_START);
-                        self.pd_vu_cell.insert(node.untyped(), c);
+                        self.pd_vu_cell.insert(node, c);
                         (c, 2)
                     }
                 },
@@ -1197,8 +1191,8 @@ impl<'a> QSim<'a> {
                     let mut ks: Vec<NodeId> = self
                         .origin
                         .iter()
-                        .filter(|(_, (o, _))| *o == node.untyped())
-                        .map(|(k, _)| NodeId::from_untyped(*k))
+                        .filter(|(_, (o, _))| *o == node)
+                        .map(|(k, _)| *k)
                         .collect();
                     ks.sort_unstable();
                     let Some(k) = ks.into_iter().find(|k| {
@@ -1209,7 +1203,7 @@ impl<'a> QSim<'a> {
                         continue;
                     };
                     self.syms.intern("");
-                    (self.cell(k.untyped(), 0.0), 1)
+                    (self.cell(k, 0.0), 1)
                 }
                 // A `listbox`'s header and atoms ([`QSim::gui_listbox_q`]), no atoms where nothing reached it.
                 "listbox" => match self.gui_list_node(b.index) {
@@ -1259,14 +1253,14 @@ impl<'a> QSim<'a> {
     /// The first value cell of the listed `listbox` at `node`: its header, then [`listbox_cap`] atom cells, all 0 at
     /// creation (no atoms, `gui <id>:` on the first report).
     fn gui_list_base(&mut self, node: NodeId) -> CellId {
-        if let Some(c) = self.gui_list_cell.get(&node.untyped()) {
+        if let Some(c) = self.gui_list_cell.get(&node) {
             return *c;
         }
         let c = CellId::new(self.cells.len() as u32);
         for _ in 0..=listbox_cap() {
             self.cells.push(0.0);
         }
-        self.gui_list_cell.insert(node.untyped(), c);
+        self.gui_list_cell.insert(node, c);
         c
     }
 
@@ -1341,7 +1335,7 @@ impl<'a> QSim<'a> {
             (_, 2) => m.insert(0, QAtom::Sym("list".into())),
             _ => {}
         }
-        self.emit(node.untyped(), OutletIdx::new(0), &m, out, depth)
+        self.emit(node, OutletIdx::new(0), &m, out, depth)
     }
 
     /// A message into a fed pd-mode `listbox` ([`PD_LISTBOX`]), Pd's methods as `Sim::pd_listbox` runs them
@@ -1391,7 +1385,7 @@ impl<'a> QSim<'a> {
             [QAtom::F(_), ..] => (Some(msg), true),
             _ => return Err(listbox_err::<Diag>(n, PD_LISTBOX_MSG_REFUSAL).code(Code::NoMethod)),
         };
-        let code = self.cell(node.untyped(), 0.0);
+        let code = self.cell(node, 0.0);
         let cap = pd_listbox_cap();
         let base = self.pd_listbox_base(node, cap);
         match store {
@@ -1417,17 +1411,17 @@ impl<'a> QSim<'a> {
                 let k = if slots.iter().all(|s| matches!(s, LSlot::Cell(_))) {
                     atoms.len() as f32
                 } else {
-                    match self.lprep.get(&node.untyped()).map(|l| &l.store) {
+                    match self.lprep.get(&node).map(|l| &l.store) {
                         Some(LStore::Cells(s)) if *s == slots => {}
                         Some(_) => return refuse("a second list shape holding a symbol"),
-                        None if self.lprep_used.contains(&node.untyped()) => {
+                        None if self.lprep_used.contains(&node) => {
                             return refuse(
                                 "a list holding a symbol stored after a bang was lowered",
                             )
                         }
                         None => {
                             let store = LStore::Cells(slots.clone());
-                            self.lprep.insert(node.untyped(), LPrep { store, later: 0 });
+                            self.lprep.insert(node, LPrep { store, later: 0 });
                         }
                     }
                     -1.0
@@ -1439,13 +1433,7 @@ impl<'a> QSim<'a> {
                 }
                 self.push(out, QStmt::Store(code, QV::K(k)))?;
                 if output {
-                    return self.emit(
-                        node.untyped(),
-                        OutletIdx::new(0),
-                        &q_list_untrim(atoms),
-                        out,
-                        depth,
-                    );
+                    return self.emit(node, OutletIdx::new(0), &q_list_untrim(atoms), out, depth);
                 }
             }
             _ => {}
@@ -1454,8 +1442,8 @@ impl<'a> QSim<'a> {
             return Ok(());
         }
         // A bang: one arm per code, built from the last back (`if c == 0 {bang} else if c == 1 {..} ...`).
-        self.lprep_used.insert(node.untyped());
-        let sym = match self.lprep.get(&node.untyped()).map(|l| l.store.clone()) {
+        self.lprep_used.insert(node);
+        let sym = match self.lprep.get(&node).map(|l| l.store.clone()) {
             Some(LStore::Cells(s)) => Some(s),
             _ => None,
         };
@@ -1468,13 +1456,7 @@ impl<'a> QSim<'a> {
                     LSlot::K(k) => k.clone(),
                 });
             }
-            s.emit(
-                node.untyped(),
-                OutletIdx::new(0),
-                &q_list_untrim(&m),
-                a,
-                depth,
-            )
+            s.emit(node, OutletIdx::new(0), &q_list_untrim(&m), a, depth)
         };
         let mut tail = match &sym {
             Some(slots) => self.arm(out, |s, a| held(s, slots, a))?,
@@ -1483,7 +1465,7 @@ impl<'a> QSim<'a> {
         for k in (0..=cap).rev() {
             let a = if k == 0 {
                 self.arm(out, |s, a| {
-                    s.emit(node.untyped(), OutletIdx::new(0), &[QAtom::Bang], a, depth)
+                    s.emit(node, OutletIdx::new(0), &[QAtom::Bang], a, depth)
                 })?
             } else {
                 let slots: Vec<LSlot> = (0..k).map(|i| LSlot::Cell(base + i as u32)).collect();
@@ -1504,12 +1486,12 @@ impl<'a> QSim<'a> {
     /// The first of the [`pd_listbox_cap`] value cells of the fed `listbox` at `node` ([`Self::pd_listbox_q`]), all
     /// 0 at load. Held in the map of the listed boxes' cells: a node is one or the other.
     fn pd_listbox_base(&mut self, node: NodeId, cap: usize) -> u32 {
-        if let Some(c) = self.gui_list_cell.get(&node.untyped()) {
+        if let Some(c) = self.gui_list_cell.get(&node) {
             return (*c).untyped();
         }
         let c = CellId::new(self.cells.len() as u32);
         self.cells.extend(std::iter::repeat_n(0.0, cap));
-        self.gui_list_cell.insert(node.untyped(), c);
+        self.gui_list_cell.insert(node, c);
         c.untyped()
     }
 }

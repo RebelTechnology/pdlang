@@ -396,7 +396,7 @@ fn the_switchcases_of_a_user_box_alone_are_tagged() {
             .nodes
             .iter()
             .filter(|n| n.body.first().map(String::as_str) == Some(USER_CASES_TAG))
-            .map(|n| origin[&n.index.untyped()].1.clone())
+            .map(|n| origin[&n.index].1.clone())
             .collect();
         assert_eq!(
             tagged,

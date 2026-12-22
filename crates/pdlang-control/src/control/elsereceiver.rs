@@ -709,7 +709,7 @@ impl QSim<'_> {
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), Diag> {
-        let c = self.cell(node.untyped(), 0.0);
+        let c = self.cell(node, 0.0);
         let fold = super::symvals::pd_marked_fold(n).map(str::to_string);
         match inlet.index() {
             0 => match er_in(msg) {
@@ -729,7 +729,7 @@ impl QSim<'_> {
                     if matches!(er_in(msg), ErIn::Forget) {
                         self.er_clear(node, n, c, out)?;
                         let none = [QAtom::Sym("symbol".into()), QAtom::Sym("none".into())];
-                        self.emit(node.untyped(), OutletIdx::new(1), &none, out, depth)?;
+                        self.emit(node, OutletIdx::new(1), &none, out, depth)?;
                     }
                     Ok(())
                 }
@@ -867,7 +867,7 @@ impl QSim<'_> {
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), Diag> {
-        let c = self.cell(node.untyped(), 0.0);
+        let c = self.cell(node, 0.0);
         let fold = super::symvals::pd_marked_fold(n).map(str::to_string);
         match inlet.index() {
             ER_CREATION_INLET | ER_BOUND_INLET => {
@@ -878,13 +878,7 @@ impl QSim<'_> {
                 };
                 let v = self.let_(out, QE::Load(c))?;
                 let mut b = Vec::new();
-                self.emit(
-                    node.untyped(),
-                    OutletIdx::new(0),
-                    &er_out(msg),
-                    &mut b,
-                    depth,
-                )?;
+                self.emit(node, OutletIdx::new(0), &er_out(msg), &mut b, depth)?;
                 Ok(self.push(
                     out,
                     QStmt::If(QCond::BitsEq(v, (want as f32).to_bits()), b, Vec::new()),
@@ -910,13 +904,7 @@ impl QSim<'_> {
                 for s in &syms {
                     let id = self.syms.intern(s);
                     let mut b = Vec::new();
-                    self.emit(
-                        node.untyped(),
-                        OutletIdx::new(0),
-                        &er_out(msg),
-                        &mut b,
-                        depth,
-                    )?;
+                    self.emit(node, OutletIdx::new(0), &er_out(msg), &mut b, depth)?;
                     cases.push((id, b));
                 }
                 self.id_chain(&v, cases, Vec::new(), out)
@@ -1062,7 +1050,7 @@ impl QSim<'_> {
             )?;
         }
         let m = [QAtom::Sym("symbol".into()), atom.clone()];
-        self.emit(node.untyped(), OutletIdx::new(1), &m, out, depth)?;
+        self.emit(node, OutletIdx::new(1), &m, out, depth)?;
         self.push(out, QStmt::Store(l, QV::K(0.0)))
     }
 
@@ -1170,14 +1158,14 @@ impl QSim<'_> {
         match b.names.as_slice() {
             [] => {}
             [x] => self.emit(
-                node.untyped(),
+                node,
                 OutletIdx::new(0),
                 &[sym("symbol"), sym(x)],
                 &mut made,
                 depth,
             )?,
             [x, y, ..] => self.emit(
-                node.untyped(),
+                node,
                 OutletIdx::new(0),
                 &[sym("list"), sym(x), sym(y)],
                 &mut made,
@@ -1195,7 +1183,7 @@ impl QSim<'_> {
         let cands2 = er_cands2(n).to_vec();
         if cands2.is_empty() {
             self.emit(
-                node.untyped(),
+                node,
                 OutletIdx::new(0),
                 &[sym("symbol"), a1],
                 &mut main,
@@ -1206,7 +1194,7 @@ impl QSim<'_> {
             let v2 = self.let_(&mut main, QE::Load(c2))?;
             let mut one = Vec::new();
             self.emit(
-                node.untyped(),
+                node,
                 OutletIdx::new(0),
                 &[sym("symbol"), a1.clone()],
                 &mut one,
@@ -1215,7 +1203,7 @@ impl QSim<'_> {
             let mut two = Vec::new();
             let a2 = self.er_realised(node, n, &b, ER_OUT2, &v2, &cands2, &mut two)?;
             self.emit(
-                node.untyped(),
+                node,
                 OutletIdx::new(0),
                 &[sym("list"), a1, a2],
                 &mut two,

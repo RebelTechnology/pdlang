@@ -830,7 +830,7 @@ impl<'a> QSim<'a> {
                     [QAtom::Sym(x)] => match fmts.iter().position(|(r, _)| r == x) {
                         Some(_) if fmts.len() == 1 => Ok(()),
                         Some(k) => {
-                            let c = self.cell(node.untyped(), 0.0);
+                            let c = self.cell(node, 0.0);
                             self.push(out, QStmt::Store(c, QV::K(k as f32)))
                         }
                         None => Err(cerr(n, PD_MKFN_SET_RT_REFUSAL)),
@@ -844,7 +844,7 @@ impl<'a> QSim<'a> {
             return self.mkfn_one(node, n, &fmts[0].1, 0, msg, out, depth);
         }
         // `makefilename_set` among the constant formats: the format cell's index selects each format's lowering.
-        let c = self.cell(node.untyped(), 0.0);
+        let c = self.cell(node, 0.0);
         let sel = self.let_(out, QE::Load(c))?;
         let mut chain: Vec<QStmt> = Vec::new();
         for (k, (_, f)) in fmts.iter().enumerate().rev() {
@@ -954,7 +954,7 @@ impl<'a> QSim<'a> {
             _ => return Err(cerr(n, PD_MKFN_MSG_REFUSAL)),
         };
         match m {
-            Some(m) => self.emit(node.untyped(), OutletIdx::new(0), &m, out, depth),
+            Some(m) => self.emit(node, OutletIdx::new(0), &m, out, depth),
             None => Ok(()),
         }
     }
@@ -994,10 +994,10 @@ impl<'a> QSim<'a> {
     ) -> Result<(), Diag> {
         let m = [QAtom::Sym("symbol".into()), QAtom::Id(id.clone())];
         if !tb.has_empty {
-            return self.emit(node.untyped(), OutletIdx::new(0), &m, out, depth);
+            return self.emit(node, OutletIdx::new(0), &m, out, depth);
         }
         let mut b = Vec::new();
-        self.emit(node.untyped(), OutletIdx::new(0), &m, &mut b, depth)?;
+        self.emit(node, OutletIdx::new(0), &m, &mut b, depth)?;
         self.nstmt += 1;
         self.push(
             out,
@@ -1061,7 +1061,7 @@ impl<'a> QSim<'a> {
             Accept::None => {
                 let m = raw(f).map(sym_msg).map_err(|w| range_refusal(n, w))?;
                 return match m {
-                    Some(m) => self.emit(node.untyped(), OutletIdx::new(0), &m, out, depth),
+                    Some(m) => self.emit(node, OutletIdx::new(0), &m, out, depth),
                     None => Ok(()),
                 };
             }
@@ -1107,7 +1107,7 @@ impl<'a> QSim<'a> {
                 out,
             )?;
             let m = [QAtom::Sym("symbol".into()), QAtom::Id(id)];
-            return self.emit(node.untyped(), OutletIdx::new(0), &m, out, depth);
+            return self.emit(node, OutletIdx::new(0), &m, out, depth);
         }
         let tb = tb.expect("a table");
         // `(int) v - lo`, in range: for a non-negative `lo` the float less `lo` (exact: `v >= lo`, or `lo` is 0 and
@@ -1174,7 +1174,7 @@ impl<'a> QSim<'a> {
                 out,
             )?;
             let m = [QAtom::Sym("symbol".into()), QAtom::Id(id)];
-            return self.emit(node.untyped(), OutletIdx::new(0), &m, out, depth);
+            return self.emit(node, OutletIdx::new(0), &m, out, depth);
         }
         let tb = tb.expect("a table");
         let x = if tb.lo > 0 {

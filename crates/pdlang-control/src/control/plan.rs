@@ -54,9 +54,9 @@ use pdlang_front::ids::OutletIdx;
 /// the rest of the build reads (the original `patch` is not read after this).
 struct BmcPre {
     exp: Patch,
-    origin: HashMap<usize, usize>,
-    syn_origin: HashMap<usize, (usize, String)>,
-    rand_init: HashMap<usize, u32>,
+    origin: HashMap<NodeId, NodeId>,
+    syn_origin: HashMap<NodeId, (NodeId, String)>,
+    rand_init: HashMap<NodeId, u32>,
     defs: Vec<TableDef>,
     sigctl: bool,
     init_bound0: usize,
@@ -1357,7 +1357,7 @@ impl ControlPlan {
                 (is_value_obj(n)
                     || is_table_obj(n)
                     || (n.kind == NodeKind::Object && (n.name == "bng" || n.name == "tgl")))
-                    && !observable.contains(&n.index.untyped())
+                    && !observable.contains(&n.index)
             })
             .map(|n| n.index.untyped())
             .collect();
@@ -1387,8 +1387,8 @@ impl ControlPlan {
         n: &Node,
         timed: bool,
         senders: &HashSet<String>,
-        observable: &HashSet<usize>,
-        aug_res: &Result<(Patch, HashMap<usize, usize>), Diag>,
+        observable: &HashSet<NodeId>,
+        aug_res: &Result<(Patch, HashMap<NodeId, NodeId>), Diag>,
         hl: &mut HostLess,
     ) -> Result<(), Diag> {
         let unconnected = |i: NodeId| {
@@ -1397,13 +1397,11 @@ impl ControlPlan {
                 .iter()
                 .any(|e| e.src_node == i || e.dst_node == i)
         };
-        if (is_value_obj(n) || is_table_obj(n)) && observable.contains(&n.index.untyped()) {
+        if (is_value_obj(n) || is_table_obj(n)) && observable.contains(&n.index) {
             return Ok(());
         }
         // A `value` box or `vcommon` the pd modes' lifted build models (`observable_values`).
-        if super::desugar::pd_value_or_vcommon_name(n).is_some()
-            && observable.contains(&n.index.untyped())
-        {
+        if super::desugar::pd_value_or_vcommon_name(n).is_some() && observable.contains(&n.index) {
             return Ok(());
         }
         // A named, unconnected `table` is a declaration (table_defs).
@@ -1429,7 +1427,7 @@ impl ControlPlan {
         }
         // A fed `tgl` without names, observed through `print`, is
         // libs/pd/tgl.pd (an input-less one keeps the host-input refusal).
-        if n.name == "tgl" && observable.contains(&n.index.untyped()) {
+        if n.name == "tgl" && observable.contains(&n.index) {
             return Ok(());
         }
         if is_recv_obj(n) && Self::bmc_recv_refusal(patch, n, timed, senders, aug_res, hl)? {
@@ -1528,7 +1526,7 @@ impl ControlPlan {
         n: &Node,
         timed: bool,
         senders: &HashSet<String>,
-        aug_res: &Result<(Patch, HashMap<usize, usize>), Diag>,
+        aug_res: &Result<(Patch, HashMap<NodeId, NodeId>), Diag>,
         hl: &mut HostLess,
     ) -> Result<bool, Diag> {
         let name = bus_name_in(
@@ -1571,8 +1569,8 @@ impl ControlPlan {
         sigctl: bool,
     ) -> Result<
         (
-            HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
-            HashMap<usize, PhasorMode>,
+            HashMap<(NodeId, OutletIdx), Vec<(NodeId, InletIdx)>>,
+            HashMap<NodeId, PhasorMode>,
         ),
         Diag,
     > {
@@ -1582,8 +1580,8 @@ impl ControlPlan {
                 .ok_or_else(|| format!("control: edge endpoint node {} not found", i))
         };
         // Edge classification + section-5 checks.
-        let mut out: HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>> = HashMap::new();
-        let mut phasor_mode: HashMap<usize, PhasorMode> = HashMap::new();
+        let mut out: HashMap<(NodeId, OutletIdx), Vec<(NodeId, InletIdx)>> = HashMap::new();
+        let mut phasor_mode: HashMap<NodeId, PhasorMode> = HashMap::new();
         for e in &patch.edges {
             let s = node(e.src_node)?;
             let d = node(e.dst_node)?;
@@ -1596,7 +1594,7 @@ impl ControlPlan {
             if d.name != "phasor~" || is_signal_obj(s) || s.name == "bng" {
                 continue;
             }
-            match phasor_mode.get(&d.index.untyped()) {
+            match phasor_mode.get(&d.index) {
                 Some(PhasorMode::Signal) if e.dst_inlet == InletIdx::new(0) => {
                     return Err(cerr::<Diag>(
                         d,
@@ -1607,7 +1605,7 @@ impl ControlPlan {
                 }
                 Some(_) => {}
                 None => {
-                    phasor_mode.insert(d.index.untyped(), PhasorMode::Control);
+                    phasor_mode.insert(d.index, PhasorMode::Control);
                 }
             }
         }
@@ -1624,8 +1622,8 @@ impl ControlPlan {
         d: &Node,
         timed: bool,
         sigctl: bool,
-        out: &mut HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
-        phasor_mode: &mut HashMap<usize, PhasorMode>,
+        out: &mut HashMap<(NodeId, OutletIdx), Vec<(NodeId, InletIdx)>>,
+        phasor_mode: &mut HashMap<NodeId, PhasorMode>,
     ) -> Result<(), Diag> {
         // A `tabplay~` no message drives (a driven one takes the run-time queue plan, never this static schedule)
         // never plays, so its done outlet never sends (Pd: no clock is set while `npoints <= phase`): its
@@ -1717,7 +1715,7 @@ impl ControlPlan {
                 .at_edge(e.into()));
             }
             if d.name == "phasor~" && e.dst_inlet == InletIdx::new(0) {
-                phasor_mode.insert(d.index.untyped(), PhasorMode::Signal);
+                phasor_mode.insert(d.index, PhasorMode::Signal);
             }
             return Ok(());
         }
@@ -1924,16 +1922,16 @@ impl ControlPlan {
         // `HeavyLangObject.add_connection` appends and `replace_connection`
         // keeps the outlet order through every reduction; ir2c emits one call
         // per outlet connection in that order — DESIGN-control-runtime sec. 6).
-        out.entry((e.src_node.untyped(), e.src_outlet))
+        out.entry((e.src_node, e.src_outlet))
             .or_default()
-            .push((e.dst_node.untyped(), e.dst_inlet));
+            .push((e.dst_node, e.dst_inlet));
         Ok(())
     }
 
     /// The `loadbang` ordering: hvcc's `__hv_init` priority in hvcc mode, Pd's load-time walk in the pd modes.
     fn bmc_loadbangs<'a>(
         patch: &'a Patch,
-        syn_origin: &HashMap<usize, (usize, String)>,
+        syn_origin: &HashMap<NodeId, (NodeId, String)>,
         init_bound0: usize,
     ) -> Result<Vec<&'a Node>, Diag> {
         let loadbangs: Vec<&Node> = patch
@@ -1946,16 +1944,14 @@ impl ControlPlan {
         let user_lbs: Vec<&Node> = loadbangs
             .iter()
             .copied()
-            .filter(|n| !syn_origin.contains_key(&n.index.untyped()))
+            .filter(|n| !syn_origin.contains_key(&n.index))
             .collect();
         if patch.compat.rules().order_rules() == OrderRules::Pd {
             // The pd modes fire the loadbangs in Pd's load-time walk (hvinit::pd_init_order, shared with the queue's
             // `bq_inits`). Pd's loadbang takes no priority, so hvcc's priority rule and its refusals do not apply.
             let idx: Vec<NodeId> = loadbangs.iter().map(|n| n.index).collect();
             let order = pd_init_order(&patch.pd_canvases, &idx, |i| {
-                syn_origin
-                    .get(&i.untyped())
-                    .map(|o| NodeId::from_untyped(o.0))
+                syn_origin.get(&i).map(|o| o.0)
             });
             let at: HashMap<NodeId, usize> =
                 order.iter().enumerate().map(|(k, i)| (*i, k)).collect();
@@ -1994,12 +1990,12 @@ impl ControlPlan {
         // library loadbang at the user loadbang's depth stays refused.
         let depth_of = |i: NodeId| patch.nesting.get(&i).map(|d| d.0).unwrap_or(1);
         let serial_of = |i: NodeId| patch.nesting.get(&i).map(|d| d.1).unwrap_or(i.untyped());
-        let lb_depth = |n: &Node| match syn_origin.get(&n.index.untyped()) {
-            Some((org, _)) => depth_of(NodeId::from_untyped(*org)) + 1,
+        let lb_depth = |n: &Node| match syn_origin.get(&n.index) {
+            Some((org, _)) => depth_of(*org) + 1,
             None => depth_of(n.index),
         };
-        let lb_serial = |n: &Node| match syn_origin.get(&n.index.untyped()) {
-            Some((org, _)) => serial_of(NodeId::from_untyped(*org)),
+        let lb_serial = |n: &Node| match syn_origin.get(&n.index) {
+            Some((org, _)) => serial_of(*org),
             None => serial_of(n.index),
         };
         // The depth of the canvas HOLDING each init receiver's `r` (J03 / J04): a
@@ -2016,23 +2012,22 @@ impl ControlPlan {
         for u in &user_lbs {
             if let Some(l) = loadbangs
                 .iter()
-                .find(|l| syn_origin.contains_key(&l.index.untyped()) && rdepth(l) == rdepth(u))
+                .find(|l| syn_origin.contains_key(&l.index) && rdepth(l) == rdepth(u))
             {
-                let (org, on) = syn_origin[&l.index.untyped()].clone();
+                let (org, on) = syn_origin[&l.index].clone();
                 return Err(diag!(
                     "control: `{}` (node {}): {}",
                     on,
                     org,
                     LIB_LOADBANG_TIE_REFUSAL
                 )
-                .at_node(NodeId::from_untyped(org), &on)
+                .at_node(org, &on)
                 .code(Code::HvccGraph)
                 .id("LIB_LOADBANG_TIE_REFUSAL"));
             }
         }
-        let init_err = |n: &Node, why: &str| match syn_origin.get(&n.index.untyped()) {
-            Some((org, on)) => diag!("control: `{}` (node {}): {}", on, org, why)
-                .at_node(NodeId::from_untyped(*org), on),
+        let init_err = |n: &Node, why: &str| match syn_origin.get(&n.index) {
+            Some((org, on)) => diag!("control: `{}` (node {}): {}", on, org, why).at_node(*org, on),
             None => diag!("control: `{}` (node {}): {}", init_class(n), n.index, why)
                 .at_node(n.index, init_class(n)),
         };
@@ -2070,7 +2065,7 @@ impl ControlPlan {
     /// The per-node creation-argument checks (refusals only).
     fn bmc_node_checks(
         patch: &Patch,
-        out: &HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
+        out: &HashMap<(NodeId, OutletIdx), Vec<(NodeId, InletIdx)>>,
         timed: bool,
         sigctl: bool,
     ) -> Result<(), Diag> {
@@ -2168,29 +2163,27 @@ impl ControlPlan {
     #[allow(clippy::type_complexity)]
     fn bmc_buses(
         patch: &Patch,
-    ) -> Result<(HashMap<usize, String>, HashMap<String, Vec<usize>>), Diag> {
-        let mut send_name: HashMap<usize, String> = HashMap::new();
-        let mut bus: HashMap<String, Vec<usize>> = HashMap::new();
+    ) -> Result<(HashMap<NodeId, String>, HashMap<String, Vec<NodeId>>), Diag> {
+        let mut send_name: HashMap<NodeId, String> = HashMap::new();
+        let mut bus: HashMap<String, Vec<NodeId>> = HashMap::new();
         let pd = patch.compat.rules().refusal_text() == RefusalText::PdMode;
         for n in &patch.nodes {
             if is_send_obj(n) {
-                send_name.insert(n.index.untyped(), bus_name_in(n, pd)?);
+                send_name.insert(n.index, bus_name_in(n, pd)?);
             } else if is_recv_obj(n) {
-                bus.entry(bus_name_in(n, pd)?)
-                    .or_default()
-                    .push(n.index.untyped());
+                bus.entry(bus_name_in(n, pd)?).or_default().push(n.index);
             }
         }
         // Deeper canvases first, then file (instantiation) order; a flat patch
         // has no nesting entries and keeps node-index = file order.
-        let rank = |i: usize| match patch.nesting.get(&NodeId::from_untyped(i)) {
+        let rank = |i: NodeId| match patch.nesting.get(&i) {
             Some((d, s)) => (std::cmp::Reverse(*d), *s),
-            None => (std::cmp::Reverse(1), i),
+            None => (std::cmp::Reverse(1), i.untyped()),
         };
         for v in bus.values_mut() {
             if patch.compat.rules().order_rules() == OrderRules::Pd {
                 // Pd's bus order, newest-created receiver first.
-                v.sort_by_key(|i| std::cmp::Reverse(pd_bind_serial(patch, *i)));
+                v.sort_by_key(|i| std::cmp::Reverse(pd_bind_serial(patch, (*i).untyped())));
             } else {
                 v.sort_by_key(|i| rank(*i));
             }
@@ -2202,13 +2195,13 @@ impl ControlPlan {
     /// print-only set, and the message-box / print parse checks.
     fn bmc_seq_checks(
         patch: &Patch,
-        out: &HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
-        send_name: &HashMap<usize, String>,
-        bus: &HashMap<String, Vec<usize>>,
-        origin: &HashMap<usize, usize>,
+        out: &HashMap<(NodeId, OutletIdx), Vec<(NodeId, InletIdx)>>,
+        send_name: &HashMap<NodeId, String>,
+        bus: &HashMap<String, Vec<NodeId>>,
+        origin: &HashMap<NodeId, NodeId>,
         timed: bool,
         line_static: bool,
-    ) -> Result<(HashMap<usize, usize>, HashSet<usize>), Diag> {
+    ) -> Result<(HashMap<NodeId, NodeId>, HashSet<NodeId>), Diag> {
         let node = |i: NodeId| {
             patch
                 .node(i)
@@ -2220,10 +2213,10 @@ impl ControlPlan {
         }
         // Message boxes with `,` / `;` (and the boxes their `;` parts became),
         // each mapped to the original box (named in diagnostics).
-        let mut seq_origin: HashMap<usize, usize> = origin.clone();
+        let mut seq_origin: HashMap<NodeId, NodeId> = origin.clone();
         for n in &patch.nodes {
             if super::msg::is_seq_msg_in(patch.compat, n) {
-                seq_origin.insert(n.index.untyped(), n.index.untyped());
+                seq_origin.insert(n.index, n.index);
             }
         }
         // A `,` / `;` message whose output can reach a signal object (line~,
@@ -2241,24 +2234,27 @@ impl ControlPlan {
                         .node(i)
                         .is_some_and(|n| n.kind == NodeKind::Object && n.name == "line")
                 };
-                let scalar_set = |(d, di): &(usize, InletIdx)| {
+                let scalar_set = |(d, di): &(NodeId, InletIdx)| {
                     line_static
                         && *di == InletIdx::new(0)
-                        && patch.node(NodeId::from_untyped(*d)).is_some_and(|n| {
+                        && patch.node(*d).is_some_and(|n| {
                             n.kind == NodeKind::Object
                                 && matches!(n.name.as_str(), "sig~" | "osc~" | "phasor~")
                         })
                 };
                 line_out = out
                     .iter()
-                    .filter(|((s, _), _)| !is_line(NodeId::from_untyped(*s)))
+                    .filter(|((s, _), _)| !is_line(*s))
                     .map(|(k, v)| (*k, v.iter().filter(|d| !scalar_set(d)).copied().collect()))
-                    .collect::<HashMap<_, Vec<(usize, InletIdx)>>>();
+                    .collect::<HashMap<_, Vec<(NodeId, InletIdx)>>>();
                 &line_out
             } else {
                 out
             };
-            let mut seqs: Vec<(usize, usize)> = seq_origin.iter().map(|(a, b)| (*b, *a)).collect();
+            let mut seqs: Vec<(usize, usize)> = seq_origin
+                .iter()
+                .map(|(a, b)| ((*b).untyped(), (*a).untyped()))
+                .collect();
             seqs.sort_unstable();
             for (org, start) in seqs {
                 if reaches_signal(patch, out_seq, send_name, bus, NodeId::from_untyped(start)) {
@@ -2274,7 +2270,7 @@ impl ControlPlan {
         // reaches a `print`. The edge is not in `out` (dropped in `bmc_edge`), so `print_only_nodes` cannot see it:
         // add such boxes here, so both this parse check and the run-time `Sim` (which reads this set) allow the symbol.
         // hilbert~'s `[msg clear]` fans to four such biquad~.
-        let biquad_drop: HashSet<usize> = patch
+        let biquad_drop: HashSet<NodeId> = patch
             .nodes
             .iter()
             .filter(|n| {
@@ -2294,7 +2290,7 @@ impl ControlPlan {
                                 .unwrap_or(false)
                         })
             })
-            .map(|n| n.index.untyped())
+            .map(|n| n.index)
             .collect();
         print_only.extend(&biquad_drop);
         for n in &patch.nodes {
@@ -2304,14 +2300,14 @@ impl ControlPlan {
                 let allow = (patch.compat.rules().route_rules() == RouteRules::Pd
                     && !timed
                     && super::sim::pd_box_targets_ready(patch, out, n))
-                    || print_only.contains(&n.index.untyped())
+                    || print_only.contains(&n.index)
                     || super::msg::pd_list_float_box(patch, out, n);
                 // A dollar symbol (`$1-x`) is a symbol the simulation realises from the message: read where symbols are.
                 let dollsym =
                     allow && patch.compat.rules().route_rules() == RouteRules::Pd && !timed;
-                match seq_origin.get(&n.index.untyped()) {
+                match seq_origin.get(&n.index) {
                     Some(org) => {
-                        let on = node(NodeId::from_untyped(*org))?;
+                        let on = node(*org)?;
                         for part in super::msg::split_msg_in(patch.compat, n)?.local {
                             super::msg::parse_msg_tokens_pd(
                                 patch.compat,
@@ -2338,16 +2334,16 @@ impl ControlPlan {
     #[allow(clippy::type_complexity)]
     fn bmc_binop_sigctl(
         patch: &Patch,
-        out: &HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
-        send_name: &HashMap<usize, String>,
-        bus: &HashMap<String, Vec<usize>>,
+        out: &HashMap<(NodeId, OutletIdx), Vec<(NodeId, InletIdx)>>,
+        send_name: &HashMap<NodeId, String>,
+        bus: &HashMap<String, Vec<NodeId>>,
         sigctl: bool,
-    ) -> Result<(HashSet<usize>, HashSet<(usize, InletIdx)>, Option<SigCtl>), Diag> {
+    ) -> Result<(HashSet<NodeId>, HashSet<(NodeId, InletIdx)>, Option<SigCtl>), Diag> {
         // hvcc's `HLangBinop.reduce`: `has_inlet_connection_format("cc")` (a
         // control connection on BOTH inlets) -> the stateful `__add`; `"c_"` ->
         // the constant `__add_k`. `div` is `libs/pd/div.pd`, whose `__intdiv` is
         // always the stateful form (its two abstraction inlets are wired).
-        let binop_stateful: HashSet<usize> = patch
+        let binop_stateful: HashSet<NodeId> = patch
             .nodes
             .iter()
             .filter(|n| n.kind == NodeKind::Object)
@@ -2365,7 +2361,7 @@ impl ControlPlan {
                         .iter()
                         .any(|e| e.dst_node == n.index && e.dst_inlet == InletIdx::new(1))
             })
-            .map(|(n, _)| n.index.untyped())
+            .map(|(n, _)| n.index)
             .collect();
         let list_fed = list_fed_inlets(patch, out, send_name, bus);
         // At most one `snapshot~` and one `threshold~`; a `threshold~` bang reaches only
@@ -2381,7 +2377,7 @@ impl ControlPlan {
     /// The `snapshot~` / `threshold~` plan (the body of `bmc_binop_sigctl`'s `if sigctl` branch).
     fn bmc_sigctl_plan(
         patch: &Patch,
-        out: &HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
+        out: &HashMap<(NodeId, OutletIdx), Vec<(NodeId, InletIdx)>>,
     ) -> Result<Option<SigCtl>, Diag> {
         let of = |c: &str| -> Vec<&Node> {
             patch
@@ -2421,7 +2417,7 @@ impl ControlPlan {
                 for (k, labels) in outs.iter_mut().enumerate() {
                     fn walk(
                         patch: &Patch,
-                        out: &HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
+                        out: &HashMap<(NodeId, OutletIdx), Vec<(NodeId, InletIdx)>>,
                         from: (NodeId, OutletIdx),
                         t: &Node,
                         labels: &mut Vec<String>,
@@ -2435,26 +2431,15 @@ impl ControlPlan {
                         if depth > MAX_DEPTH {
                             return Err(refusal());
                         }
-                        for (d, di) in out
-                            .get(&(from.0.untyped(), from.1))
-                            .cloned()
-                            .unwrap_or_default()
-                        {
-                            let dn = patch.node(NodeId::from_untyped(d)).ok_or_else(refusal)?;
+                        for (d, di) in out.get(&(from.0, from.1)).cloned().unwrap_or_default() {
+                            let dn = patch.node(d).ok_or_else(refusal)?;
                             if dn.kind == NodeKind::Object
                                 && dn.name == "print"
                                 && di == InletIdx::new(0)
                             {
                                 labels.push(print_label(dn)?);
                             } else if dn.name == HV_CAST_B && di == InletIdx::new(0) {
-                                walk(
-                                    patch,
-                                    out,
-                                    (NodeId::from_untyped(d), OutletIdx::new(0)),
-                                    t,
-                                    labels,
-                                    depth + 1,
-                                )?;
+                                walk(patch, out, (d, OutletIdx::new(0)), t, labels, depth + 1)?;
                             } else {
                                 return Err(refusal());
                             }
@@ -2475,7 +2460,7 @@ impl ControlPlan {
             }
         };
         Ok(Some(SigCtl {
-            snaps,
+            snaps: snaps.iter().map(|n| n.untyped()).collect(),
             thr,
             pd: patch.compat.rules().clock().is_pd(),
         }))
@@ -2489,16 +2474,16 @@ impl ControlPlan {
         timed: bool,
         sigctl: bool,
         hl: &HostLess,
-        out: HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
-        send_name: HashMap<usize, String>,
-        bus: HashMap<String, Vec<usize>>,
-        seq_origin: HashMap<usize, usize>,
-        binop_stateful: HashSet<usize>,
-        list_fed: HashSet<(usize, InletIdx)>,
-        rand_init: HashMap<usize, u32>,
-        phasor_mode: HashMap<usize, PhasorMode>,
-        print_only: HashSet<usize>,
-        syn_origin: HashMap<usize, (usize, String)>,
+        out: HashMap<(NodeId, OutletIdx), Vec<(NodeId, InletIdx)>>,
+        send_name: HashMap<NodeId, String>,
+        bus: HashMap<String, Vec<NodeId>>,
+        seq_origin: HashMap<NodeId, NodeId>,
+        binop_stateful: HashSet<NodeId>,
+        list_fed: HashSet<(NodeId, InletIdx)>,
+        rand_init: HashMap<NodeId, u32>,
+        phasor_mode: HashMap<NodeId, PhasorMode>,
+        print_only: HashSet<NodeId>,
+        syn_origin: HashMap<NodeId, (NodeId, String)>,
         (lifted, line_static): (HashSet<usize>, bool),
         sigctl_plan: Option<SigCtl>,
         defs: Vec<TableDef>,
@@ -2556,7 +2541,7 @@ impl ControlPlan {
         let mut root_ops = Vec::new();
         for lb in &loadbangs {
             sim.emit(
-                lb.index.untyped(),
+                lb.index,
                 OutletIdx::new(0),
                 &[MAtom::Bang],
                 None,
@@ -2586,7 +2571,10 @@ impl ControlPlan {
             .filter(|n| n.kind == NodeKind::Object && n.name == "line~")
             .map(|n| n.index.untyped())
             .collect();
-        let mut phasors: Vec<(usize, PhasorMode)> = phasor_mode.into_iter().collect();
+        let mut phasors: Vec<(usize, PhasorMode)> = phasor_mode
+            .into_iter()
+            .map(|(n, m)| (n.untyped(), m))
+            .collect();
         phasors.sort_unstable_by_key(|p| p.0);
         let (oscs, sigs) = Self::bmc_osc_sigs(patch)?;
         // pd mode delivers the static schedule on Pd's tick (only a plan
@@ -2683,19 +2671,12 @@ impl ControlPlan {
                 if sim.is_pd_line(dn) {
                     sim.pd_line_tick(dn, k1, &mut ops)?;
                 } else {
-                    if let Some(st) = sim.dels.get_mut(&dn.untyped()) {
+                    if let Some(st) = sim.dels.get_mut(&dn) {
                         if st.pending == Some(k1) {
                             st.pending = None; // cDelay_clearExecutingMessage
                         }
                     }
-                    sim.emit(
-                        dn.untyped(),
-                        OutletIdx::new(0),
-                        &[MAtom::Bang],
-                        Some(k1),
-                        &mut ops,
-                        0,
-                    )?;
+                    sim.emit(dn, OutletIdx::new(0), &[MAtom::Bang], Some(k1), &mut ops, 0)?;
                 }
                 sim.disp[k1].0.ops = ops;
             }
@@ -3528,8 +3509,8 @@ pub(super) fn pd_table_bind_serial(patch: &Patch, name: &str) -> Option<usize> {
 pub(super) fn pd_table_bind_split(
     patch: &Patch,
     name: &str,
-    rs: &[usize],
-    key: impl Fn(usize) -> usize,
+    rs: &[NodeId],
+    key: impl Fn(NodeId) -> usize,
 ) -> Option<usize> {
     let ts = pd_table_bind_serial(patch, name)?;
     Some(rs.iter().take_while(|r| key(**r) > ts).count())

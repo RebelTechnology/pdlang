@@ -313,20 +313,18 @@ fn pd_float_inlet_list_case(n: &Node, msg: &[QAtom]) -> Option<usize> {
 /// has methods (`set`, ...) Pd's `float` class lacks, so [`pd_value_nomethod`]'s left-inlet post is not made for such
 /// a cell (an unnamed vanilla GUI's makes its class's own, [`pd_gui_cell_nomethod`]). A cell of no known box may be
 /// one too.
-pub(super) fn pd_value_maybe_gui(p: &Patch, origin: &SynOrigin, node: usize, init: f32) -> bool {
+pub(super) fn pd_value_maybe_gui(p: &Patch, origin: &SynOrigin, node: NodeId, init: f32) -> bool {
     let Some((o, class)) = origin.get(&node) else {
         return true;
     };
-    if matches!(class.as_str(), "f" | "float")
-        && init == 0.0
-        && super::desugar::is_gui_cell(p, NodeId::from_untyped(*o))
+    if matches!(class.as_str(), "f" | "float") && init == 0.0 && super::desugar::is_gui_cell(p, *o)
     {
         return true;
     }
     let org = o.to_string();
     super::host::listed_gui_boxes()
         .iter()
-        .any(|b| b.node == Some(*o))
+        .any(|b| b.node == Some((*o).untyped()))
         || p.nodes
             .iter()
             .any(|m| m.body.len() == 3 && m.body[0] == super::GUI_GEN_TAG && m.body[2] == org)
@@ -431,7 +429,7 @@ fn pd_gui_methods(gui: &str) -> Option<(&'static str, &'static [&'static str])> 
 pub(super) fn pd_gui_cell_nomethod(
     p: &Patch,
     origin: &SynOrigin,
-    node: usize,
+    node: NodeId,
     init: f32,
     sel: &str,
 ) -> Option<Option<PdValMeth>> {
@@ -442,11 +440,11 @@ pub(super) fn pd_gui_cell_nomethod(
     if !matches!(user.as_str(), "f" | "float") || init != 0.0 {
         return None;
     }
-    let cls = super::desugar::gui_cell_class(p, NodeId::from_untyped(*o))?;
+    let cls = super::desugar::gui_cell_class(p, *o)?;
     let org = o.to_string();
     let named = super::host::listed_gui_boxes()
         .iter()
-        .any(|b| b.node == Some(*o))
+        .any(|b| b.node == Some((*o).untyped()))
         || p.nodes
             .iter()
             .any(|m| m.body.len() == 3 && m.body[0] == super::GUI_GEN_TAG && m.body[2] == org);
@@ -799,15 +797,17 @@ impl MsgCells {
 
 /// The wires into each node, `(sender, outlet, inlet)` in edge order: the reverse of [`QSim::out`], built once per
 /// graph and shared by every pass's sim, so asking for a node's senders does not scan every outlet's wires.
-pub(super) type WiresIn = std::rc::Rc<HashMap<usize, Vec<(usize, OutletIdx, InletIdx)>>>;
+pub(super) type WiresIn = std::rc::Rc<HashMap<NodeId, Vec<(NodeId, OutletIdx, InletIdx)>>>;
 
 /// [`WiresIn`] of the edges `(src, outlet, dst, inlet)`, in their order.
 pub(super) fn wires_in(
     edges: impl Iterator<Item = (usize, OutletIdx, usize, InletIdx)>,
 ) -> WiresIn {
-    let mut m: HashMap<usize, Vec<(usize, OutletIdx, InletIdx)>> = HashMap::new();
+    let mut m: HashMap<NodeId, Vec<(NodeId, OutletIdx, InletIdx)>> = HashMap::new();
     for (s, o, d, i) in edges {
-        m.entry(d).or_default().push((s, o, i));
+        m.entry(NodeId::from_untyped(d))
+            .or_default()
+            .push((NodeId::from_untyped(s), o, i));
     }
     std::rc::Rc::new(m)
 }
@@ -817,24 +817,24 @@ pub(super) fn wires_in(
 #[derive(Clone)]
 pub(super) struct QSim<'a> {
     pub(super) p: &'a Patch,
-    pub(super) pos: HashMap<usize, usize>,
-    pub(super) out: HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
+    pub(super) pos: HashMap<NodeId, usize>,
+    pub(super) out: HashMap<(NodeId, OutletIdx), Vec<(NodeId, InletIdx)>>,
     /// The same wires by destination ([`WiresIn`]).
     pub(super) wires_in: WiresIn,
-    pub(super) send_name: HashMap<usize, String>,
+    pub(super) send_name: HashMap<NodeId, String>,
     /// The extern MIDI output sends: node -> (hvcc hash, float count).
-    pub(super) host_send: HashMap<usize, (u32, u32)>,
+    pub(super) host_send: HashMap<NodeId, (u32, u32)>,
     /// The extern PARAMETER sends: node -> hvcc hash (1..=4 floats or a bang).
-    pub(super) param_send: HashMap<usize, u32>,
+    pub(super) param_send: HashMap<NodeId, u32>,
     /// The `--host-send` names a plain send uses -> hvcc hash: a message sent to such a name calls the host output
     /// hook first, as an extern parameter send's does ([`QSim::send_to_name`]).
     pub(super) named_send: std::collections::BTreeMap<String, u32>,
-    pub(super) bus: HashMap<String, Vec<usize>>,
-    pub(super) stateful: HashSet<usize>,
+    pub(super) bus: HashMap<String, Vec<NodeId>>,
+    pub(super) stateful: HashSet<NodeId>,
     /// libpd / pdlang mode, the binops whose left inlet may get a bang (they keep
     /// Pd's `x_f1`), and each one's `x_f1` cell once allocated (0 at creation).
-    pub(super) pd_f1: HashSet<usize>,
-    pub(super) pd_f1_cell: HashMap<usize, CellId>,
+    pub(super) pd_f1: HashSet<NodeId>,
+    pub(super) pd_f1_cell: HashMap<NodeId, CellId>,
     /// libpd / pdlang mode, an ELSE `receiver`'s cells besides its first name slot's, by (node, use): its second name
     /// slot, the realised names a bang sends out, its slots' ranks among the bindings of shared names and its learn
     /// mode (elsereceiver.rs).
@@ -850,23 +850,23 @@ pub(super) struct QSim<'a> {
     pub(super) cells: Vec<f32>,
     pub(super) cell_of: HashMap<usize, CellId>,
     /// `__pack`'s element cells, per (node, element).
-    pub(super) pack_cells: HashMap<(usize, usize), CellId>,
+    pub(super) pack_cells: HashMap<(NodeId, usize), CellId>,
     /// A pd-mode `list prepend` / `append`'s stored list, or a `list split`'s point (one float), as of the code
     /// generated so far (absent = not touched yet: from its creation atoms), and the ones a left-inlet dispatch has
     /// already been generated for ([`QSim::pd_list_q`]).
-    pub(super) lprep: HashMap<usize, LPrep>,
-    pub(super) lprep_used: HashSet<usize>,
+    pub(super) lprep: HashMap<NodeId, LPrep>,
+    pub(super) lprep_used: HashSet<NodeId>,
     /// libpd / pdlang mode, per message box asked about so far: its state cells when a `set` may replace its atoms on
     /// the run-time queue, `None` when not ([`QSim::pd_msg_cells`]).
-    pub(super) msg_cells: HashMap<usize, Option<MsgCells>>,
+    pub(super) msg_cells: HashMap<NodeId, Option<MsgCells>>,
     /// Each control `expr`'s first `args` cell (one per inlet, 0.0f at init, `cExpr_init`).
-    pub(super) expr_cells: HashMap<usize, CellId>,
+    pub(super) expr_cells: HashMap<NodeId, CellId>,
     /// Each `vu`'s first state cell (`x_fr`; `x_fp` follows it), -101 at creation (vu.rs).
-    pub(super) pd_vu_cell: HashMap<usize, CellId>,
+    pub(super) pd_vu_cell: HashMap<NodeId, CellId>,
     /// `-fhost-gui`: each listed `listbox`'s first value cell (its header, then its atoms; `host::hostgui`).
-    pub(super) gui_list_cell: HashMap<usize, CellId>,
+    pub(super) gui_list_cell: HashMap<NodeId, CellId>,
     pub(super) delays: Vec<QDelay>,
-    pub(super) delay_of: HashMap<usize, u32>,
+    pub(super) delay_of: HashMap<NodeId, u32>,
     pub(super) targets: Vec<QTarget>,
     pub(super) tkey: HashMap<(u32, Vec<QShape>), u32>,
     pub(super) todo: Vec<u32>,
@@ -874,10 +874,10 @@ pub(super) struct QSim<'a> {
     pub(super) nstmt: usize,
     /// Message-driven `sig~` node -> its value cell; frequency-driven `osc~` -> its
     /// increment cell.
-    pub(super) sig_cell: HashMap<usize, CellId>,
-    pub(super) osc_cell: HashMap<usize, CellId>,
+    pub(super) sig_cell: HashMap<NodeId, CellId>,
+    pub(super) osc_cell: HashMap<NodeId, CellId>,
     /// User `random` box -> its build-seeded initial state ([`random_seed_map`]).
-    pub(super) rand_init: HashMap<usize, u32>,
+    pub(super) rand_init: HashMap<NodeId, u32>,
     /// The cells holding a `__random` state as bits.
     pub(super) rand_cells: Vec<CellId>,
     /// Each pd-mode `timer`'s first cell (its f64 start in two cells).
@@ -888,17 +888,17 @@ pub(super) struct QSim<'a> {
     pub(super) pdline_cells: Vec<CellId>,
     /// Queue-driven `line~` -> its first state cell; `bp~` -> (first coefficient cell, its
     /// q clamped as the loadbang chain's `[max 0.001]`, quotes [B1]).
-    pub(super) line_cell: HashMap<usize, CellId>,
+    pub(super) line_cell: HashMap<NodeId, CellId>,
     /// A pd-mode queue-driven `line~` with an edge into its right inlet -> its `x_inletvalue` cell (the ramp time
     /// the next float into its left inlet uses, then 0), after its seven cells.
-    pub(super) line_in_cell: HashMap<usize, CellId>,
+    pub(super) line_in_cell: HashMap<NodeId, CellId>,
     /// A pd-mode queue-driven `vline~` -> (its first cell, its segment cap) ([`super::vline`]).
-    pub(super) vline_cell: HashMap<usize, (CellId, u32)>,
-    pub(super) bp_cell: HashMap<usize, (CellId, f32)>,
+    pub(super) vline_cell: HashMap<NodeId, (CellId, u32)>,
+    pub(super) bp_cell: HashMap<NodeId, (CellId, f32)>,
     /// Queue-lowered `snapshot~` -> its armed cell.
-    pub(super) snap_cell: HashMap<usize, CellId>,
+    pub(super) snap_cell: HashMap<NodeId, CellId>,
     /// Queue-lowered `threshold~` (pd mode) -> its first cell ([`super::queue::QThr`]).
-    pub(super) thr_cell: HashMap<usize, CellId>,
+    pub(super) thr_cell: HashMap<NodeId, CellId>,
     /// The pd-mode threshold~ plan entries built with this sim (pass 0's are the plan's).
     pub(super) thr_plan: Vec<super::queue::QThr>,
     /// The done-connected pd-mode tabplay~ plan entries built with this sim.
@@ -908,37 +908,37 @@ pub(super) struct QSim<'a> {
     /// The clocks of the C external boxes built with this sim ([`super::QueuePlan::ext_clocks`]).
     pub(super) ext_clock_plan: Vec<super::queue::QExtClock>,
     /// Queue-driven `lop~` / `hip~` -> its first cell (gain, b, fc).
-    pub(super) lop_cell: HashMap<usize, CellId>,
+    pub(super) lop_cell: HashMap<NodeId, CellId>,
     /// An `osc~` whose phase the queue sets -> its first cell (bits, flag).
-    pub(super) phase_cell: HashMap<usize, CellId>,
+    pub(super) phase_cell: HashMap<NodeId, CellId>,
     /// A queue-driven `vcf~` q -> its first cell (qv, invq, amp, the stored q).
-    pub(super) vcf_cell: HashMap<usize, CellId>,
+    pub(super) vcf_cell: HashMap<NodeId, CellId>,
     /// A queue-driven pd-mode `biquad~` -> its first cell (fb1 fb2 ff1 ff2 ff3).
-    pub(super) biquad_cell: HashMap<usize, CellId>,
+    pub(super) biquad_cell: HashMap<NodeId, CellId>,
     /// A queue-driven pd-mode `tabwrite~` -> its first cell (onset, pending command).
-    pub(super) tabw_cell: HashMap<usize, CellId>,
+    pub(super) tabw_cell: HashMap<NodeId, CellId>,
     /// A queue-driven pd-mode `tabplay~` -> its first cell (onset, length, pending command).
-    pub(super) tabp_cell: HashMap<usize, CellId>,
+    pub(super) tabp_cell: HashMap<NodeId, CellId>,
     /// A queue-driven pd-mode `tabosc4~` -> its first cell (phase, pending flag).
-    pub(super) tabo_cell: HashMap<usize, CellId>,
+    pub(super) tabo_cell: HashMap<NodeId, CellId>,
     /// A queue-driven pd-mode `delread~` -> its first cell (delay in ms, pending flag).
-    pub(super) delr_cell: HashMap<usize, CellId>,
+    pub(super) delr_cell: HashMap<NodeId, CellId>,
     /// Per `set`-re-targeted pd-mode `tabread~` / `tabread4~` ([`q_tabsel_target`]): its
     /// selector cell (0 its own table, `k + 1` candidate `k`).
-    pub(super) tabsel_cell: HashMap<usize, CellId>,
+    pub(super) tabsel_cell: HashMap<NodeId, CellId>,
     /// Per `set`-re-targeted pd-mode signal table object (a reader or a `tabwrite~`):
     /// its narrowed candidate list, the single source of truth the selector indices and codegen's `alts` both read
     /// (own at 0, then the constant-`set` names, then the declared tables the id analysis's range reaches). A
     /// run-time `set $k` box fed a symbol id narrows it to the id range; a box with only constant `set`s holds every
     /// declared table, as before. Carried to codegen on [`super::QueuePlan::tabsel_names`].
-    pub(super) tabsel_names: HashMap<usize, Vec<String>>,
+    pub(super) tabsel_names: HashMap<NodeId, Vec<String>>,
     /// A pd-mode `array` range operation -> its first cell (`x_onset`, `x_n`, then the
     /// clamped onset and count the dispatch computes, [`QSim::pd_array_q`]).
-    pub(super) arr_cell: HashMap<usize, CellId>,
+    pub(super) arr_cell: HashMap<NodeId, CellId>,
     /// Each pd-mode `array` box resolved on the patch before the queue expansion (`pd_array_spec`), with
     /// whether a float may reach its onset (inlet 0) and its count (inlet 1): one spec per table a constant `symbol`
     /// into its name inlet can point it at (`pd_array_specs`, its own first).
-    pub(super) arr_spec: HashMap<usize, (Vec<PdArraySpec>, bool, bool)>,
+    pub(super) arr_spec: HashMap<NodeId, (Vec<PdArraySpec>, bool, bool)>,
     /// Every control table of the patch ([`table_defs`]) by name, and the ones a run-time
     /// `__tabread` reads (name -> index into `tables`, the plan's read-only [`QueuePlan::tables`]).
     pub(super) tab_defs: HashMap<String, Vec<f32>>,
@@ -951,9 +951,9 @@ pub(super) struct QSim<'a> {
     pub(super) mtab_init: HashMap<String, Vec<f32>>,
     pub(super) mtab_of: HashMap<String, (CellId, u32)>,
     pub(super) mtabs: Vec<(String, u32, u32)>,
-    pub(super) mtab_ix: HashMap<usize, CellId>,
+    pub(super) mtab_ix: HashMap<NodeId, CellId>,
     /// Each control `tabread4`'s value cell over a table a host-loaded `-resize` read sizes ([`QSim::pd_tab_host_q`]).
-    pub(super) host_tab_v: HashMap<usize, CellId>,
+    pub(super) host_tab_v: HashMap<NodeId, CellId>,
     /// The tables `array size` resizes at run time (`pd_resize_lens`, computed when first
     /// needed), each one's length cell (name -> cell, its load length at start), and the length the reader being
     /// generated runs at (set by [`QSim::pd_by_len`] for each length the table can take; cleared by a resize).
@@ -963,23 +963,23 @@ pub(super) struct QSim<'a> {
     /// Each pd-mode control `tabread` / `tabread4` / `tabwrite` a constant `set` can
     /// re-target -> its current-table cell (the index into its tables, 0 = its own at creation) and those tables
     /// (`pd_tab_set_names`); a box with one table has none.
-    pub(super) tab_sel: HashMap<usize, (Option<CellId>, Vec<String>)>,
+    pub(super) tab_sel: HashMap<NodeId, (Option<CellId>, Vec<String>)>,
     /// Each such box a run-time `set $k` re-targets -> the table-name ids that select its tables: (symbol id, index
     /// into its `tab_sel` names); the names past `nreal` are ids' strings no declared table binds ("no such array").
-    pub(super) tab_rt: HashMap<usize, super::symvals::TabRt>,
+    pub(super) tab_rt: HashMap<NodeId, super::symvals::TabRt>,
     /// Each pd-mode `array random` -> its `x_state` cell (u32 bits), and each read-only table
     /// an `array quantile` / `array random` walks -> the cells of its copy (first cell, points).
-    pub(super) arr_rand: HashMap<usize, CellId>,
+    pub(super) arr_rand: HashMap<NodeId, CellId>,
     pub(super) arr_copy: HashMap<String, (CellId, u32)>,
     /// Each pd-mode `array` box with more than one table (a constant `symbol` into its name inlet re-targets it) ->
     /// its current-table cell (the index into its specs, 0 = its own at creation).
-    pub(super) arr_sel: HashMap<usize, CellId>,
+    pub(super) arr_sel: HashMap<NodeId, CellId>,
     /// Each such box a name reaches at run time (a `symbol <id>`, `QSim::pd_array_rt_init`) -> the ids that select
     /// its tables, and the strings of the id range that name no table.
-    pub(super) arr_rt: HashMap<usize, super::symvals::ArrRt>,
+    pub(super) arr_rt: HashMap<NodeId, super::symvals::ArrRt>,
     /// Each `text` client whose name inlet is fed ([`super::symvals::text::text_rt_name_inlet`]) -> the texts it can
     /// name, the ids that select them and its current-text cell (`QSim::pd_text_rt_init`).
-    pub(super) txt_rt: HashMap<usize, super::symvals::text::TxRt>,
+    pub(super) txt_rt: HashMap<NodeId, super::symvals::text::TxRt>,
     /// The statement bound of this pass (MAX_QUEUE_FLAT_STMTS for both passes; the
     /// shared program's own bound is checked by [`share_plan`]).
     pub(super) stmt_max: usize,
@@ -995,12 +995,12 @@ pub(super) struct QSim<'a> {
     /// The host-loaded reads reached in the init target ([`QueuePlan::host_loads`]), and per host-loaded `soundfiler`
     /// how many of its reads the cascade has sent so far.
     pub(super) host_loads: Vec<super::QHostLoad>,
-    pub(super) host_hits: HashMap<usize, usize>,
+    pub(super) host_hits: HashMap<NodeId, usize>,
     /// The static symbol table of the run-time symbols ([`super::SymTab`], the plan's `syms`); pass 1 starts from pass
     /// 0's, so both give every string the same id.
     pub(super) syms: super::SymTab,
     /// Each pd-mode `text get` with a connected field inlet -> its first cell (`x_f1`, `x_f2`; symvals/text.rs).
-    pub(super) text_cells: HashMap<usize, CellId>,
+    pub(super) text_cells: HashMap<NodeId, CellId>,
     /// The pd-mode `makefilename` state: the domains of each box's run-time inputs and, in a probe generation,
     /// the tables recording them (symvals/makefilename.rs).
     pub(super) mkfn: super::symvals::makefilename::MkSim,
@@ -1008,7 +1008,7 @@ pub(super) struct QSim<'a> {
     pub(super) txt: super::symvals::text::TxSim,
     /// Each pd-mode nameless `value` with a connected name inlet -> its private cell (a name no named `value`
     /// binds; symvals.rs [`QSim::pd_value_switch`]).
-    pub(super) name_cells: HashMap<usize, CellId>,
+    pub(super) name_cells: HashMap<NodeId, CellId>,
     /// Each name the pd-mode nameless `value`s take once at load -> its `vcommon`'s float cell and made flag
     /// (symvals.rs [`QSim::fold_cells`]).
     pub(super) fold_cells: HashMap<String, (u32, u32)>,
@@ -1103,7 +1103,7 @@ enum QKAtom {
 /// `flat` one that pass 1's memo found busy (an exact re-entry the memo path refuses before the loop path sees it).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct ActiveKey {
-    node: usize,
+    node: NodeId,
     inlet: InletIdx,
     shape: Vec<QKAtom>,
     abs: Vec<QKAtom>,
@@ -1138,7 +1138,7 @@ pub(super) struct ActiveKey {
     sd: Option<u32>,
     /// The box whose send re-entered this header last (the send path's innermost entry then), which a loop
     /// refusal names as the box that sends the message back ([`QSim::loop_refusal`]).
-    back: Option<usize>,
+    back: Option<NodeId>,
 }
 
 /// Does every path through `body` make a nested call of the procedure `level` out ([`QStmt::CallSelf`]): one in its
@@ -1384,14 +1384,14 @@ pub(super) struct ArmSave<'a> {
 struct ArmKept {
     targets: Vec<QTarget>,
     memo: Option<QMemo>,
-    pos: HashMap<usize, usize>,
-    out: HashMap<(usize, OutletIdx), Vec<(usize, InletIdx)>>,
-    bus: HashMap<String, Vec<usize>>,
-    send_name: HashMap<usize, String>,
+    pos: HashMap<NodeId, usize>,
+    out: HashMap<(NodeId, OutletIdx), Vec<(NodeId, InletIdx)>>,
+    bus: HashMap<String, Vec<NodeId>>,
+    send_name: HashMap<NodeId, String>,
 }
 
 /// A [`QMemo`] key: (node, inlet, atoms, [`QSim::lprep_epoch`], [`StkState::live`]) at the send.
-type MemoKey = (usize, InletIdx, Vec<QKAtom>, u32, bool);
+type MemoKey = (NodeId, InletIdx, Vec<QKAtom>, u32, bool);
 
 /// The queue's `sim::PdTypedIn`: a message as Pd's `pd_typedmess` (src/m_class.c at f009fd8d) hands it to a
 /// float-only `pack` ([`pd_typed_in_q`]). A symbol's value is not read: a float-only `pack` takes none.
@@ -1486,7 +1486,7 @@ pub(super) struct QMemo {
 
 impl QMemo {
     /// The node whose send proc `p` is (the box a size diagnostic names).
-    pub(super) fn proc_node(&self, p: usize) -> Option<usize> {
+    pub(super) fn proc_node(&self, p: usize) -> Option<NodeId> {
         self.keys
             .iter()
             .find(|(_, q)| q.contains(&(p as u32)))
@@ -1607,7 +1607,7 @@ fn shape_key(msg: &[QAtom]) -> Vec<QKAtom> {
 }
 
 impl<'a> QSim<'a> {
-    pub(super) fn node(&self, i: usize) -> Result<&'a Node, Diag> {
+    pub(super) fn node(&self, i: NodeId) -> Result<&'a Node, Diag> {
         self.pos
             .get(&i)
             .map(|k| &self.p.nodes[*k])
@@ -1617,18 +1617,17 @@ impl<'a> QSim<'a> {
     /// A diagnostic at the user's box `idx`, as [`cerr`] writes one: a node of the expanded patch (with the user
     /// object a library node belongs to, as `send_plain_err` adds it), else the user object a library expansion
     /// replaced (a delay's [`QDelay`] origin), else no box.
-    pub(super) fn box_err<T: From<Diag>>(&self, idx: usize, what: &str) -> T {
+    pub(super) fn box_err<T: From<Diag>>(&self, idx: NodeId, what: &str) -> T {
         if let Ok(n) = self.node(idx) {
             return match self.origin.get(&idx) {
-                Some((org, on)) => {
-                    T::from(cerr::<Diag>(n, what).inside_of(NodeId::from_untyped(*org), on))
-                }
+                Some((org, on)) => T::from(cerr::<Diag>(n, what).inside_of(*org, on)),
                 None => cerr(n, what),
             };
         }
         T::from(match self.origin.values().find(|(o, _)| *o == idx) {
-            Some((o, name)) => diag!("control: `{}` (node {}): {}", name, o, what)
-                .at_node(NodeId::from_untyped(*o), name),
+            Some((o, name)) => {
+                diag!("control: `{}` (node {}): {}", name, o, what).at_node(*o, name)
+            }
             None => diag!("control: {}", what),
         })
     }
@@ -1698,28 +1697,33 @@ impl<'a> QSim<'a> {
     /// list's element 1 sets it).
     fn fixed_cell(&self, c: u32) -> Option<qrange::R> {
         let v = *self.cells.get(c as usize)?;
-        let into0 = |node: usize, ok: &dyn Fn(usize, OutletIdx) -> bool| {
+        let into0 = |node: NodeId, ok: &dyn Fn(usize, OutletIdx) -> bool| {
             self.outlets_into(node, Some(InletIdx::new(1)))
                 .next()
                 .is_none()
                 && self
                     .outlets_into(node, Some(InletIdx::new(0)))
-                    .all(|(s, o)| ok(s, o))
+                    .all(|(s, o)| ok(s.untyped(), o))
         };
         for (node, x) in &self.cell_of {
             // Only a box whose cell is `c` or `c - 1` can answer: the others are skipped before the node lookup.
             if *x != CellId::new(c) && (c == 0 || *x != CellId::new(c - 1)) {
                 continue;
             }
-            let Ok(n) = self.node(*node) else {
+            let Ok(n) = self.node(NodeId::from_untyped(*node)) else {
                 continue;
             };
             if c > 0 && *x == CellId::new(c - 1) && n.name == PD_RANDOM {
-                return into0(*node, &|s, o| self.bang_only(s, o)).then(|| qrange::R::k(v));
+                return into0(NodeId::from_untyped(*node), &|s, o| {
+                    self.bang_only(NodeId::from_untyped(s), o)
+                })
+                .then(|| qrange::R::k(v));
             }
             if *x == CellId::new(c) && binop_of(&n.name).is_some() {
-                return into0(*node, &|s, o| self.float_only_deep(s, o, 8))
-                    .then(|| qrange::R::k(v));
+                return into0(NodeId::from_untyped(*node), &|s, o| {
+                    self.float_only_deep(NodeId::from_untyped(s), o, 8)
+                })
+                .then(|| qrange::R::k(v));
             }
         }
         None
@@ -1727,7 +1731,7 @@ impl<'a> QSim<'a> {
 
     /// Does outlet `outlet` of `src` send only bangs: a `trigger`'s bang outlet, `bang`, `loadbang`, `metro`,
     /// `delay`?
-    fn bang_only(&self, src: usize, outlet: OutletIdx) -> bool {
+    fn bang_only(&self, src: NodeId, outlet: OutletIdx) -> bool {
         let n = match self.node(src) {
             Ok(n) if n.kind == NodeKind::Object => n,
             _ => return false,
@@ -1746,18 +1750,24 @@ impl<'a> QSim<'a> {
         }
     }
 
-    pub(super) fn cell(&mut self, node: usize, init: f32) -> CellId {
-        if let Some(c) = self.cell_of.get(&node) {
+    pub(super) fn cell(&mut self, node: NodeId, init: f32) -> CellId {
+        self.cell_at(node.untyped(), init)
+    }
+
+    /// The cell of [`QSim::cell_of`] key `key` (a node's index, or [`STK_OVF_NODE`], which no node has), made with
+    /// `init` the first time.
+    fn cell_at(&mut self, key: usize, init: f32) -> CellId {
+        if let Some(c) = self.cell_of.get(&key) {
             return *c;
         }
         let c = CellId::new(self.cells.len() as u32);
         self.cells.push(init);
-        self.cell_of.insert(node, c);
+        self.cell_of.insert(key, c);
         c
     }
 
     /// A pd-mode binop's `x_f1` cell (0 at creation, Pd's `binop_new`).
-    fn pd_f1_cell(&mut self, node: usize) -> CellId {
+    fn pd_f1_cell(&mut self, node: NodeId) -> CellId {
         if let Some(c) = self.pd_f1_cell.get(&node) {
             return *c;
         }
@@ -1771,13 +1781,13 @@ impl<'a> QSim<'a> {
     /// static over-approximation from the patch alone (so asking it in any order gives the same answer): true unless
     /// every source of inlet 0 sends only floats or bangs (a binop / unop / number object, a one-atom message box, a
     /// `trigger` outlet cast `f` or `b`, a float-only class).
-    pub(super) fn pd_list_in(&self, node: usize) -> bool {
+    pub(super) fn pd_list_in(&self, node: NodeId) -> bool {
         self.outlets_into(node, Some(InletIdx::new(0)))
             .any(|(s, so)| !self.float_only_src(s, so))
     }
 
     /// Does outlet `so` of `s` send only floats or bangs ([`QSim::pd_list_in`]'s sources)?
-    fn float_only_src(&self, s: usize, so: OutletIdx) -> bool {
+    fn float_only_src(&self, s: NodeId, so: OutletIdx) -> bool {
         const FLOAT_ONLY: &[&str] = &[
             "f",
             "float",
@@ -1840,7 +1850,7 @@ impl<'a> QSim<'a> {
 
     /// [`QSim::float_only_src`], a pd-mode `random`, or a `trigger`'s `a` outlet whose own sources all send only
     /// floats or bangs (`moses`' `[t a a]`), `depth` triggers deep at most.
-    fn float_only_deep(&self, s: usize, so: OutletIdx, depth: usize) -> bool {
+    fn float_only_deep(&self, s: NodeId, so: OutletIdx, depth: usize) -> bool {
         if self.float_only_src(s, so) {
             return true;
         }
@@ -2035,7 +2045,7 @@ impl<'a> QSim<'a> {
     /// (no output) and any other selector has no method: nothing happens.
     fn pd_snap_msg(
         &mut self,
-        node: usize,
+        node: NodeId,
         c: CellId,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
@@ -2063,7 +2073,7 @@ impl<'a> QSim<'a> {
     /// no other message has a method (Pd posts an error), which is refused by name.
     fn pd_vsnap_msg(
         &mut self,
-        node: usize,
+        node: NodeId,
         c: CellId,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
@@ -2077,7 +2087,7 @@ impl<'a> QSim<'a> {
             // A float, or a list of floats (a host message of 2 to 4 floats): `pd_defaultlist` hands the first atom to
             // the float method, the main signal inlet's scalar, and no other inlet takes the rest.
             [QAtom::F(_), ..] => Ok(()),
-            _ => Err(match self.p.node(NodeId::from_untyped(node)) {
+            _ => Err(match self.p.node(node) {
                 Some(n) => cerr(n, VSNAP_MSG_REFUSAL),
                 None => diag!("control: {}", VSNAP_MSG_REFUSAL),
             }),
@@ -2092,7 +2102,7 @@ impl<'a> QSim<'a> {
     /// `pd_defaultlist` hands it. Nothing else has a method.
     fn pd_print_msg(
         &mut self,
-        node: usize,
+        node: NodeId,
         c: CellId,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
@@ -2100,7 +2110,7 @@ impl<'a> QSim<'a> {
         match msg {
             [] | [QAtom::Bang] => self.push(out, QStmt::Store(c, QV::K(1.0))),
             [QAtom::F(v), ..] => self.push(out, QStmt::Store(c, v.clone())),
-            _ => Err(match self.p.node(NodeId::from_untyped(node)) {
+            _ => Err(match self.p.node(node) {
                 Some(n) => cerr(n, PRINT_MSG_REFUSAL),
                 None => diag!("control: {}", PRINT_MSG_REFUSAL),
             }),
@@ -2114,7 +2124,7 @@ impl<'a> QSim<'a> {
     /// method in Pd (an error, no output): nothing happens.
     fn pd_thr_msg(
         &mut self,
-        node: usize,
+        node: NodeId,
         c: CellId,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -2274,7 +2284,9 @@ impl<'a> QSim<'a> {
         let t = self.targets.len() as u32;
         if self.targets_full() {
             return Err(match self.delays.get(delay as usize) {
-                Some(d) => self.box_err::<Diag>(d.origin, QUEUE_TARGETS_REFUSAL),
+                Some(d) => {
+                    self.box_err::<Diag>(NodeId::from_untyped(d.origin), QUEUE_TARGETS_REFUSAL)
+                }
                 None => diag!("control: {}", QUEUE_TARGETS_REFUSAL),
             }
             .id("QUEUE_TARGETS_REFUSAL"));
@@ -2296,7 +2308,7 @@ impl<'a> QSim<'a> {
     /// that emit ends by clearing it, as Pd's count returning to 0 does.
     pub(super) fn emit(
         &mut self,
-        src: usize,
+        src: NodeId,
         outlet: OutletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
@@ -2346,14 +2358,14 @@ impl<'a> QSim<'a> {
         };
         r?;
         if depth == 0 && stk(|s| std::mem::take(&mut s.live)) {
-            let ovf = self.cell(STK_OVF_NODE, 0.0);
+            let ovf = self.cell_at(STK_OVF_NODE, 0.0);
             self.push(out, QStmt::Store(ovf, QV::K(0.0)))?;
         }
         Ok(())
     }
 
     /// The user box a node is (a library expansion's node: the box it expands).
-    fn owner(&self, n: usize) -> usize {
+    fn owner(&self, n: NodeId) -> NodeId {
         self.origin.get(&n).map_or(n, |o| o.0)
     }
 
@@ -2361,13 +2373,8 @@ impl<'a> QSim<'a> {
     /// inlined away): each of Pd's `vinlet` / `voutlet` methods is one more nested outlet call (`outlet_float` on
     /// the box's own outlet). Counted by canvas depth, so a connection out of one sub-patch into a sibling's counts
     /// none; 0 in a patch with no sub-patch.
-    fn sub_crossings(&self, src: usize, dst: usize) -> u32 {
-        let depth = |n: usize| {
-            self.p
-                .nesting
-                .get(&NodeId::from_untyped(self.owner(n)))
-                .map(|x| x.0)
-        };
+    fn sub_crossings(&self, src: NodeId, dst: NodeId) -> u32 {
+        let depth = |n: NodeId| self.p.nesting.get(&self.owner(n)).map(|x| x.0);
         match (depth(src), depth(dst)) {
             (Some(a), Some(b)) => a.abs_diff(b),
             _ => 0,
@@ -2407,7 +2414,7 @@ impl<'a> QSim<'a> {
         if sd.is_none() && !stk(|s| s.live) {
             return deliver(self, out);
         }
-        let ovf = self.cell(STK_OVF_NODE, 0.0);
+        let ovf = self.cell_at(STK_OVF_NODE, 0.0);
         let o = self.let_(out, QE::Load(ovf))?;
         let mut fail = Vec::new();
         let cond = match sd {
@@ -2430,7 +2437,7 @@ impl<'a> QSim<'a> {
     fn cross_send(
         &mut self,
         cross: u32,
-        node: usize,
+        node: NodeId,
         inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
@@ -2447,9 +2454,9 @@ impl<'a> QSim<'a> {
     /// [`QSim::emit`]'s deliveries: `msg` into each of `dsts`, in order.
     fn emit_to(
         &mut self,
-        src: usize,
+        src: NodeId,
         msg: &[QAtom],
-        dsts: Vec<(usize, InletIdx)>,
+        dsts: Vec<(NodeId, InletIdx)>,
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), Diag> {
@@ -2484,29 +2491,23 @@ impl<'a> QSim<'a> {
             // A pd-mode `makenote`'s `stop` / `clear`: its pipe's `flush` / `clear` (the pipe's `__delay`), once per
             // box (sim.rs `Sim::emit`).
             let dn = self.node(d)?;
-            let mk = super::msg::pd_makenote_method(
-                &self.origin,
-                NodeId::from_untyped(src),
-                NodeId::from_untyped(d),
-                &dn.name,
-                di,
-                sel.as_deref(),
-            );
+            let mk =
+                super::msg::pd_makenote_method(&self.origin, src, d, &dn.name, di, sel.as_deref());
             if let Some((org, m)) = mk {
                 if !posted.contains(&org) {
                     posted.push(org);
                     let dl = self.p.nodes.iter().find(|x| {
-                        self.delay_of.contains_key(&x.index.untyped())
+                        self.delay_of.contains_key(&x.index)
                             && self
                                 .origin
-                                .get(&x.index.untyped())
-                                .is_some_and(|o| o.0 == org)
+                                .get(&x.index)
+                                .is_some_and(|o| o.0 == NodeId::from_untyped(org))
                     });
                     let dl =
                         dl.ok_or_else(|| cerr::<Diag>(dn, "makenote without its pipe (internal)"))?;
                     let dl = dl.index;
                     self.send(
-                        dl.untyped(),
+                        dl,
                         InletIdx::new(0),
                         &[QAtom::Sym(m.to_string())],
                         out,
@@ -2526,7 +2527,7 @@ impl<'a> QSim<'a> {
 
     fn send(
         &mut self,
-        node: usize,
+        node: NodeId,
         inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
@@ -2708,7 +2709,7 @@ impl<'a> QSim<'a> {
 
     fn send_plain(
         &mut self,
-        node: usize,
+        node: NodeId,
         inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
@@ -2730,7 +2731,7 @@ impl<'a> QSim<'a> {
     /// The diagnostic rewrite shared by [`QSim::send_plain`] and its loop path -- only a diagnostic
     /// raised BY this synthetic node names the user's object. The flat-statement refusal ([`QSim::push`], which
     /// knows no box) is named here first, at the innermost box being lowered when it tripped.
-    fn send_plain_err(&self, node: usize, r: Result<(), Diag>) -> Result<(), Diag> {
+    fn send_plain_err(&self, node: NodeId, r: Result<(), Diag>) -> Result<(), Diag> {
         let r = match r {
             Err(e) if e.is("QUEUE_FLAT_STMTS_REFUSAL") && e.node.is_none() => {
                 Err(cerr::<Diag>(self.node(node)?, QUEUE_FLAT_STMTS_REFUSAL)
@@ -2751,7 +2752,7 @@ impl<'a> QSim<'a> {
                             &n.name
                         });
                 if own && e.inside_any().is_none() {
-                    Err(e.inside_of(NodeId::from_untyped(org), &on))
+                    Err(e.inside_of(org, &on))
                 } else {
                     Err(e)
                 }
@@ -2809,7 +2810,7 @@ impl<'a> QSim<'a> {
     /// re-enters after the body's outlet calls returned) keeps no count and is generated as before.
     fn send_loop(
         &mut self,
-        node: usize,
+        node: NodeId,
         inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
@@ -3053,7 +3054,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn widened_attempt(
         &mut self,
-        node: usize,
+        node: NodeId,
         inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
@@ -3093,7 +3094,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn loop_attempt(
         &mut self,
-        node: usize,
+        node: NodeId,
         inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
@@ -3176,7 +3177,7 @@ impl<'a> QSim<'a> {
 
     /// Is `node` a box of a libpd / pdlang-mode `until`'s expansion (`expand::pd_until_tmpl`, its boxes expanded in
     /// turn, so the `spigot` its loop re-enters is an `@hv` box by now)?
-    fn pd_until_node(&self, node: usize) -> bool {
+    fn pd_until_node(&self, node: NodeId) -> bool {
         self.p.compat.rules().order_rules() == OrderRules::Pd
             && self.origin.get(&node).is_some_and(|(_, on)| on == "until")
     }
@@ -3242,20 +3243,17 @@ impl<'a> QSim<'a> {
 
     /// The user's box `node` is made from, as (node, class): a library or value box's user object (`origin`), else
     /// the box itself. The driver prints the node as the box's `object N` in its canvas.
-    fn user_box(&self, node: usize) -> Option<(usize, String)> {
+    fn user_box(&self, node: NodeId) -> Option<(NodeId, String)> {
         match self.origin.get(&node) {
             Some((org, on)) => Some((*org, on.clone())),
-            None => self
-                .node(node)
-                .ok()
-                .map(|m| (m.index.untyped(), m.name.clone())),
+            None => self.node(node).ok().map(|m| (m.index, m.name.clone())),
         }
     }
 
     /// `` `f` (node 2): its output reaches it again through `+` (node 3) before it has finished `` for a loop that
     /// re-enters the user box of `node`, sent back by the user box of `back` (left out when it is the same box or
     /// unknown): the head of a loop refusal, its box set.
-    fn loop_head(&self, node: usize, back: Option<usize>) -> Diag {
+    fn loop_head(&self, node: NodeId, back: Option<NodeId>) -> Diag {
         let (idx, name) = self
             .user_box(node)
             .unwrap_or_else(|| (node, String::from("(unknown)")));
@@ -3269,11 +3267,11 @@ impl<'a> QSim<'a> {
             idx,
             through
         )
-        .at_node(NodeId::from_untyped(idx), &name)
+        .at_node(idx, &name)
     }
 
     /// [`QUEUE_LOOP_REFUSAL`] for a loop whose header is `node`, re-entered by `back` ([`ActiveKey::back`]).
-    fn loop_refusal(&self, node: usize, back: Option<usize>) -> Diag {
+    fn loop_refusal(&self, node: NodeId, back: Option<NodeId>) -> Diag {
         self.loop_head(node, back)
             .map_text(|h| format!("{}, {}", h, QUEUE_LOOP_REFUSAL))
             .code(Code::MessageLoop)
@@ -3285,7 +3283,7 @@ impl<'a> QSim<'a> {
     /// names the loop the simulator kept unrolling: the user box entered most often (the first on the path among
     /// equals) and the user box whose send entered it last. Otherwise it is at `n`'s user box.
     fn depth_refusal(&self, n: &Node) -> Diag {
-        let users: Vec<Option<usize>> = self
+        let users: Vec<Option<NodeId>> = self
             .active
             .iter()
             .map(|a| self.user_box(a.node).map(|u| u.0))
@@ -3294,25 +3292,27 @@ impl<'a> QSim<'a> {
         let entered = |j: usize| users[j].is_some() && (j == 0 || users[j - 1] != users[j]);
         let mut count: HashMap<usize, usize> = HashMap::new();
         for j in (0..users.len()).filter(|j| entered(*j)) {
-            *count.entry(users[j].expect("entered")).or_default() += 1;
+            *count
+                .entry(users[j].expect("entered").untyped())
+                .or_default() += 1;
         }
         let mut best: Option<(usize, usize)> = None;
         for j in (0..users.len()).filter(|j| entered(*j)) {
-            let k = count[&users[j].expect("entered")];
+            let k = count[&users[j].expect("entered").untyped()];
             if k > 1 && best.is_none_or(|(_, bk)| k > bk) {
-                best = Some((self.active[j].node, k));
+                best = Some((self.active[j].node.untyped(), k));
             }
         }
         match best {
             Some((node, _)) => {
                 // The last entry of the loop's box on the path, and the nearest other user box before it.
-                let u = self.user_box(node).map(|u| u.0);
+                let u = self.user_box(NodeId::from_untyped(node)).map(|u| u.0);
                 let last = users.iter().rposition(|x| *x == u).unwrap_or(0);
                 let back = (0..last)
                     .rev()
                     .find(|j| users[*j].is_some() && users[*j] != u)
                     .map(|j| self.active[j].node);
-                self.loop_head(node, back)
+                self.loop_head(NodeId::from_untyped(node), back)
                     .map_text(|h| {
                         format!(
                             "{}, and pdlang cannot bound how often (a synchronous message loop): {}",
@@ -3324,13 +3324,13 @@ impl<'a> QSim<'a> {
             }
             None => {
                 let (idx, name) = self
-                    .user_box(n.index.untyped())
-                    .unwrap_or_else(|| (n.index.untyped(), n.name.clone()));
+                    .user_box(n.index)
+                    .unwrap_or_else(|| (n.index, n.name.clone()));
                 diag!(
                     "control: `{}` (node {}): {}: a very long chain of boxes, or a synchronous message loop the \
                      queue cannot bound",
                     name, idx, QUEUE_DEPTH_REFUSAL
-                ).at_node(NodeId::from_untyped(idx), &name)
+                ).at_node(idx, &name)
                 .code(Code::MessageLoop)
                 .id("QUEUE_DEPTH_REFUSAL")
             }
@@ -3344,54 +3344,52 @@ impl<'a> QSim<'a> {
     /// that may send to a name chosen at run time (an `s` with no plain name or a connected right inlet, a `;` part
     /// with a `$` target, a `list store`, a `text` / `qlist` sequencer) or a GUI box (its send name) counts as a
     /// stop, as does an expansion whose stop box is not found.
-    fn pd_until_unstopped(&self, org: usize) -> bool {
-        let mine = |i: &usize| {
+    fn pd_until_unstopped(&self, org: NodeId) -> bool {
+        let mine = |i: &NodeId| {
             self.origin
                 .get(i)
                 .is_some_and(|(o, on)| *o == org && on == "until")
         };
-        let boxes: Vec<usize> = self
+        let boxes: Vec<NodeId> = self
             .p
             .nodes
             .iter()
-            .map(|n| n.index.untyped())
+            .map(|n| n.index)
             .filter(|i| mine(i))
             .collect();
         let Some(stop) = boxes.iter().copied().find(|i| {
-            self.p.node(NodeId::from_untyped(*i)).is_some_and(|n| {
+            self.p.node(*i).is_some_and(|n| {
                 n.kind == NodeKind::Placeholder && n.name == "msg" && n.body == ["0"]
             })
         }) else {
             return false;
         };
-        let mut succ: HashMap<usize, Vec<usize>> = HashMap::new();
+        let mut succ: HashMap<NodeId, Vec<NodeId>> = HashMap::new();
         for e in &self.p.edges {
-            succ.entry(e.src_node.untyped())
-                .or_default()
-                .push(e.dst_node.untyped());
+            succ.entry(e.src_node).or_default().push(e.dst_node);
         }
         // The stop box and an expansion box wired into it (the right inlet, where the expansion keeps it as a box):
         // a connection into one of them from outside the expansion stops the loop.
-        let mut stops: HashSet<usize> = HashSet::from([stop]);
+        let mut stops: HashSet<NodeId> = HashSet::from([stop]);
         stops.extend(
             boxes
                 .iter()
                 .copied()
                 .filter(|i| succ.get(i).is_some_and(|d| d.contains(&stop))),
         );
-        let fed_right = |i: usize| {
+        let fed_right = |i: NodeId| {
             self.p
                 .edges
                 .iter()
-                .any(|e| e.dst_node == NodeId::from_untyped(i) && e.dst_inlet == InletIdx::new(1))
+                .any(|e| e.dst_node == i && e.dst_inlet == InletIdx::new(1))
         };
         let mut seen: HashSet<usize> = HashSet::new();
         let mut stack = boxes;
         while let Some(x) = stack.pop() {
-            if !seen.insert(x) {
+            if !seen.insert(x.untyped()) {
                 continue;
             }
-            let Some(n) = self.p.node(NodeId::from_untyped(x)) else {
+            let Some(n) = self.p.node(x) else {
                 return false;
             };
             let runtime_named = match n.kind {
@@ -3444,7 +3442,7 @@ impl<'a> QSim<'a> {
     /// `unreachable!`; `send_sig_source` is called from three places, as its arms were.
     fn send_inner(
         &mut self,
-        node: usize,
+        node: NodeId,
         inlet: InletIdx,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
@@ -3474,11 +3472,11 @@ impl<'a> QSim<'a> {
         }
         // `-fhost-gui`: a listed `listbox` (`host::hostgui`; none without the flag).
         if n.kind == NodeKind::Object && n.name == super::host::GUI_LISTBOX {
-            return self.gui_listbox_q(NodeId::from_untyped(node), n, inlet, msg, out, depth);
+            return self.gui_listbox_q(node, n, inlet, msg, out, depth);
         }
         // A fed pd-mode `listbox` (`desugar::lower_pd_list_atoms`, named by `host::with_gui_sources`).
         if n.kind == NodeKind::Object && n.name == super::host::PD_LISTBOX {
-            return self.pd_listbox_q(NodeId::from_untyped(node), n, inlet, msg, out, depth);
+            return self.pd_listbox_q(node, n, inlet, msg, out, depth);
         }
         // A bang into a pd-mode class with no bang method (`moses`): Pd's post, and nothing is sent.
         if inlet == InletIdx::new(0)
@@ -3557,7 +3555,7 @@ impl<'a> QSim<'a> {
                         org,
                         PD_UNTIL_UNSTOPPED_REFUSAL
                     )
-                    .at_node(NodeId::from_untyped(org), "until")
+                    .at_node(org, "until")
                     .code(Code::MessageLoop)
                     .id("PD_UNTIL_UNSTOPPED_REFUSAL"));
                 }
@@ -3590,23 +3588,23 @@ impl<'a> QSim<'a> {
                     },
                 );
             }
-            return self.pd_vu_q(NodeId::from_untyped(node), n, inlet, msg, out, depth);
+            return self.pd_vu_q(node, n, inlet, msg, out, depth);
         }
         // A C external (ext_q.rs): the method call and the outlets' downstream.
         if self.p.compat.rules().class_model() == ClassModel::Pd && super::ext_q::is_pd_ext_box(n) {
-            return self.pd_ext_q(node, n, inlet, msg, out, depth);
+            return self.pd_ext_q(node.untyped(), n, inlet, msg, out, depth);
         }
         if self.p.compat.rules().class_model() == ClassModel::Pd && super::bag::is_pd_bag_box(n) {
-            return self.pd_bag_q(NodeId::from_untyped(node), n, inlet, msg, out, depth);
+            return self.pd_bag_q(node, n, inlet, msg, out, depth);
         }
         if self.p.compat.rules().class_model() == ClassModel::Pd && super::poly::is_pd_poly_box(n) {
-            return self.pd_poly_q(NodeId::from_untyped(node), n, inlet, msg, out, depth);
+            return self.pd_poly_q(node, n, inlet, msg, out, depth);
         }
         // libpd / pdlang mode's `samplerate~` (d_ugen.c; samplerate.rs).
         if self.p.compat.rules().class_model() == ClassModel::Pd
             && super::samplerate::is_pd_samplerate_box(n)
         {
-            return self.pd_samplerate_q(NodeId::from_untyped(node), n, inlet, msg, out, depth);
+            return self.pd_samplerate_q(node, n, inlet, msg, out, depth);
         }
         // libpd / pdlang mode's reading `array` subcommands (x_array.c).
         if self.p.compat.rules().class_model() == ClassModel::Pd && is_pd_array_box(n) {
@@ -3622,25 +3620,25 @@ impl<'a> QSim<'a> {
         if self.p.compat.rules().class_model() == ClassModel::Pd
             && super::dollsym::is_else_dollsym(n)
         {
-            return self.pd_else_dollsym_q(NodeId::from_untyped(node), n, msg, out, depth);
+            return self.pd_else_dollsym_q(node, n, msg, out, depth);
         }
         // libpd / pdlang mode's ELSE `receiver` with a box wired into it, as the loader keeps it (elsereceiver.rs).
         if self.p.compat.rules().message_rules() == MessageRules::Pd
             && super::elsereceiver::is_else_receiver(n)
         {
-            return self.pd_else_receiver_q(NodeId::from_untyped(node), n, inlet, msg, out, depth);
+            return self.pd_else_receiver_q(node, n, inlet, msg, out, depth);
         }
         // libpd / pdlang mode's ELSE `format` over finite input sets (elseformat.rs).
         if self.p.compat.rules().class_model() == ClassModel::Pd
             && super::elseformat::is_else_format(n)
         {
-            return self.pd_else_format_q(NodeId::from_untyped(node), n, inlet, msg, out, depth);
+            return self.pd_else_format_q(node, n, inlet, msg, out, depth);
         }
         // libpd / pdlang mode's `makefilename` over finite input sets (x_connective.c; symvals/makefilename.rs).
         if self.p.compat.rules().class_model() == ClassModel::Pd
             && super::symvals::makefilename::is_pd_mkfn_box(n)
         {
-            return self.pd_mkfn_q(NodeId::from_untyped(node), n, inlet, msg, out, depth);
+            return self.pd_mkfn_q(node, n, inlet, msg, out, depth);
         }
         // libpd / pdlang mode's control `tabwrite`, `tabread` and `tabread4` (d_array.c).
         if self.p.compat.rules().table_model() == TableModel::Pd
@@ -3764,7 +3762,7 @@ impl<'a> QSim<'a> {
     /// A message box: each `;`-free part, its `$k` from the incoming message, sent from outlet 0.
     fn send_msg_box(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
@@ -3846,7 +3844,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn pd_pack_float_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -3955,7 +3953,7 @@ impl<'a> QSim<'a> {
     /// floats at the same places) stores its floats and that shape's code; anything else is refused by name.
     fn pd_msg_set(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         args: &[QAtom],
         out: &mut Vec<QStmt>,
@@ -3986,7 +3984,7 @@ impl<'a> QSim<'a> {
     /// none. With more than one possible shape, one branch per shape on the shape cell, exactly one taken.
     fn pd_msg_output(
         &mut self,
-        node: usize,
+        node: NodeId,
         mc: &MsgCells,
         out: &mut Vec<QStmt>,
         depth: usize,
@@ -4037,7 +4035,11 @@ impl<'a> QSim<'a> {
     /// place alone. A setter part holding a dollar symbol (`foo$1`) gives no shape: its `set` carries a run-time
     /// symbol, and is refused when it is reached. `None` for any other box: its output stays the compile-time one,
     /// and a `set` that reaches it is refused ([`QSim::pd_msg_set`]).
-    pub(super) fn pd_msg_cells(&mut self, node: usize, n: &Node) -> Result<Option<MsgCells>, Diag> {
+    pub(super) fn pd_msg_cells(
+        &mut self,
+        node: NodeId,
+        n: &Node,
+    ) -> Result<Option<MsgCells>, Diag> {
         if let Some(c) = self.msg_cells.get(&node) {
             return Ok(c.clone());
         }
@@ -4079,7 +4081,7 @@ impl<'a> QSim<'a> {
 
     /// The shape of message box `node` when [`QSim::pd_msg_cells`] models it (`set`-fed, one message of floats and
     /// symbols), and its float at each place (0 at a constant).
-    fn pd_msg_box_shape(&self, node: usize, n: &Node) -> Result<Option<BoxShape>, Diag> {
+    fn pd_msg_box_shape(&self, node: NodeId, n: &Node) -> Result<Option<BoxShape>, Diag> {
         if !self.pd_msg_set_fed(node)
             || super::symvals::pd_semi_parts(n).is_some()
             || self.pd_msg_split_part(node)
@@ -4150,8 +4152,8 @@ impl<'a> QSim<'a> {
     /// so a `set` reaches every part although Pd replaces the whole box. Told apart from the patch alone: the box
     /// feeds a `send`, or another message box with the same senders does. An over-approximation (a box the patch
     /// itself wires into `[s]` counts), which only refuses a `set`.
-    fn pd_msg_split_part(&self, node: usize) -> bool {
-        let feeds_send = |m: usize| {
+    fn pd_msg_split_part(&self, node: NodeId) -> bool {
+        let feeds_send = |m: NodeId| {
             self.out.get(&(m, OutletIdx::new(0))).is_some_and(|v| {
                 v.iter().any(|(d, _)| {
                     self.node(*d).is_ok_and(|x| {
@@ -4163,8 +4165,8 @@ impl<'a> QSim<'a> {
         if feeds_send(node) {
             return true;
         }
-        let senders = |m: usize| {
-            let mut v: Vec<(usize, OutletIdx)> = self
+        let senders = |m: NodeId| {
+            let mut v: Vec<(NodeId, OutletIdx)> = self
                 .out
                 .iter()
                 .filter(|(_, d)| d.iter().any(|(x, xi)| *x == m && *xi == InletIdx::new(0)))
@@ -4175,28 +4177,30 @@ impl<'a> QSim<'a> {
         };
         let mine = senders(node);
         self.p.nodes.iter().any(|m| {
-            m.index != NodeId::from_untyped(node)
+            m.index != node
                 && m.kind == NodeKind::Placeholder
                 && m.name == "msg"
-                && feeds_send(m.index.untyped())
-                && senders(m.index.untyped()) == mine
+                && feeds_send(m.index)
+                && senders(m.index) == mine
         })
     }
 
     /// Is a message box with a part starting with `set` wired into inlet 0 of `node`?
-    fn pd_msg_set_fed(&self, node: usize) -> bool {
+    fn pd_msg_set_fed(&self, node: NodeId) -> bool {
         !self.pd_msg_setters(node).is_empty()
     }
 
     /// Each part starting with `set` of each message box wired into inlet 0 of `node`, as (setter node, the part's
     /// atoms after `set`), setters in node order.
-    fn pd_msg_setters(&self, node: usize) -> Vec<(usize, Vec<String>)> {
+    fn pd_msg_setters(&self, node: NodeId) -> Vec<(NodeId, Vec<String>)> {
         let mut from = self.senders_of(node, Some(InletIdx::new(0)));
         from.sort_unstable();
         from.dedup();
         let mut parts = Vec::new();
         for s in from {
-            let Ok(m) = self.node(s) else { continue };
+            let Ok(m) = self.node(s) else {
+                continue;
+            };
             if m.kind != NodeKind::Placeholder || m.name != "msg" {
                 continue;
             }
@@ -4212,7 +4216,7 @@ impl<'a> QSim<'a> {
     }
 
     /// The shape of each wired setter part ([`QSim::pd_msg_setters`]) that has one ([`QSim::pd_msg_shape_toks`]).
-    fn pd_msg_set_shapes(&self, node: usize) -> Vec<Vec<MsgAtom>> {
+    fn pd_msg_set_shapes(&self, node: NodeId) -> Vec<Vec<MsgAtom>> {
         self.pd_msg_setters(node)
             .into_iter()
             .filter_map(|(s, toks)| {
@@ -4331,7 +4335,7 @@ impl<'a> QSim<'a> {
     /// libpd / pdlang mode's `value` / `v` and its `vcommon` receiver.
     fn send_pd_value(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -4358,10 +4362,7 @@ impl<'a> QSim<'a> {
                 Some(Arg::Sym(s)) => s.clone(),
                 _ => return Err(cerr(n, PD_VALUE_ARGS_REFUSAL)),
             };
-            let c = self.cell(
-                pd_value_cell_node(self.p, &name, NodeId::from_untyped(node)).untyped(),
-                0.0,
-            );
+            let c = self.cell(pd_value_cell_node(self.p, &name, node), 0.0);
             if nm == PD_VCOMMON {
                 // `vcommon_class` (CLASS_PD) has a float method only: a float or a one-float list sets the value; any
                 // other message is Pd's "no method" error post and changes nothing (the post is not modelled).
@@ -4402,13 +4403,13 @@ impl<'a> QSim<'a> {
     /// an `f` at the same index (the origin of this expansion) and records that index in the `receive` / `send` box it
     /// generates for the box's names. A floatatom with neither name is not told apart from a plain `[f]` here, so a
     /// `set` into it keeps the plain `f`'s refusal (Pd's `float` class has no `set` method).
-    fn is_pd_atom_box_var(&self, node: usize) -> bool {
+    fn is_pd_atom_box_var(&self, node: NodeId) -> bool {
         self.is_pd_gui_var(node, "f", "floatatom")
     }
 
     /// libpd / pdlang mode: whether `node` is the value cell of a GUI of class `gui` that `desugar_gui` made a `class`
     /// box (told apart by the `receive` / `send` box it generates for the GUI's names, which records the GUI's index).
-    fn is_pd_gui_var(&self, node: usize, class: &str, gui: &str) -> bool {
+    fn is_pd_gui_var(&self, node: NodeId, class: &str, gui: &str) -> bool {
         if self.p.compat.rules().class_model() == ClassModel::Hvcc {
             return false;
         }
@@ -4419,7 +4420,7 @@ impl<'a> QSim<'a> {
         // `-fhost-gui`: a listed box of that class is told apart by the box table, named or not.
         if super::host::listed_gui_boxes()
             .iter()
-            .any(|b| b.node == Some(o) && b.cls == gui)
+            .any(|b| b.node == Some(o.untyped()) && b.cls == gui)
         {
             return true;
         }
@@ -4432,16 +4433,16 @@ impl<'a> QSim<'a> {
     }
 
     /// libpd / pdlang mode: whether `node` is the value cell of an `nbx` (`desugar_gui`'s `float 0`) with a name.
-    fn is_pd_nbx_var(&self, node: usize) -> bool {
+    fn is_pd_nbx_var(&self, node: NodeId) -> bool {
         self.is_pd_gui_var(node, "float", "nbx")
     }
 
     /// `-fhost-gui`: whether `node` is the value cell of a listed slider (`desugar_gui`'s `float 0` of an `hsl` /
     /// `vsl`), whose `set` method `slider_set` (src/g_slider.c:513) stores the float as `x_fval` without output.
-    fn is_pd_listed_slider_var(&self, node: usize) -> bool {
+    fn is_pd_listed_slider_var(&self, node: NodeId) -> bool {
         let listed = |gui: &str| {
             matches!(self.origin.get(&node), Some((o, on)) if on == "float"
-                && super::host::listed_gui_boxes().iter().any(|b| b.node == Some(*o) && b.cls == gui))
+                && super::host::listed_gui_boxes().iter().any(|b| b.node == Some((*o).untyped()) && b.cls == gui))
         };
         self.p.compat.rules().host_rules() == HostRules::Pd && (listed("hsl") || listed("vsl"))
     }
@@ -4489,7 +4490,7 @@ impl<'a> QSim<'a> {
     fn pd_value_method_q(
         &mut self,
         n: &Node,
-        node: usize,
+        node: NodeId,
         c: CellId,
         class: &str,
         m: PdValMeth,
@@ -4552,10 +4553,10 @@ impl<'a> QSim<'a> {
             || self.p.nodes.iter().any(|x| {
                 let class = self
                     .origin
-                    .get(&x.index.untyped())
+                    .get(&x.index)
                     .map_or(x.name.as_str(), |o| o.1.as_str());
                 x.kind == NodeKind::Object
-                    && !rs.contains(&x.index.untyped())
+                    && !rs.contains(&x.index)
                     && !matches!(class, "s" | "send" | "r" | "receive" | "print")
                     && matches!(x.args.first(), Some(Arg::Sym(s)) if s == nm)
             });
@@ -4577,7 +4578,7 @@ impl<'a> QSim<'a> {
             let bound = self.p.nodes.iter().any(|x| {
                 let class = self
                     .origin
-                    .get(&x.index.untyped())
+                    .get(&x.index)
                     .map_or(x.name.as_str(), |o| o.1.as_str());
                 x.kind == NodeKind::Object
                     && matches!(class, "r" | "receive")
@@ -4596,7 +4597,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn send_hv_prim(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -4958,7 +4959,7 @@ impl<'a> QSim<'a> {
                         .code(Code::QueueClass))
                 }
             };
-            let c = match self.cell_of.get(&node) {
+            let c = match self.cell_of.get(&node.untyped()) {
                 Some(c) => *c,
                 None => {
                     let c = self.cell(node, f32::from_bits(init));
@@ -5022,7 +5023,7 @@ impl<'a> QSim<'a> {
     /// `trim` and `length` have no right inlet in Pd.
     fn pd_list_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -5083,7 +5084,7 @@ impl<'a> QSim<'a> {
     /// object` post) and any other message into the right inlet are refused with [`PD_LSTORE_QUEUE_REFUSAL`].
     fn pd_list_store_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -5201,7 +5202,7 @@ impl<'a> QSim<'a> {
     /// box's message (a float, a `symbol`, a list led by `list`, a bang the empty list, any other selector with its
     /// arguments). A box holding a `$` argument, a `,` or a `;`, and any other sender into the right inlet, is
     /// refused: the stored list would be known only at run time.
-    fn pd_list_store_lists(&self, node: usize, n: &Node) -> Result<Vec<Vec<QAtom>>, Diag> {
+    fn pd_list_store_lists(&self, node: NodeId, n: &Node) -> Result<Vec<Vec<QAtom>>, Diag> {
         let to_q = |a: MAtom| match a {
             MAtom::F(v) => QAtom::F(QV::K(v)),
             MAtom::Bang => QAtom::Bang,
@@ -5256,7 +5257,7 @@ impl<'a> QSim<'a> {
     /// The stored list of the `list <ty>` `node` ([`Self::pd_list_q`]), made at its first message: from the creation
     /// atoms (`split`: the first one as its point, 0 for none or a symbol, `list_split_new`), in cells
     /// ([`LStore::Cells`]) when a message other than a constant the init target sends may reach its right inlet.
-    fn pd_list_entry(&mut self, node: usize, n: &Node, ty: &str) -> LPrep {
+    fn pd_list_entry(&mut self, node: NodeId, n: &Node, ty: &str) -> LPrep {
         if let Some(l) = self.lprep.get(&node) {
             return l.clone();
         }
@@ -5317,7 +5318,7 @@ impl<'a> QSim<'a> {
     /// `alist_list` / `alist_anything` (the message's atoms, [`pd_msg_atoms`]), `split`'s float inlet (one float).
     fn pd_list_set_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         ty: &str,
         msg: &[QAtom],
@@ -5413,7 +5414,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn pd_list_shape_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         ty: &str,
         inlet: InletIdx,
@@ -5510,11 +5511,13 @@ impl<'a> QSim<'a> {
 
     /// Is every wire into inlet 1 of `node` from a message box that only `loadbang`s (through `trigger`s, which keep no
     /// state and branch on nothing) feed, so its message is sent once, by the init target's own straight-line code?
-    fn lprep_init_fed(&self, node: usize) -> bool {
+    fn lprep_init_fed(&self, node: NodeId) -> bool {
         let mut any = false;
         for src in self.senders_of(node, Some(InletIdx::new(1))) {
             any = true;
-            let Ok(s) = self.node(src) else { return false };
+            let Ok(s) = self.node(src) else {
+                return false;
+            };
             if s.kind != NodeKind::Placeholder || s.name != "msg" || !self.init_only(src, 0) {
                 return false;
             }
@@ -5524,8 +5527,8 @@ impl<'a> QSim<'a> {
 
     /// The nodes with a wire into `node` (into inlet `inlet`, or any): one entry per sending outlet, in (node, outlet)
     /// order.
-    fn senders_of(&self, node: usize, inlet: Option<InletIdx>) -> Vec<usize> {
-        let mut from: Vec<(usize, OutletIdx)> = self.outlets_into(node, inlet).collect();
+    fn senders_of(&self, node: NodeId, inlet: Option<InletIdx>) -> Vec<NodeId> {
+        let mut from: Vec<(NodeId, OutletIdx)> = self.outlets_into(node, inlet).collect();
         from.sort_unstable();
         from.dedup();
         from.into_iter().map(|(s, _)| s).collect()
@@ -5535,9 +5538,9 @@ impl<'a> QSim<'a> {
     /// twice comes twice.
     fn outlets_into(
         &self,
-        node: usize,
+        node: NodeId,
         inlet: Option<InletIdx>,
-    ) -> impl Iterator<Item = (usize, OutletIdx)> + '_ {
+    ) -> impl Iterator<Item = (NodeId, OutletIdx)> + '_ {
         self.wires_in
             .get(&node)
             .into_iter()
@@ -5547,7 +5550,7 @@ impl<'a> QSim<'a> {
     }
 
     /// Does `node` have senders, all of them `loadbang`s or `trigger`s that are themselves [`Self::init_only`]?
-    fn init_only(&self, node: usize, depth: usize) -> bool {
+    fn init_only(&self, node: NodeId, depth: usize) -> bool {
         let from = self.senders_of(node, None);
         depth < 16
             && !from.is_empty()
@@ -5565,7 +5568,7 @@ impl<'a> QSim<'a> {
     /// Pd's stateful control objects lowered to queue primitives: `timer`, control `line`, `random`.
     fn send_pd_prim(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -5581,7 +5584,7 @@ impl<'a> QSim<'a> {
         // method there is bang) is `timer_bang`, inlet 1 `timer_bang2`; the start is an f64 in two cells (0 =
         // `timer_new`'s logical time 0).
         if nm == PD_TIMER {
-            let c = match self.cell_of.get(&node) {
+            let c = match self.cell_of.get(&node.untyped()) {
                 Some(c) => *c,
                 None => {
                     let c = self.cell(node, 0.0);
@@ -5613,7 +5616,7 @@ impl<'a> QSim<'a> {
         // Pd's control `line` (`pdctlline.rs`) on the queue: [`PD_LINE_CELLS`] cells
         // from `line_new`'s arguments (the primitive's own two), its clock the `__delay` its outlets 1 / 2 feed.
         if nm == PD_LINE {
-            let c = match self.cell_of.get(&node) {
+            let c = match self.cell_of.get(&node.untyped()) {
                 Some(c) => *c,
                 None => {
                     let a = |i: usize| n.args.get(i).and_then(|a| a.as_num()).unwrap_or(0.0) as f32;
@@ -5636,7 +5639,7 @@ impl<'a> QSim<'a> {
                         .code(Code::QueueClass))
                 }
             };
-            let c = match self.cell_of.get(&node) {
+            let c = match self.cell_of.get(&node.untyped()) {
                 Some(c) => *c,
                 None => {
                     let f0 = n.args.first().and_then(|a| a.as_num()).unwrap_or(0.0) as f32;
@@ -5683,7 +5686,7 @@ impl<'a> QSim<'a> {
     /// hvcc's `__tablen` / `__tabread` (libs/pd/tabread.pd) over a read-only table.
     fn send_hv_tabread(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -5799,7 +5802,7 @@ impl<'a> QSim<'a> {
     /// does nothing. The size is the table's length (HV_N_SIMD 1, the build pdlang models).
     fn send_hv_tabwrite(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -5858,7 +5861,7 @@ impl<'a> QSim<'a> {
     /// A message into a queue-driven hvcc-abstraction filter's frequency inlet: `bp~`, `lop~` / `hip~`.
     fn send_sig_simple_filter(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -5969,7 +5972,7 @@ impl<'a> QSim<'a> {
     /// ([`HV_TABW_IN_STOP`] ..) are the loadbangs' and the delay's (`bq_hv_tabw_nodes`).
     fn send_hv_tabw(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -6044,7 +6047,7 @@ impl<'a> QSim<'a> {
             .edges
             .iter()
             .find(|e| {
-                e.dst_node == NodeId::from_untyped(node)
+                e.dst_node == node
                     && e.dst_inlet == HV_TABW_IN_STOP
                     && self
                         .p
@@ -6056,33 +6059,21 @@ impl<'a> QSim<'a> {
             .ok_or_else(|| cerr::<Diag>(n, "an hvcc tabwrite~ without its `__delay` (internal)"))?;
         // `t a a a`, right to left: `[clear(`, the delay's ms, the scheduled float.
         self.send(
-            d.untyped(),
+            d,
             InletIdx::new(0),
             &[QAtom::Sym("clear".into())],
             out,
             depth + 1,
         )?;
-        self.send(
-            d.untyped(),
-            InletIdx::new(1),
-            &[QAtom::F(ms.clone())],
-            out,
-            depth + 1,
-        )?;
-        self.send(
-            d.untyped(),
-            InletIdx::new(0),
-            &[QAtom::F(ms)],
-            out,
-            depth + 1,
-        )
+        self.send(d, InletIdx::new(1), &[QAtom::F(ms.clone())], out, depth + 1)?;
+        self.send(d, InletIdx::new(0), &[QAtom::F(ms)], out, depth + 1)
     }
 
     /// A message into a queue-driven signal table object (libpd / pdlang mode): `tabplay~`, `tabosc4~`'s phase,
     /// `tabwrite~`.
     fn send_sig_table(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -6234,7 +6225,7 @@ impl<'a> QSim<'a> {
     /// `tabwrite~` every other message (`bang` / `start` / `stop`) still goes to [`QSim::send_sig_table`].
     fn send_sig_tabsel(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -6330,7 +6321,7 @@ impl<'a> QSim<'a> {
     /// A message into a queue-driven raw filter's coefficient inlet: `biquad~` (libpd / pdlang mode), `vcf~`'s q.
     fn send_sig_raw_filter(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -6732,7 +6723,7 @@ impl<'a> QSim<'a> {
     /// k-rate `osc~`.
     fn send_sig_source(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -6802,7 +6793,7 @@ impl<'a> QSim<'a> {
         if let Some(c) = self.sig_cell.get(&node).cloned() {
             // libpd / pdlang mode: a filter method's carrier (`desugar::pd_sigmeth_inlets`) takes the method's value,
             // never a float; `bp~`'s take a float on inlet 0 and the methods on inlet 1.
-            let role = super::desugar::sigmeth_role(self.p, NodeId::from_untyped(node));
+            let role = super::desugar::sigmeth_role(self.p, node);
             let meth_inlet = if role.is_some_and(|r| r.takes_floats()) {
                 1
             } else {
@@ -6841,7 +6832,7 @@ impl<'a> QSim<'a> {
     /// `snapshot~`.
     fn send_sig_probe(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -6850,7 +6841,7 @@ impl<'a> QSim<'a> {
     ) -> Result<(), Diag> {
         // A message into a queue-lowered threshold~ (libpd / pdlang mode).
         if let Some(c) = self.thr_cell.get(&node).cloned() {
-            return self.pd_thr_msg(n.index.untyped(), c, inlet, msg, out);
+            return self.pd_thr_msg(n.index, c, inlet, msg, out);
         }
         // sSample_onMessage [S2]: ANY message arms a queue-lowered snapshot~.
         if let Some(c) = self.snap_cell.get(&node).cloned() {
@@ -6872,7 +6863,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn send_arith(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -6941,7 +6932,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn send_flow(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -7178,10 +7169,10 @@ impl<'a> QSim<'a> {
             let split = if rs.is_empty() {
                 Some(0)
             } else {
-                let key = |i: usize| {
+                let key = |i: NodeId| {
                     super::plan::pd_bind_serial(
                         self.p,
-                        self.origin.get(&i).map(|o| o.0).unwrap_or(i),
+                        (self.origin.get(&i).map(|o| o.0).unwrap_or(i)).untyped(),
                     )
                 };
                 super::plan::pd_table_bind_split(self.p, nm, &rs, key)
@@ -7244,8 +7235,7 @@ impl<'a> QSim<'a> {
         let op = pd_binop(op, pd);
         // In Pd every binop has its right inlet, so a list's element 1 sets f2 (`obj_list`)
         // even with nothing connected there: a pd-mode binop a list can reach keeps an f2 cell ([`Self::pd_list_in`]).
-        let stateful =
-            self.stateful.contains(&node.untyped()) || (pd && self.pd_list_in(node.untyped()));
+        let stateful = self.stateful.contains(&node) || (pd && self.pd_list_in(node));
         let norm;
         let msg: &[QAtom] = if pd {
             match pd_binop_qmsg(msg) {
@@ -7261,7 +7251,7 @@ impl<'a> QSim<'a> {
         // libpd / pdlang mode, Pd's `binop1_bang` (x_arithmetic.c): a bang into the
         // left inlet sends `f1 op f2`; `binop1_float` stores f1 first. Only `pd_f1` binops (a bang can reach
         // them) keep the f1 cell; hvcc mode ignores the bang.
-        let pdf1 = self.pd_f1.contains(&node.untyped());
+        let pdf1 = self.pd_f1.contains(&node);
         if inlet == InletIdx::new(0)
             && matches!(msg[0], QAtom::Bang)
             && self.p.compat.rules().message_rules() == MessageRules::Pd
@@ -7272,10 +7262,10 @@ impl<'a> QSim<'a> {
                     "internal: a bang reached a binop's left inlet outside the pd-mode f1 set",
                 ));
             }
-            let c1 = self.pd_f1_cell(node.untyped());
+            let c1 = self.pd_f1_cell(node);
             let f1 = self.let_(out, QE::Load(c1))?;
             let k = if stateful {
-                let c = self.cell(node.untyped(), k0);
+                let c = self.cell(node, k0);
                 self.let_(out, QE::Load(c))?
             } else {
                 QV::K(k0)
@@ -7285,13 +7275,7 @@ impl<'a> QSim<'a> {
             } else {
                 self.bin(n, out, op, f1, k)?
             };
-            return self.emit(
-                node.untyped(),
-                OutletIdx::new(0),
-                &[QAtom::F(r)],
-                out,
-                depth,
-            );
+            return self.emit(node, OutletIdx::new(0), &[QAtom::F(r)], out, depth);
         }
         let f0 = match &msg[0] {
             QAtom::F(v) => v.clone(),
@@ -7302,11 +7286,11 @@ impl<'a> QSim<'a> {
             _ => None,
         };
         if pdf1 && inlet == InletIdx::new(0) {
-            let c1 = self.pd_f1_cell(node.untyped());
+            let c1 = self.pd_f1_cell(node);
             self.push(out, QStmt::Store(c1, f0.clone()))?;
         }
         if stateful {
-            let c = self.cell(node.untyped(), k0);
+            let c = self.cell(node, k0);
             match inlet.index() {
                 0 => {
                     if let Some(v) = second {
@@ -7314,13 +7298,7 @@ impl<'a> QSim<'a> {
                     }
                     let k = self.let_(out, QE::Load(c))?;
                     let r = self.bin(n, out, op, f0, k)?;
-                    self.emit(
-                        node.untyped(),
-                        OutletIdx::new(0),
-                        &[QAtom::F(r)],
-                        out,
-                        depth,
-                    )
+                    self.emit(node, OutletIdx::new(0), &[QAtom::F(r)], out, depth)
                 }
                 1 => self.push(out, QStmt::Store(c, f0)),
                 _ => Err(
@@ -7334,19 +7312,13 @@ impl<'a> QSim<'a> {
             }
             let k = second.unwrap_or(QV::K(k0));
             let r = self.bin(n, out, op, f0, k)?;
-            self.emit(
-                node.untyped(),
-                OutletIdx::new(0),
-                &[QAtom::F(r)],
-                out,
-                depth,
-            )
+            self.emit(node, OutletIdx::new(0), &[QAtom::F(r)], out, depth)
         }
     }
 
     /// Is `n` one of the `__slice`s a user `unpack` expands to?
     fn is_pd_unpack_part(&self, n: &Node) -> bool {
-        matches!(self.origin.get(&n.index.untyped()), Some((_, c)) if c == "unpack")
+        matches!(self.origin.get(&n.index), Some((_, c)) if c == "unpack")
     }
 
     /// Is `n` the `__switchcase` of a user `sel` / `select` / `route` in a pd mode, which compares a float as Pd's
@@ -7354,7 +7326,7 @@ impl<'a> QSim<'a> {
     /// compare.
     fn pd_float_switch(&self, n: &Node) -> bool {
         self.p.compat.rules().class_model() == ClassModel::Pd
-            && matches!(self.origin.get(&n.index.untyped()), Some((_, c)) if c == "sel" || c == "select" || c == "route")
+            && matches!(self.origin.get(&n.index), Some((_, c)) if c == "sel" || c == "select" || c == "route")
     }
 
     /// Is `n` the `__switchcase` of the port inlet's `[route bang symbol float list]` in the pd modes' midiout text
@@ -7362,7 +7334,7 @@ impl<'a> QSim<'a> {
     /// `route` of the same text keeps Pd's `route` rule.
     fn pd_float_inlet_route(&self, n: &Node) -> bool {
         self.p.compat.rules().class_model() == ClassModel::Pd
-            && matches!(self.origin.get(&n.index.untyped()), Some((_, c)) if c == "midiout")
+            && matches!(self.origin.get(&n.index), Some((_, c)) if c == "midiout")
             && n.args.len() == PD_FLOAT_INLET_CASES.len()
             && n.args
                 .iter()
@@ -7382,7 +7354,7 @@ impl<'a> QSim<'a> {
     ) -> Result<(), Diag> {
         let dsts = self
             .out
-            .get(&(n.index.untyped(), OutletIdx::new(i)))
+            .get(&(n.index, OutletIdx::new(i)))
             .cloned()
             .unwrap_or_default();
         for (d, _) in dsts {
@@ -7410,7 +7382,7 @@ impl<'a> QSim<'a> {
         // `route` keeps its own list rule (it has a list method).
         let sel_list;
         let msg = match (!route && self.p.compat.rules().message_rules() == MessageRules::Pd)
-            .then(|| self.origin.get(&n.index.untyped()))
+            .then(|| self.origin.get(&n.index))
             .flatten()
         {
             Some((_, c)) if c == "sel" || c == "select" => {
@@ -7443,7 +7415,7 @@ impl<'a> QSim<'a> {
             {
                 if rest.is_empty() {
                     return self.emit(
-                        n.index.untyped(),
+                        n.index,
                         OutletIdx::new(n.args.len()),
                         &[QAtom::Bang],
                         out,
@@ -7465,7 +7437,7 @@ impl<'a> QSim<'a> {
             } else if matches!(msg[0], QAtom::Id(_)) {
                 return Err(cerr::<Diag>(n, PD_SEL_ANY_REFUSAL).code(Code::RuntimeSymbol));
             } else if matches!(msg[0], QAtom::Bang)
-                && matches!(self.origin.get(&n.index.untyped()), Some((_, c)) if c == "sel" || c == "select")
+                && matches!(self.origin.get(&n.index), Some((_, c)) if c == "sel" || c == "select")
             {
                 // Pd's `select` has no bang method: its post, and nothing is sent (hvcc's switchcase sends a bang
                 // out of the reject outlet).
@@ -7474,7 +7446,7 @@ impl<'a> QSim<'a> {
                 // Any other selector but `float`, `symbol` and `list`: Pd's `select: no method for '<sel>'` post,
                 // and nothing is sent (hvcc's switchcase compares the selector's hash).
                 if !pd_sel_has_method(s)
-                    && matches!(self.origin.get(&n.index.untyped()), Some((_, c)) if c == "sel" || c == "select")
+                    && matches!(self.origin.get(&n.index), Some((_, c)) if c == "sel" || c == "select")
                 {
                     return self.push(out, pd_sel_nomethod_qpost(s));
                 }
@@ -7486,7 +7458,7 @@ impl<'a> QSim<'a> {
             // nothing is sent.
             if let Some(class) = self
                 .origin
-                .get(&n.index.untyped())
+                .get(&n.index)
                 .and_then(|(_, c)| super::prims::pd_no_symbol_class(c))
             {
                 let atoms = super::prims::pd_nomethod_words(class, "symbol")
@@ -7587,7 +7559,7 @@ impl<'a> QSim<'a> {
             && matches!(msg[0], QAtom::F(_))
         {
             let w = vec![QAtom::Sym("float".to_string()), msg[0].clone()];
-            return self.emit(node.untyped(), OutletIdx::new(0), &w, out, depth);
+            return self.emit(node, OutletIdx::new(0), &w, out, depth);
         }
         let k = n.args.len();
         let hashes: Vec<u32> = n
@@ -7617,9 +7589,8 @@ impl<'a> QSim<'a> {
                 let pd = self.pd_float_switch(n);
                 let pd_cases = super::sim::pd_float_cases(n);
                 let may_nan = !r.excludes_bits(f32::NAN.to_bits());
-                let mut chain = self.arm(out, |s, c| {
-                    s.emit(node.untyped(), OutletIdx::new(k), msg, c, depth)
-                })?;
+                let mut chain =
+                    self.arm(out, |s, c| s.emit(node, OutletIdx::new(k), msg, c, depth))?;
                 for i in (0..k).rev() {
                     let bits = match pd_cases[i] {
                         _ if !pd => hashes[i],
@@ -7630,9 +7601,7 @@ impl<'a> QSim<'a> {
                     if !nan_first && r.varies() && r.excludes_bits(bits) {
                         continue;
                     }
-                    let a = self.arm(out, |s, a| {
-                        s.emit(node.untyped(), OutletIdx::new(i), msg, a, depth)
-                    })?;
+                    let a = self.arm(out, |s, a| s.emit(node, OutletIdx::new(i), msg, a, depth))?;
                     chain = if nan_first {
                         let c = QV::K(f32::from_bits(bits));
                         let lt = self.let_(out, QE::Bin(super::BinOp::Lt, v.clone(), c.clone()))?;
@@ -7662,13 +7631,7 @@ impl<'a> QSim<'a> {
                 // modes' other switchcases compare a float with the float cases only.
                 if let (true, QAtom::F(QV::K(x))) = (self.pd_float_switch(n), a) {
                     let hit = super::sim::pd_float_hit(n, *x);
-                    return self.emit(
-                        node.untyped(),
-                        OutletIdx::new(hit.unwrap_or(k)),
-                        msg,
-                        out,
-                        depth,
-                    );
+                    return self.emit(node, OutletIdx::new(hit.unwrap_or(k)), msg, out, depth);
                 }
                 let float_key = self.p.compat.rules().message_rules() == MessageRules::Pd
                     && matches!(a, QAtom::F(_));
@@ -7677,10 +7640,10 @@ impl<'a> QSim<'a> {
                         continue;
                     }
                     if *hc == h {
-                        return self.emit(node.untyped(), OutletIdx::new(i), msg, out, depth);
+                        return self.emit(node, OutletIdx::new(i), msg, out, depth);
                     }
                 }
-                self.emit(node.untyped(), OutletIdx::new(k), msg, out, depth)
+                self.emit(node, OutletIdx::new(k), msg, out, depth)
             }
         }
     }
@@ -7696,7 +7659,7 @@ impl<'a> QSim<'a> {
     fn pd_line_msg(
         &mut self,
         n: &Node,
-        node: usize,
+        node: NodeId,
         c: CellId,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -7815,7 +7778,7 @@ impl<'a> QSim<'a> {
     /// `line_float(f)` (`0x1fa0`) on a pd-mode control `line`.
     fn pd_line_float(
         &mut self,
-        node: usize,
+        node: NodeId,
         c: CellId,
         f: QV,
         out: &mut Vec<QStmt>,
@@ -7869,7 +7832,7 @@ impl<'a> QSim<'a> {
     /// then `clear` and a bang into its inlet 0 (one pending tick).
     fn pd_line_arm(
         &mut self,
-        node: usize,
+        node: NodeId,
         c: CellId,
         ms: QV,
         out: &mut Vec<QStmt>,
@@ -7901,7 +7864,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
     ) -> Result<(), Diag> {
-        let d = match self.delay_of.get(&n.index.untyped()) {
+        let d = match self.delay_of.get(&n.index) {
             Some(d) => *d,
             None => return Err(cerr(n, "unknown __delay (internal)")),
         };
@@ -8005,7 +7968,7 @@ impl<'a> QSim<'a> {
         };
         match inlet.index() {
             0 => {
-                let c = self.cell(n.index.untyped(), 0.0);
+                let c = self.cell(n.index, 0.0);
                 let v = match msg {
                     [QAtom::Sym(s)] if s == "flush" => {
                         self.delays[d as usize].flushed = true;
@@ -8291,7 +8254,7 @@ impl<'a> QSim<'a> {
     /// current-table cell ([`QSim::pd_array_name_q`] stores it).
     pub(super) fn pd_array_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &'a Node,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -8390,7 +8353,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn pd_array_missing_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &'a Node,
         own: &PdArraySpec,
         msg: &[QAtom],
@@ -8527,7 +8490,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn pd_array_q_on(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &'a Node,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -8550,7 +8513,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn pd_array_q_at(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &'a Node,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -8779,7 +8742,7 @@ impl<'a> QSim<'a> {
     /// size, channels, bytes per sample, `b` / `l`) out of outlet 1, then the frames out of outlet 0.
     fn pd_host_load_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         reads: Vec<super::soundfiler::HostRead>,
         out: &mut Vec<QStmt>,
@@ -8805,7 +8768,11 @@ impl<'a> QSim<'a> {
         let cell = CellId::new(self.cells.len() as u32);
         self.cells
             .extend(std::iter::repeat_n(0.0, super::HOST_LOAD_CELLS as usize));
-        self.host_loads.push(super::QHostLoad { node, read, cell });
+        self.host_loads.push(super::QHostLoad {
+            node: node.untyped(),
+            read,
+            cell,
+        });
         let sr = self.let_(out, QE::Load(cell.offset(2)))?;
         let hdr = self.let_(out, QE::Load(cell.offset(3)))?;
         let ch = self.let_(out, QE::Load(cell.offset(4)))?;
@@ -9032,7 +8999,7 @@ impl<'a> QSim<'a> {
     /// `tabread`, its value [`pd_tabread4`] (`QE::Cell4` over the cells, `QE::PdTab4` over a read-only table).
     pub(super) fn pd_tab_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &'a Node,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -9092,7 +9059,11 @@ impl<'a> QSim<'a> {
 
     /// Control table box `n`'s tables ([`pd_tab_set_names`]: its own first) and, when
     /// there are more than one, its current-table cell (0, its own, at creation), made the first time it is reached.
-    fn pd_tab_sel(&mut self, node: usize, n: &Node) -> Result<(Option<CellId>, Vec<String>), Diag> {
+    fn pd_tab_sel(
+        &mut self,
+        node: NodeId,
+        n: &Node,
+    ) -> Result<(Option<CellId>, Vec<String>), Diag> {
         if let Some(s) = self.tab_sel.get(&node) {
             return Ok(s.clone());
         }
@@ -9170,7 +9141,7 @@ impl<'a> QSim<'a> {
     /// other message does what it does over a table (nothing, or `tabwrite`'s inlet 1 store).
     fn pd_tab_unknown_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         name: &str,
         inlet: InletIdx,
@@ -9208,7 +9179,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn pd_tab_q_one(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &'a Node,
         t: Option<String>,
         inlet: InletIdx,
@@ -9233,7 +9204,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn pd_tab_q_at(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &'a Node,
         t: &str,
         inlet: InletIdx,
@@ -9596,7 +9567,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn pd_array_set_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &'a Node,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -9692,7 +9663,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn pd_array_cells_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &'a Node,
         spec: &PdArraySpec,
         odyn: bool,
@@ -9784,7 +9755,7 @@ impl<'a> QSim<'a> {
     /// is inside the buffer; each branch reads its points before it emits.
     fn pd_array_get_host_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &'a Node,
         spec: &PdArraySpec,
         out: &mut Vec<QStmt>,
@@ -9850,7 +9821,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn pd_array_range_host_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &'a Node,
         spec: &PdArraySpec,
         odyn: bool,
@@ -9906,7 +9877,7 @@ impl<'a> QSim<'a> {
     /// the value in the box's value cell, read after it.
     fn pd_tab_host_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &Node,
         t: &str,
         four: bool,
@@ -9984,7 +9955,7 @@ impl<'a> QSim<'a> {
     #[allow(clippy::too_many_arguments)]
     fn pd_array_walk_q(
         &mut self,
-        node: usize,
+        node: NodeId,
         n: &'a Node,
         inlet: InletIdx,
         msg: &[QAtom],
@@ -10075,7 +10046,7 @@ impl<'a> QSim<'a> {
                 None => {
                     let rank = pd_array_random_boxes(self.p)
                         .iter()
-                        .position(|b| *b == node)
+                        .position(|b| *b == node.untyped())
                         .ok_or_else(|| {
                             cerr::<Diag>(n, "an `array random` not in the patch (internal)")
                         })?;
