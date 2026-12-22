@@ -189,7 +189,10 @@ fn a_parameter_into_phasor_frequency_sets_its_increment() {
         H
     );
     let q = qp(&pd);
-    assert_eq!((q.osc_cells.len(), q.phasor_nodes.clone()), (1, vec![1]));
+    assert_eq!(
+        (q.osc_cells.len(), q.phasor_nodes.clone()),
+        (1, vec![NodeId::new(1)])
+    );
     let c = q.osc_cells[0].1;
     assert!(q.targets.iter().flat_map(|t| t.arms()).any(|b| b
         .iter()

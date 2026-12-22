@@ -360,7 +360,7 @@ fn a_metro_sets_a_signal_frequency_phasor_phase_in_the_pd_modes() {
         let q = plan.queue.expect("a queue plan");
         assert_eq!(
             q.phase_cells.iter().map(|c| c.0).collect::<Vec<_>>(),
-            vec![4],
+            vec![NodeId::new(4)],
             "{:?}",
             mode
         );
