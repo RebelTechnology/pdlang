@@ -28,6 +28,10 @@
 //! canvas with a transform, every segment of the cut reads the ring at the sample and the last stores the sender's input
 //! there, after every read of the run. A `send~` / `receive~` pair of one region is the same: Pd's `send~` stores one
 //! block of the canvas and its `receive~` copies it ([`region_receive`]).
+//!
+//! A region inside a canvas below one tick (a nested region, [`Shape::owner`], `nest.rs`) is the same unit at its
+//! place in its owner's tick: its rings and slot are a root region's, but each tick's input is stored in two parts
+//! around the run (step 1 split at the owner's first run of the tick), as Pd's `inlet~` stores each run of the owner.
 
 use super::super::eval::sigmeth_md;
 use super::super::eval::tabsig::{self, TABRECV_TICK_KEY};
