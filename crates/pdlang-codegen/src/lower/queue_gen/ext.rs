@@ -268,7 +268,8 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
     /// signature instead, `void (ptr ud, i32 inst, i32 outlet, i32 mode, ptr sel, i32 argc, ptr argv, ptr syms)`
     /// (`pdlang_ext_call_a`): such an arm also compares the message's selector with its own, byte by byte against
     /// constants up to the terminating NUL (no libc call, and no byte read past the first that differs); an arm of no
-    /// selector keeps its outlet and count test.
+    /// selector keeps its outlet and count test. Every arm of such a call also needs a null `syms`: a message holding a
+    /// symbol atom matches no arm and is dropped.
     fn ext_out_fn(&self, arms: &[QExtArm]) -> FunctionValue<'ctx> {
         let b = self.builder;
         let llctx = self.module.get_context();
@@ -305,6 +306,12 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         let (argc_at, argv_at) = if shaped { (5, 6) } else { (4, 5) };
         let argc = f.get_nth_param(argc_at).unwrap().into_int_value();
         let argv = f.get_nth_param(argv_at).unwrap().into_pointer_value();
+        // every arm's shape is floats only: the runtime passes a symbol atom as float 0 with its name in `syms`, which
+        // is null when no atom is a symbol, so a message holding a symbol matches no arm and takes the drop below
+        let floats_only = shaped.then(|| {
+            let syms = f.get_nth_param(7).unwrap().into_pointer_value();
+            b.build_is_null(syms, "xo.ns").unwrap()
+        });
         let done = llctx.append_basic_block(f, "done");
         for a in arms {
             let run = llctx.append_basic_block(f, "arm");
@@ -325,7 +332,10 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     "xo.n",
                 )
                 .unwrap();
-            let both = b.build_and(o, n, "xo.m").unwrap();
+            let mut both = b.build_and(o, n, "xo.m").unwrap();
+            if let Some(ns) = floats_only {
+                both = b.build_and(both, ns, "xo.mn").unwrap();
+            }
             if let Some(s) = &a.sel {
                 // the selector: each byte of `s` and its NUL against the message's, the first difference to `next`
                 let mut chk = llctx.append_basic_block(f, "xo.sel");
