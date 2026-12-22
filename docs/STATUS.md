@@ -520,6 +520,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A C external's creation value in a measured `letshapes` row: the row's lets (ELSE's `shift 2` `unmerge 3` `xfade~ 2.5` `select~ 7`) | PASS |
 | A list or float into a C external of a `listsends` entry (ELSE's `unmerge` `sort` `quantizer` `op` `slice`): an arm per outlet and length (pd modes) | PASS |
 | That list into `unmerge` or `slice` with its group-size or count inlet connected, or past the outlet hook's 64 floats | refused |
+| A C external's messages under selectors of its own C, of an `outshapes` entry (ELSE's `float2bits`: `list` of 32 bits; `mantissa`, `exponent`, `sign` after `split`): an arm per shape matching its selector, through `pdlang_ext_call_a` (pd modes) | PASS |
+| A shape with a symbol atom or one the class makes at run time (`outshapes` `s` / `c` / `n`), or reached from a clock or perform routine | refused |
 | A C external's inlet or outlet on another object than the one its constructor returns (ELSE's `op` `pack2` `selector`) | refused |
 | A message into a C external other than a bang, floats or a float method, or a feedback path to the same instance, is refused by name | refused |
 | A C external's `c:bang` outlet on the queue (libpd / pdlang): a bang downstream (ELSE's `chance` `tempo`), exact + trace vs libpd | PASS |
