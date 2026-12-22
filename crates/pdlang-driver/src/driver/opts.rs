@@ -423,7 +423,7 @@ OPTIONS:
                           <regex>: what each did (-Rpass=), did not do (-Rpass-missed=) or
   -Rpass-missed=<regex>   found in its analysis (-Rpass-analysis=), as clang does (the last
   -Rpass-analysis=<regex> of each wins). Each is LLVM's own line on standard error,
-                          'remark: <unknown>:0:0: <message>'; the output does not change.
+                          'remark: <unknown>:0:0: <message>'; the object does not change.
   -Xclang -disable-llvm-passes
                           With -emit-llvm: write the module as that pipeline receives it,
                           before the pipeline and the code generator (also
