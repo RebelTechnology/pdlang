@@ -49,6 +49,8 @@ psrb_ov4f-pdlang	snr	pdlang mode runs the reblocked rfft~ / rifft~ in binary32	d
 prsm_64u4f-pdlang	snr	pdlang mode runs the reblocked rfft~ / rifft~ in binary32	docs/DESIGN-compat.md (fft-float)
 prsm_256u2f-libpd	snr	a reblocked transform's results that cancel to near zero round to other binary32 neighbours than Pd's	docs/DESIGN-block-unit.md (RS3)
 prsm_256u2f-pdlang	snr	pdlang mode runs the reblocked rfft~ / rifft~ in binary32	docs/DESIGN-compat.md (fft-float)
+pdsm_64d2f-libpd	snr	a reblocked transform's results that cancel to near zero round to other binary32 neighbours than Pd's	docs/DESIGN-block-unit.md (DS3)
+pdsm_64d2f-pdlang	snr	pdlang mode runs the reblocked rfft~ / rifft~ in binary32	docs/DESIGN-compat.md (fft-float)
 p142c_x64-libpd	trace-except	Pd posts "input vector index < -VectorSize" / "bad output index" to its console for $x1[-64] / $y1[-64] (cal_sigidx's out-of-bound path, whose value is the right one); pdlang posts nothing, the print lines match	src/x_vexp.c:1819-1821 at f009fd8d
 p142c_x64-pdlang	trace-except	Pd posts "input vector index < -VectorSize" / "bad output index" to its console for $x1[-64] / $y1[-64] (cal_sigidx's out-of-bound path, whose value is the right one); pdlang posts nothing, the print lines match	src/x_vexp.c:1819-1821 at f009fd8d
 fxidx_oob-libpd	trace-except	Pd posts "input vector index < -VectorSize" / "bad output index" to its console once per box when a run-time fexpr~ history index leaves its history (eval_sigidx); pdlang posts nothing and reads the same samples	src/x_vexp.c:1696-1760 at f009fd8d
