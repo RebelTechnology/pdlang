@@ -369,7 +369,7 @@ fn a_descriptor_the_patch_does_not_use_never_fails_its_compile() {
 /// and only when a box names its class.
 #[test]
 fn a_used_descriptor_of_a_newer_format_is_refused_naming_both_formats() {
-    let d = with_odd_descriptor("extpath_newer", "format             17\n");
+    let d = with_odd_descriptor("extpath_newer", "format             18\n");
     d.write("l.pd", BYO);
     d.write("odd.pd", &BYO.replace("byogain~", "pfmtodd~"));
     let (rc, _, err) = drive_in(&d, &["l.pd", "-o", "x.o", "--ext-path=desc"]);
@@ -378,8 +378,8 @@ fn a_used_descriptor_of_a_newer_format_is_refused_naming_both_formats() {
     assert_eq!(rc, 1);
     assert_eq!(
         err,
-        "odd.pd: error: desc/pfmtodd~.desc: descriptor of `pfmtodd~`: key `format`: format 17 is newer than this \
-         pdlang reads (16): a newer pdlang reads it [ext-descriptor]\n"
+        "odd.pd: error: desc/pfmtodd~.desc: descriptor of `pfmtodd~`: key `format`: format 18 is newer than this \
+         pdlang reads (17): a newer pdlang reads it [ext-descriptor]\n"
     );
     assert!(!d.files().contains(&"y.o".to_string()));
 }
