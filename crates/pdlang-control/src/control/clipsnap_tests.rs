@@ -90,7 +90,10 @@ fn each_bound_sig_is_a_queue_cell_the_plan_lists_in_the_pd_modes() {
                     .map(|(_, c)| q.cells[(*c).index()])
                     .expect("a queue cell for the bound sig~");
                 assert_eq!(
-                    c.sigs.iter().find(|(n, _)| *n == s).map(|x| x.1),
+                    c.sigs
+                        .iter()
+                        .find(|(n, _)| *n == NodeId::from_untyped(s))
+                        .map(|x| x.1),
                     Some(cell),
                     "{:?}: the plan lists sig~ {} with its cell's initial value",
                     mode,

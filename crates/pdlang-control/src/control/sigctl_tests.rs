@@ -116,7 +116,7 @@ fn snapshot_one_slot_and_plus_one_sample() {
     )
     .unwrap()
     .unwrap();
-    assert_eq!(p.sigctl.as_ref().unwrap().snaps, vec![3]);
+    assert_eq!(p.sigctl.as_ref().unwrap().snaps, vec![NodeId::new(3)]);
     let tp = p.timed.as_ref().unwrap();
     let leaf = &tp.leaves[tp.leaf_at(48000.0)];
     let arms = leaf
@@ -225,7 +225,10 @@ fn snapshot_signal_order_follows_leaves() {
     )
     .unwrap()
     .unwrap();
-    assert_eq!(p.sigctl.as_ref().unwrap().snaps, vec![6, 3]);
+    assert_eq!(
+        p.sigctl.as_ref().unwrap().snaps,
+        vec![NodeId::new(6), NodeId::new(3)]
+    );
     let tp = p.timed.as_ref().unwrap();
     assert_eq!(tp.sr_floor, None);
     let leaf = &tp.leaves[tp.leaf_at(48000.0)];

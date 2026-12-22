@@ -15,10 +15,13 @@ fn queue_signal_phasor_modes() {
         "#X obj 0 0 r F @hv_param 0 1000 0;\n#X obj 0 0 sig~;\n#X obj 0 0 phasor~ 99;\n\
              #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
     );
-    assert_eq!(queue_signal_phasors(&sigfed), vec![(2, PhasorMode::Signal)]);
+    assert_eq!(
+        queue_signal_phasors(&sigfed),
+        vec![(NodeId::new(2), PhasorMode::Signal)]
+    );
     let plan = ControlPlan::build(&sigfed).unwrap().expect("a queue plan");
     assert!(plan.queue.is_some());
-    assert_eq!(plan.phasor_mode(2), Some(PhasorMode::Signal));
+    assert_eq!(plan.phasor_mode(NodeId::new(2)), Some(PhasorMode::Signal));
     let ctlfed = pp(
         "#X obj 0 0 r F @hv_param 0 1000 0;\n#X obj 0 0 phasor~;\n#X obj 0 0 dac~;\n\
              #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",

@@ -525,18 +525,18 @@ pub struct ControlPlan {
     /// Every `del` dispatch (parents precede children).
     pub dispatches: Vec<Dispatch>,
     /// Every `line~` node index, file order (one cell group each).
-    pub lines: Vec<usize>,
+    pub lines: Vec<NodeId>,
     /// Every `phasor~` node with an incoming edge, and how it is driven.
-    pub phasors: Vec<(usize, PhasorMode)>,
+    pub phasors: Vec<(NodeId, PhasorMode)>,
     /// Every `osc~` with an incoming message edge (file order). Its
     /// inner phasor is `__phasor_k~f` (`libs/pd/osc~.pd`), driven by
     /// [`CtlOp::PhasorFreq`] / [`CtlOp::PhasorPhase`] exactly like a
     /// message-driven `phasor~`.
-    pub oscs: Vec<usize>,
+    pub oscs: Vec<NodeId>,
     /// Every `sig~` with an incoming message edge (file order) and
     /// its initial value (the creation arg, default 0), driven by
     /// [`CtlOp::SigSet`].
-    pub sigs: Vec<(usize, f32)>,
+    pub sigs: Vec<(NodeId, f32)>,
     /// The timed class (`del` / `pipe` / `timer` dispatches reaching
     /// `print`), docs/DESIGN-control-timed.md section 6 step 1. `None` on every
     /// patch the static schedule lowers (their plan, IR and bytes are unchanged).

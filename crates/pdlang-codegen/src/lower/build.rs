@@ -1702,12 +1702,10 @@ fn bgm_sigctl(
             .snaps
             .iter()
             .copied()
-            .chain(s.thr.as_ref().map(|t| t.node))
+            .chain(s.thr.as_ref().map(|t| NodeId::from_untyped(t.node)))
         {
-            if super::switch::switched_sigctl(patch, NodeId::from_untyped(n)).is_some() {
-                let nn = patch
-                    .node(NodeId::from_untyped(n))
-                    .expect("signal -> control node");
+            if super::switch::switched_sigctl(patch, n).is_some() {
+                let nn = patch.node(n).expect("signal -> control node");
                 return Err(diag!(
                     "control: `{}` (node {}): `{}` {}",
                     nn.name,
@@ -1715,7 +1713,7 @@ fn bgm_sigctl(
                     nn.name,
                     super::switch::SWITCH_CLASS_REFUSAL
                 )
-                .at_node(NodeId::from_untyped(n), &nn.name));
+                .at_node(n, &nn.name));
             }
         }
     }
@@ -1723,7 +1721,7 @@ fn bgm_sigctl(
     let mut sig_snap: Vec<Option<Signal>> = Vec::new();
     for sn in scp.as_ref().map(|s| s.snaps.clone()).unwrap_or_default() {
         sig_snap.push(sc_input(
-            Some(NodeId::from_untyped(sn)),
+            Some(sn),
             false,
             &mut oscs_order,
             &mut lops_order,
@@ -2923,11 +2921,7 @@ fn bgm_osc_slots<'ctx>(
             c.phasors
                 .iter()
                 .filter(|p| p.1 == PhasorMode::Signal)
-                .filter_map(|p| {
-                    oscs_order
-                        .iter()
-                        .position(|(ni, _)| *ni == NodeId::from_untyped(p.0))
-                })
+                .filter_map(|p| oscs_order.iter().position(|(ni, _)| *ni == p.0))
                 .collect()
         })
         .unwrap_or_default();
@@ -3282,7 +3276,7 @@ fn sigmeth_slot(patch: &Patch, node: NodeId) -> bool {
 /// signal loop seeds its value each sample; a carrier with neither keeps its creation value.
 pub(super) fn carrier_driven(srp: &SendRecvPlan, c: NodeId) -> bool {
     srp.ctl.as_ref().is_some_and(|ctl| {
-        ctl.sigs.iter().any(|(n, _)| *n == c.untyped())
+        ctl.sigs.iter().any(|(n, _)| *n == c)
             || ctl
                 .queue
                 .as_ref()

@@ -506,7 +506,7 @@ fn a_method_at_load_sets_its_carriers_on_the_static_schedule() {
         let cs = carriers(&q);
         for (c, v) in [(cs[0].index, 1.0f32), (cs[1].index, 0.5)] {
             assert!(
-                plan.sigs.iter().any(|s| s.0 == c.untyped()),
+                plan.sigs.iter().any(|s| s.0 == c),
                 "{:?} carrier {}",
                 mode,
                 c
