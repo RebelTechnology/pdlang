@@ -42,7 +42,7 @@ fn command_line_errors_exit_1_on_stderr_and_write_no_file() {
         &["frobnicate", "x.pd", "y.o"],
         &["render-emit", "a.o", "a.ll"],
         &["render-emit-patch", "x.pd", "a.o"],
-        &["-mllvm", "-debug-pass=Structure", "x.pd"],
+        &["-mllvm", "-pdlang-no-such-llvm-option", "x.pd"],
         &["-Xclang", "-ast-dump", "x.pd"],
         &["-S", "-Xclang", "-disable-llvm-passes", "x.pd"],
     ];

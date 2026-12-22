@@ -877,7 +877,8 @@ thread_local! {
 /// is, would lower a switch of two or three cases (`pdlang_block_info` of a patch with C externals) to a jump table
 /// where the object emitted alone has compares. The default is set again at the start of each scope for another
 /// target; a wasm32 scope leaves the value to the backend (a TargetMachine's lowering, once built, is reused and does
-/// not set it again). [`emit_object_with`] and [`write_object_with`] open their own scope; a caller that runs the
+/// not set it again). Then the options given to [`set_llvm_options`] are set, so they take the place of that
+/// default. [`emit_object_with`] and [`write_object_with`] open their own scope; a caller that runs the
 /// mid-end or writes through a TargetMachine of its own opens one around both. A scope opened inside another on the
 /// same thread is the outer one.
 pub fn codegen_scope<R>(wasm: bool, f: impl FnOnce() -> R) -> R {
@@ -896,13 +897,43 @@ pub fn codegen_scope<R>(wasm: bool, f: impl FnOnce() -> R) -> R {
     if !wasm {
         default_jump_tables();
     }
+    let user = LLVM_OPTIONS.lock().unwrap_or_else(|p| p.into_inner());
+    if !user.is_empty() {
+        parse_llvm_options(&user.iter().map(|a| a.as_c_str()).collect::<Vec<_>>());
+    }
+    drop(user);
     f()
+}
+
+/// The options [`set_llvm_options`] gave, each scope's after its own.
+static LLVM_OPTIONS: std::sync::Mutex<Vec<std::ffi::CString>> = std::sync::Mutex::new(Vec::new());
+
+/// Set the LLVM options (`-unroll-threshold=0`, ...) each later [`codegen_scope`] sets after its own, in one
+/// parse by LLVM's option parser, which nothing sets back: they hold for the rest of the process, so they suit a
+/// process that compiles once (the driver's `-mllvm` child). LLVM ignores an option it does not know without a
+/// word; the caller checks them first. An argument holding a NUL byte is an error.
+pub fn set_llvm_options(args: &[String]) -> Result<(), String> {
+    let c = args
+        .iter()
+        .map(|a| {
+            std::ffi::CString::new(a.as_str()).map_err(|_| format!("'{}' holds a NUL byte", a))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    *LLVM_OPTIONS.lock().unwrap_or_else(|p| p.into_inner()) = c;
+    Ok(())
 }
 
 /// Set LLVM's `-min-jump-table-entries` to its default ([`codegen_scope`]).
 fn default_jump_tables() {
-    let args = [c"pdlang", c"-min-jump-table-entries=4"];
-    let argv: Vec<*const std::ffi::c_char> = args.iter().map(|a| a.as_ptr()).collect();
+    parse_llvm_options(&[c"-min-jump-table-entries=4"]);
+}
+
+/// Parse `args` with LLVM's option parser, as one command line after a program name.
+fn parse_llvm_options(args: &[&std::ffi::CStr]) {
+    let argv: Vec<*const std::ffi::c_char> = std::iter::once(c"pdlang")
+        .chain(args.iter().copied())
+        .map(|a| a.as_ptr())
+        .collect();
     // SAFETY: argv holds NUL-terminated strings that outlive the call, and LLVM keeps no pointer to them. An option
     // given again takes the last value.
     unsafe {
