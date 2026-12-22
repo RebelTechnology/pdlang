@@ -1249,8 +1249,8 @@ bridge-script step is regenerated on a newer base rather than rebased: rerun the
    a list position (that file needed no edit). The bridge lines (base / after): `lower/delay.rs` 48 / 0, `sendrecv.rs` 1 / 0, `delay/fanin_walk_tests.rs`
    2 / 0. Measured: the diff check with the bridges erased on both sides 441 diff lines in 3 files, the declared types,
    the box nodes' `in_canvas`, `canvas()` for the division and the tests' conversions. The release irdiffs against the
-   base in hvcc, libpd and pdlang mode `differing=0` (IRDIFF_COUNTS), the error-text comparison 0 differing, 0
-   timeout and 0 panicking (ERRCMP_COUNTS compiles), `cargo test` the base's count (4,619 passed, 9 ignored), `cargo
+   base in hvcc, libpd and pdlang mode `differing=0` (4,817, 6,345 and 6,305 comparisons), the error-text comparison 0
+   differing, 0 timeout and 0 panicking (27,993, 27,993 and 1,434 compiles), `cargo test` the base's count (4,619 passed, 9 ignored), `cargo
    clippy --all-targets` and `cargo fmt --check` clean, no allow added.
 
    The seams left for step 15, crate-wide (`git grep -c 'from_untyped(\|\.untyped()'` over `crates/` and `src/`,
