@@ -334,13 +334,13 @@ fn a_warnings_box_is_read_from_its_fields() {
             .0
     };
     let (pack, osc) = (of("pack"), of("osc~"));
-    let made = pack + 40;
-    assert!(!info.places.contains_key(&made));
+    let made = pack.index() + 40;
+    assert!(!info.places.contains_key(&NodeId::new(made)));
     let expansion = Warning::of(
         DROPPED_BOX,
         Diag::from(format!("control: `@hv __pack` (node {}): a word", made))
-            .at_node(NodeId::from_untyped(made), "@hv __pack")
-            .inside_of(NodeId::from_untyped(pack), "pack"),
+            .at_node(NodeId::new(made), "@hv __pack")
+            .inside_of(pack, "pack"),
     );
     let d = super::from_warning(&expansion, &w, false);
     assert_eq!(d.message, "`pack` (object 0): a word");
@@ -354,19 +354,17 @@ fn a_warnings_box_is_read_from_its_fields() {
     // whatever class the text names the node with. An expansion's node, which no field makes the user's box, is
     // a box the compiler adds.
     let text = format!("control: `osc~` (node {}): a word", osc);
-    let set =
-        Warning::new(DROPPED_BOX, Some(NodeId::from_untyped(osc)), text.as_str()).about("osc~");
+    let set = Warning::new(DROPPED_BOX, Some(osc), text.as_str()).about("osc~");
     let placed = super::from_warning(&set, &w, false);
     assert_eq!(
         (placed.message.as_str(), placed.pos),
         ("`osc~` (object 0): a word", Some((2, 14)))
     );
     let words = format!("control: a word of `osc~` (node {})", osc);
-    let by_class =
-        Warning::new(DROPPED_BOX, Some(NodeId::from_untyped(osc)), words.as_str()).about("osc~");
+    let by_class = Warning::new(DROPPED_BOX, Some(osc), words.as_str()).about("osc~");
     assert_eq!(super::from_warning(&by_class, &w, false).pos, Some((2, 14)));
     let plain = super::from_warning(
-        &Warning::new(DROPPED_BOX, Some(NodeId::from_untyped(osc)), text.as_str()),
+        &Warning::new(DROPPED_BOX, Some(osc), text.as_str()),
         &w,
         false,
     );
@@ -377,7 +375,7 @@ fn a_warnings_box_is_read_from_its_fields() {
     let unset = super::from_warning(
         &Warning::new(
             DROPPED_BOX,
-            Some(NodeId::from_untyped(made)),
+            Some(NodeId::new(made)),
             expansion.text.as_str(),
         ),
         &w,

@@ -51,6 +51,7 @@
 use crate::diag::{Code, Warning};
 use crate::pdlex::{self, Diag, Kind, Pos, Restored, Severity, Token};
 use crate::pdparse::InletIdx;
+use crate::pdparse::NodeId;
 use crate::pdparse::OutletIdx;
 use crate::pdparse::{self, Arg, Edge, Node, NodeKind, ParseError, Patch};
 
@@ -1041,7 +1042,7 @@ pub struct LoadInfo {
     /// The box of every `#X obj` node of the loaded patch, by node index: its file, line and column, box text,
     /// canvas position, sub-patch path and abstraction instance chain (the driver places a lowering message
     /// naming the node there). A node whose box is not found has none.
-    pub places: std::collections::BTreeMap<usize, Place>,
+    pub places: std::collections::BTreeMap<NodeId, Place>,
 }
 
 /// Classes whose `$` args are NOT resolved in the ROOT file in hvcc mode (the pre-S6 refusal stays): a signal
@@ -4880,7 +4881,7 @@ mod legacy {
     fn flatten_frame(
         frames: &[Frame],
         fi: usize,
-        base: usize,
+        canvas: usize,
         next_base: &mut usize,
         (compat, reading): (Compat, Reading),
         s5: bool,
@@ -4898,7 +4899,7 @@ mod legacy {
             compat,
             reading,
         )?;
-        let g = |i: NodeId| NodeId::in_canvas(base / pdparse::SUB_BASE, i.index());
+        let g = |i: NodeId| NodeId::in_canvas(canvas, i.index());
         let mut out = Patch {
             ignored_records: local.ignored_records,
             ..Patch::default()
@@ -4924,19 +4925,19 @@ mod legacy {
                 dst_inlet: e.dst_inlet,
             })
             .collect();
-        let restores: Vec<usize> = local
+        let restores: Vec<NodeId> = local
             .nodes
             .iter()
             .filter(|n| n.kind == NodeKind::Placeholder && n.name == "restore")
-            .map(|n| g(n.index).untyped())
+            .map(|n| g(n.index))
             .collect();
         for (r_node, &child) in restores.iter().zip(f.kids.iter()) {
             *next_base += 1;
-            let cbase = pdparse::SUB_BASE * *next_base;
+            let ccanvas = *next_base;
             let cp = flatten_frame(
                 frames,
                 child,
-                cbase,
+                ccanvas,
                 next_base,
                 (compat, reading),
                 s5,
@@ -4947,10 +4948,10 @@ mod legacy {
             // its parent's, its ordinal (the restore node's local index in the parent), and whether it is an
             // abstraction instance.
             out.pd_canvases.insert(
-                cbase / pdparse::SUB_BASE,
+                ccanvas,
                 pdparse::PdCanvas {
-                    parent: base / pdparse::SUB_BASE,
-                    ordinal: *r_node - base,
+                    parent: canvas,
+                    ordinal: r_node.ordinal(),
                     abstraction: frames[child].abstraction,
                 },
             );
@@ -4960,16 +4961,16 @@ mod legacy {
             // one x hvcc keeps file order (a stable sort); Pd (`pd_ties`) numbers the one later in the file
             // first: `canvas_resortinlets` / `canvas_resortoutlets` (src/g_graph.c) pick the largest x
             // repeatedly (the first of equal x in file order) and move each pick to the front.
-            let lets = |names: &[&str]| -> Vec<usize> {
-                let mut v: Vec<(i64, usize)> = cp
+            let lets = |names: &[&str]| -> Vec<NodeId> {
+                let mut v: Vec<(i64, NodeId)> = cp
                     .nodes
                     .iter()
                     .filter(|n| {
                         n.kind == NodeKind::Object
                             && names.contains(&n.name.as_str())
-                            && n.index.canvas() == cbase / pdparse::SUB_BASE
+                            && n.index.canvas() == ccanvas
                     })
-                    .map(|n| (frames[child].meta[n.index.ordinal()].0, n.index.untyped()))
+                    .map(|n| (frames[child].meta[n.index.ordinal()].0, n.index))
                     .collect();
                 if pd_ties {
                     // `n.index` rises with file position inside one canvas.
@@ -4984,11 +4985,10 @@ mod legacy {
                 // signal lets are kept as identity nodes (pdparse::splice_child_s5).
                 let inlets = lets(&["inlet", "inlet~"]);
                 let outlets = lets(&["outlet", "outlet~"]);
-                let is_sig = |i: usize| {
-                    cp.nodes.iter().any(|n| {
-                        n.index == NodeId::from_untyped(i)
-                            && (n.name == "inlet~" || n.name == "outlet~")
-                    })
+                let is_sig = |i: NodeId| {
+                    cp.nodes
+                        .iter()
+                        .any(|n| n.index == i && (n.name == "inlet~" || n.name == "outlet~"))
                 };
                 // [V14]: does this sub-graph (its own sub-canvases included) process a signal?
                 let processes = cp.nodes.iter().any(|n| {
@@ -5004,10 +5004,10 @@ mod legacy {
                     let srcs: Vec<NodeId> = cp
                         .edges
                         .iter()
-                        .filter(|e| e.dst_node == NodeId::from_untyped(o))
+                        .filter(|e| e.dst_node == o)
                         .map(|e| e.src_node)
                         .collect();
-                    out.hv_outlets.insert(NodeId::from_untyped(o), srcs);
+                    out.hv_outlets.insert(o, srcs);
                 }
                 out.hv_outlets
                     .extend(cp.hv_outlets.iter().map(|(k, v)| (*k, v.clone())));
@@ -5017,35 +5017,28 @@ mod legacy {
                 edges = spliced;
                 // The canvas tree for hvcc's per-graph signal order (the child's
                 // id, its parent's id, its ordinal = the restore node's local index in the parent).
-                out.canvases.insert(
-                    cbase / pdparse::SUB_BASE,
-                    (base / pdparse::SUB_BASE, *r_node - base),
-                );
+                out.canvases.insert(ccanvas, (canvas, r_node.ordinal()));
                 out.canvases
                     .extend(cp.canvases.iter().map(|(k, v)| (*k, *v)));
                 for (rank, &o) in outlets.iter().enumerate() {
                     if is_sig(o) {
-                        out.outlet_ranks
-                            .insert(NodeId::from_untyped(o), OutletIdx::new(rank));
+                        out.outlet_ranks.insert(o, OutletIdx::new(rank));
                     }
                 }
                 out.outlet_ranks
                     .extend(cp.outlet_ranks.iter().map(|(k, v)| (*k, *v)));
                 // The same tree for the snapshot~ order model (both flattenings fill hv_tree).
-                out.hv_tree.insert(
-                    cbase / pdparse::SUB_BASE,
-                    (base / pdparse::SUB_BASE, *r_node - base),
-                );
+                out.hv_tree.insert(ccanvas, (canvas, r_node.ordinal()));
                 out.hv_tree.extend(cp.hv_tree.iter().map(|(k, v)| (*k, *v)));
-                let own = |i: usize| inlets.contains(&i) || outlets.contains(&i);
+                let own = |i: NodeId| inlets.contains(&i) || outlets.contains(&i);
                 out.nodes.extend(
                     cp.nodes
                         .into_iter()
-                        .filter(|n| !drop.contains(&n.index.untyped()))
+                        .filter(|n| !drop.contains(&n.index))
                         .map(|mut n| {
-                            if own(n.index.untyped()) && n.name == "inlet~" {
+                            if own(n.index) && n.name == "inlet~" {
                                 n.name = pdparse::SIG_LET_IN.to_string();
-                            } else if own(n.index.untyped()) && n.name == "outlet~" {
+                            } else if own(n.index) && n.name == "outlet~" {
                                 // Pd runs every sub-patch in the DSP chain, one with no signal object too:
                                 // in the pd modes (`pd_ties`) its `outlet~` passes what reaches it.
                                 n.name = if processes || pd_ties {
@@ -5071,49 +5064,39 @@ mod legacy {
             // S5-only (the delay / s~ rules read it). `tree` = Compat::Hvcc and a signal -> control object in the
             // file: every other historical patch must stay equal to pdparse::parse_patch.
             if tree {
-                out.hv_tree.insert(
-                    cbase / pdparse::SUB_BASE,
-                    (base / pdparse::SUB_BASE, *r_node - base),
-                );
+                out.hv_tree.insert(ccanvas, (canvas, r_node.ordinal()));
                 out.hv_tree.extend(cp.hv_tree.iter().map(|(k, v)| (*k, *v)));
                 for &o in &outlets {
                     let srcs: Vec<NodeId> = cp
                         .edges
                         .iter()
-                        .filter(|e| e.dst_node == NodeId::from_untyped(o))
+                        .filter(|e| e.dst_node == o)
                         .map(|e| e.src_node)
                         .collect();
-                    out.hv_outlets.insert(NodeId::from_untyped(o), srcs);
+                    out.hv_outlets.insert(o, srcs);
                 }
                 out.hv_outlets
                     .extend(cp.hv_outlets.iter().map(|(k, v)| (*k, v.clone())));
             }
-            let sig_inlet = |i: usize| {
-                cp.nodes
-                    .iter()
-                    .any(|n| n.index == NodeId::from_untyped(i) && n.name == "inlet~")
-            };
-            let sig_src = |i: usize| {
+            let sig_inlet = |i: NodeId| cp.nodes.iter().any(|n| n.index == i && n.name == "inlet~");
+            let sig_src = |i: NodeId| {
                 out.nodes
                     .iter()
                     .chain(cp.nodes.iter())
-                    .any(|n| n.index == NodeId::from_untyped(i) && pdparse::sig_src_node(n))
+                    .any(|n| n.index == i && pdparse::sig_src_node(n))
             };
             let (spliced, keep) = pdparse::splice_child(
                 &edges, &cp.edges, *r_node, &inlets, &outlets, &sig_inlet, &sig_src,
             );
             edges = spliced;
-            let drop: Vec<usize> = inlets
+            let drop: Vec<NodeId> = inlets
                 .iter()
                 .chain(outlets.iter())
                 .filter(|i| !keep.contains(i))
                 .copied()
                 .collect();
-            out.nodes.extend(
-                cp.nodes
-                    .into_iter()
-                    .filter(|n| !drop.contains(&n.index.untyped())),
-            );
+            out.nodes
+                .extend(cp.nodes.into_iter().filter(|n| !drop.contains(&n.index)));
             out.nesting.extend(cp.nesting);
             out.nonfinite_args.extend(cp.nonfinite_args);
             out.ignored_records += cp.ignored_records;
@@ -5131,7 +5114,7 @@ mod legacy {
         reading: Reading,
     ) -> Result<Patch, ParseError> {
         let mut patch = Patch::default();
-        let mut node_index: usize = 0;
+        let mut node_index = NodeId::new(0);
         let mut saw_canvas = false;
         // The `text define` node an `#A` record sets (index into `patch.nodes`).
         let mut a_owner: Option<usize> = None;
@@ -5199,7 +5182,7 @@ mod legacy {
                                 for (pos, t) in toks[5..].iter().enumerate() {
                                     if pdparse::is_nonfinite_text(t) {
                                         patch.nonfinite_args.push((
-                                            NodeId::new(node_index),
+                                            node_index,
                                             pos,
                                             (*t).to_string(),
                                         ));
@@ -5239,13 +5222,13 @@ mod legacy {
                                 saved_owner = Some(patch.nodes.len());
                             }
                             patch.nodes.push(Node {
-                                index: NodeId::new(node_index),
+                                index: node_index,
                                 kind: NodeKind::Object,
                                 name,
                                 args,
                                 body,
                             });
-                            node_index += 1;
+                            node_index = node_index.succ();
                         }
                         "connect" => {
                             if toks.len() < 6 {
@@ -5284,13 +5267,13 @@ mod legacy {
                         // index as a comment would and the lowering drops it as it drops a comment.
                         "scalar" if reading == Reading::Pd => {
                             patch.nodes.push(Node {
-                                index: NodeId::new(node_index),
+                                index: node_index,
                                 kind: NodeKind::Placeholder,
                                 name: "text".to_string(),
                                 args: Vec::new(),
                                 body: Vec::new(),
                             });
-                            node_index += 1;
+                            node_index = node_index.succ();
                         }
                         "restore"
                             if nested
@@ -5300,17 +5283,17 @@ mod legacy {
                                 && pdparse::HV_OBJ_COLLAPSED.contains(&toks[6]) =>
                         {
                             patch.nodes.push(Node {
-                                index: NodeId::new(node_index),
+                                index: node_index,
                                 kind: NodeKind::Object,
                                 name: format!("@hv_obj {}", toks[6]),
                                 args: Vec::new(),
                                 body: Vec::new(),
                             });
-                            node_index += 1;
+                            node_index = node_index.succ();
                         }
                         other => {
                             patch.nodes.push(Node {
-                                index: NodeId::new(node_index),
+                                index: node_index,
                                 kind: NodeKind::Placeholder,
                                 name: other.to_string(),
                                 args: Vec::new(),
@@ -5326,7 +5309,7 @@ mod legacy {
                                     Vec::new()
                                 },
                             });
-                            node_index += 1;
+                            node_index = node_index.succ();
                         }
                     }
                 }
@@ -6133,12 +6116,12 @@ mod tests {
                     let e = p
                         .edges
                         .iter()
-                        .find(|e| e.src_node == NodeId::from_untyped(from))
+                        .find(|e| e.src_node == NodeId::new(from))
                         .unwrap();
                     p.node(e.dst_node).unwrap().name.clone()
                 };
-                assert_eq!(feeds(msg("1").untyped()), "sqrt", "{:?} {}", mode, what);
-                assert_eq!(feeds(msg("2").untyped()), "abs", "{:?} {}", mode, what);
+                assert_eq!(feeds(msg("1").index()), "sqrt", "{:?} {}", mode, what);
+                assert_eq!(feeds(msg("2").index()), "abs", "{:?} {}", mode, what);
             }
         }
     }
@@ -6831,7 +6814,7 @@ mod tests {
     /// A node as the S4 cross-check names it: `class|arg…` (numbers as Rust `{}`), `msg|atom…`,
     /// else the placeholder's selector (`hvcc_crosscheck.py`'s rule for hvcc's source records).
     fn node_desc(p: &Patch, i: usize) -> String {
-        match p.node(NodeId::from_untyped(i)) {
+        match p.node(NodeId::new(i)) {
             None => format!("?node{}", i),
             Some(n) => match n.kind {
                 NodeKind::Object => std::iter::once(n.name.clone())
@@ -6856,9 +6839,9 @@ mod tests {
             .iter()
             .map(|e| {
                 (
-                    node_desc(p, e.src_node.untyped()),
+                    node_desc(p, e.src_node.index()),
                     e.src_outlet.index(),
-                    node_desc(p, e.dst_node.untyped()),
+                    node_desc(p, e.dst_node.index()),
                     e.dst_inlet.index(),
                 )
             })
@@ -6885,12 +6868,12 @@ mod tests {
         let mut texts: BTreeMap<String, i64> = BTreeMap::new();
         for n in 0..a.nodes.len() {
             *texts
-                .entry(node_desc(a, a.nodes[n].index.untyped()))
+                .entry(node_desc(a, a.nodes[n].index.index()))
                 .or_default() -= 1;
         }
         for n in 0..h.nodes.len() {
             *texts
-                .entry(node_desc(h, h.nodes[n].index.untyped()))
+                .entry(node_desc(h, h.nodes[n].index.index()))
                 .or_default() += 1;
         }
         let only = |sign: i64| -> String {
@@ -7666,14 +7649,14 @@ mod s5_tests {
         // inlet 0 <- outlet 0 (x 10), `*~ 0.5` (root 1) <- outlet 1 (x 80).
         let lets: Vec<usize> = named(&p, SIG_LET_OUT)
             .iter()
-            .map(|n| n.index.untyped())
+            .map(|n| n.index.index())
             .collect();
         let first = p
             .edges
             .iter()
             .position(|e| e.dst_node == NodeId::new(3) && e.dst_inlet == InletIdx::new(0))
             .unwrap();
-        assert!(lets.contains(&p.edges[first].src_node.untyped()));
+        assert!(lets.contains(&p.edges[first].src_node.index()));
         // Compat::Pdparse is pdparse::parse_patch (D3, flat): the S2 proof holds.
         let f = PdFile::parse("t.pd", J48);
         let pd = f.to_patch(Compat::Pdparse).unwrap();
@@ -7693,24 +7676,18 @@ mod s5_tests {
         let p = hv(t);
         let base = pdparse::SUB_BASE;
         // dac~ L <- let local 2, dac~ R <- let local 1, print <- loadbang (control outlet spliced).
+        assert!(p.edges.iter().any(|e| e.src_node == NodeId::new(base + 2)
+            && e.dst_node == NodeId::new(1)
+            && e.dst_inlet == InletIdx::new(0)));
+        assert!(p.edges.iter().any(|e| e.src_node == NodeId::new(base + 1)
+            && e.dst_node == NodeId::new(1)
+            && e.dst_inlet == InletIdx::new(1)));
         assert!(p
             .edges
             .iter()
-            .any(|e| e.src_node == NodeId::from_untyped(base + 2)
-                && e.dst_node == NodeId::new(1)
-                && e.dst_inlet == InletIdx::new(0)));
-        assert!(p
-            .edges
-            .iter()
-            .any(|e| e.src_node == NodeId::from_untyped(base + 1)
-                && e.dst_node == NodeId::new(1)
-                && e.dst_inlet == InletIdx::new(1)));
-        assert!(p
-            .edges
-            .iter()
-            .any(|e| e.src_node == NodeId::from_untyped(base + 3) && e.dst_node == NodeId::new(2)));
+            .any(|e| e.src_node == NodeId::new(base + 3) && e.dst_node == NodeId::new(2)));
         assert!(
-            p.node(NodeId::from_untyped(base + 4)).is_none(),
+            p.node(NodeId::new(base + 4)).is_none(),
             "the plain outlet is dropped"
         );
     }
@@ -7729,7 +7706,7 @@ mod s5_tests {
             .edges
             .iter()
             .filter(|e| e.dst_node == il)
-            .map(|e| (e.src_node.untyped(), e.src_outlet.index()))
+            .map(|e| (e.src_node.index(), e.src_outlet.index()))
             .collect();
         assert_eq!(srcs, vec![(2, 0), (0, 1), (1, 0)]);
     }
@@ -7743,10 +7720,11 @@ mod s5_tests {
             #X connect 0 0 1 0;\n";
         let p = hv(t);
         assert!(named(&p, SIG_LET_IN).is_empty());
-        assert!(!p.edges.iter().any(
-            |e| e.dst_node == NodeId::from_untyped(pdparse::SUB_BASE + 2)
-                && e.dst_inlet == InletIdx::new(1)
-        ));
+        assert!(!p
+            .edges
+            .iter()
+            .any(|e| e.dst_node == NodeId::new(pdparse::SUB_BASE + 2)
+                && e.dst_inlet == InletIdx::new(1)));
     }
 
     #[test]
@@ -7831,13 +7809,13 @@ mod d3_tests {
             .find(|n| n.name == name)
             .unwrap()
             .index
-            .untyped()
+            .index()
     }
 
     fn has_edge(p: &Patch, s: usize, d: usize, i: usize) -> bool {
         p.edges.iter().any(|e| {
-            e.src_node == NodeId::from_untyped(s)
-                && e.dst_node == NodeId::from_untyped(d)
+            e.src_node == NodeId::new(s)
+                && e.dst_node == NodeId::new(d)
                 && e.dst_inlet == InletIdx::new(i)
         })
     }
@@ -7914,7 +7892,7 @@ mod d3_tests {
             "[+ 0.05] -> outer outlet -> [*~] inlet 1"
         );
         // the depths are hvcc's (BD09): the root is 1, the outer 2, the inner 3
-        let depth = |n: usize| p.nesting.get(&NodeId::from_untyped(n)).map(|(d, _)| *d);
+        let depth = |n: usize| p.nesting.get(&NodeId::new(n)).map(|(d, _)| *d);
         assert_eq!((depth(a), depth(m3)), (Some(2), Some(3)));
 
         let p = hv(SIBLINGS);
@@ -7944,13 +7922,13 @@ mod d3_tests {
         let mulsig = idx(&p, "*~");
         let to_mul: Vec<usize> = msgs
             .iter()
-            .filter(|m| has_edge(&p, m.index.untyped(), mulsig, 1))
-            .map(|m| m.index.untyped())
+            .filter(|m| has_edge(&p, m.index.index(), mulsig, 1))
+            .map(|m| m.index.index())
             .collect();
         assert_eq!(to_mul.len(), 1, "{:?}", p.edges);
         let reaching = msgs
             .iter()
-            .find(|m| m.index == NodeId::from_untyped(to_mul[0]))
+            .find(|m| m.index == NodeId::new(to_mul[0]))
             .unwrap();
         assert_eq!(
             reaching.index,
@@ -8029,7 +8007,7 @@ mod d3_tests {
         assert!(
             p.nodes
                 .iter()
-                .any(|n| n.name == "*~" && n.index >= NodeId::from_untyped(SUB_BASE)),
+                .any(|n| n.name == "*~" && n.index >= NodeId::new(SUB_BASE)),
             "the sub-canvas `*~ 2` is flattened too"
         );
         let no_tilde = "#N canvas 0 0 400 300 10;\n#X obj 10 10 loadbang;\n#N canvas 0 0 300 200 c 0;\n#X obj 10 10 inlet;\n\

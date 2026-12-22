@@ -579,7 +579,7 @@ struct Attempt<'ctx> {
     /// The abstraction instances the loader expanded (none: the lowering's node numbers may be root ordinals).
     instances: usize,
     /// The box of each node, wherever it is (sub-patches, abstractions).
-    places: BTreeMap<usize, Place>,
+    places: BTreeMap<NodeId, Place>,
 }
 
 /// Build `req` (its mode `req.compat`) with the nodes `gone` neutralised ([`compile::with_neutralised`]): load, the
@@ -743,7 +743,10 @@ const REBLOCK: [&str; 2] = ["block~", "switch~"];
 /// `cause_first`). `None` when the refusal is placed at no box.
 fn neutralise_target(d: &Diagnostic, e: &Diag, w: &Where, gone: &[NodeId]) -> Option<usize> {
     let n = d.node?;
-    let class = w.places.get(&n).map(|p| p.class.as_str());
+    let class = w
+        .places
+        .get(&NodeId::from_untyped(n))
+        .map(|p| p.class.as_str());
     if class.is_some_and(|c| REBLOCK.contains(&c)) {
         if let Some(m) = e
             .node
@@ -782,7 +785,7 @@ fn below(patch: &pdlang_front::pdparse::Patch, w: &Where, n: usize, g: NodeId) -
     if canvas_chain(patch, NodeId::from_untyped(n)).contains(&g.canvas()) {
         return true;
     }
-    match (w.places.get(&n), w.places.get(&g.untyped())) {
+    match (w.places.get(&NodeId::from_untyped(n)), w.places.get(&g)) {
         (Some(pn), Some(pg)) => {
             pn.file == pg.file
                 && pn.instances == pg.instances
@@ -813,7 +816,7 @@ fn artefact(
     let no_input = e.is_any(&NO_INPUT);
     let blk_off = gone.iter().any(|&g| {
         w.places
-            .get(&g.untyped())
+            .get(&g)
             .is_some_and(|p| REBLOCK.contains(&p.class.as_str()))
             && below(patch, w, n, g)
     });

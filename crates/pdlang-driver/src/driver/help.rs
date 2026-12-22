@@ -18,6 +18,7 @@ use super::diag::{Diagnostic, Where};
 use pdlang_control::control::warn::UNEXPOSED_RECEIVE;
 use pdlang_front::compat::RefusalText;
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::NodeId;
 use pdlang_front::pdparse::{CompatMode, Patch};
 
 /// The receive classes whose words after the name Pd ignores (`receive_new` reads one symbol) and hvcc reads as a
@@ -91,7 +92,7 @@ pub(crate) fn check_help(d: &Diagnostic, compat: CompatMode) -> Vec<String> {
 /// so the words after it change nothing in Pd; `[r jf]` builds. Not for a word that is an `@` flag (`@hv_param`: the
 /// words are hvcc's) or a name that is a number.
 fn bus_words(d: &Diagnostic, w: &Where) -> Option<String> {
-    let p = w.places.get(&d.node?)?;
+    let p = w.places.get(&NodeId::from_untyped(d.node?))?;
     let words: Vec<&str> = p.text.split_whitespace().collect();
     let (class, name, rest) = match words.as_slice() {
         [c, n, rest @ ..] if !rest.is_empty() => (*c, *n, rest),
@@ -117,7 +118,7 @@ fn bus_words(d: &Diagnostic, w: &Where) -> Option<String> {
 /// only hvcc mode refuses it): Pd's `select_new` takes no argument as one argument `0` (src/x_connective.c), so
 /// `[select 0]` is the same box to Pd and builds in hvcc mode.
 fn select_no_argument(d: &Diagnostic, w: &Where) -> Option<String> {
-    let p = w.places.get(&d.node?)?;
+    let p = w.places.get(&NodeId::from_untyped(d.node?))?;
     let words: Vec<&str> = p.text.split_whitespace().collect();
     let [class] = words.as_slice() else {
         return None;

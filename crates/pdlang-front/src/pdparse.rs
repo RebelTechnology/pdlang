@@ -534,20 +534,20 @@ pub(crate) fn file_has_sigctl<'a>(segs: impl Iterator<Item = &'a str>) -> bool {
 pub(crate) fn splice_child(
     edges: &[Edge],
     cp_edges: &[Edge],
-    r_node: usize,
-    inlets: &[usize],
-    outlets: &[usize],
-    is_sig_inlet: &dyn Fn(usize) -> bool,
-    is_sig_src: &dyn Fn(usize) -> bool,
-) -> (Vec<Edge>, Vec<usize>) {
-    let out_of = |j: OutletIdx| -> Vec<(usize, InletIdx)> {
+    r_node: NodeId,
+    inlets: &[NodeId],
+    outlets: &[NodeId],
+    is_sig_inlet: &dyn Fn(NodeId) -> bool,
+    is_sig_src: &dyn Fn(NodeId) -> bool,
+) -> (Vec<Edge>, Vec<NodeId>) {
+    let out_of = |j: OutletIdx| -> Vec<(NodeId, InletIdx)> {
         edges
             .iter()
-            .filter(|e| e.src_node == NodeId::from_untyped(r_node) && e.src_outlet == j)
-            .map(|e| (e.dst_node.untyped(), e.dst_inlet))
+            .filter(|e| e.src_node == r_node && e.src_outlet == j)
+            .map(|e| (e.dst_node, e.dst_inlet))
             .collect()
     };
-    let expand_dst = |d: usize, di: InletIdx| -> Vec<(usize, InletIdx)> {
+    let expand_dst = |d: NodeId, di: InletIdx| -> Vec<(NodeId, InletIdx)> {
         match outlets.iter().position(|&o| o == d) {
             Some(j) => out_of(OutletIdx::new(j)),
             None => vec![(d, di)],
@@ -555,54 +555,50 @@ pub(crate) fn splice_child(
     };
     // Per inlet~ let index k: does the parent connect a signal into inlet k?
     let has_sig = |k: InletIdx| -> bool {
-        edges.iter().any(|e| {
-            e.dst_node == NodeId::from_untyped(r_node)
-                && e.dst_inlet == k
-                && is_sig_src(e.src_node.untyped())
-        })
+        edges
+            .iter()
+            .any(|e| e.dst_node == r_node && e.dst_inlet == k && is_sig_src(e.src_node))
     };
     // The child edges a message into the inlet~ `il` (let index k) follows: outlet 1's, in
     // connect order; `None` when outlet 0 is wired and no signal comes in (hvcc's behaviour there
     // is measured for one case only, p53e: not modelled).
-    let ctl_edges = |il: usize, k: InletIdx| -> Option<Vec<&Edge>> {
+    let ctl_edges = |il: NodeId, k: InletIdx| -> Option<Vec<&Edge>> {
         let o0_wired = cp_edges
             .iter()
-            .any(|c| c.src_node == NodeId::from_untyped(il) && c.src_outlet == OutletIdx::new(0));
+            .any(|c| c.src_node == il && c.src_outlet == OutletIdx::new(0));
         if !has_sig(k) && o0_wired {
             return None;
         }
         Some(
             cp_edges
                 .iter()
-                .filter(|c| {
-                    c.src_node == NodeId::from_untyped(il) && c.src_outlet == OutletIdx::new(1)
-                })
+                .filter(|c| c.src_node == il && c.src_outlet == OutletIdx::new(1))
                 .collect(),
         )
     };
-    let mut keep: Vec<usize> = Vec::new();
+    let mut keep: Vec<NodeId> = Vec::new();
     let mut child_edges: Vec<Edge> = Vec::new();
     for e in cp_edges {
-        if inlets.contains(&e.src_node.untyped()) {
+        if inlets.contains(&e.src_node) {
             continue;
         }
-        if let Some(k) = inlets.iter().position(|&i| i == e.dst_node.untyped()) {
-            if is_sig_inlet(e.dst_node.untyped()) {
+        if let Some(k) = inlets.iter().position(|&i| i == e.dst_node) {
+            if is_sig_inlet(e.dst_node) {
                 // A message into the inlet~ object itself (HIrInlet.get_ir_on_message).
-                let follow = match ctl_edges(e.dst_node.untyped(), InletIdx::new(k)) {
+                let follow = match ctl_edges(e.dst_node, InletIdx::new(k)) {
                     Some(f) => f,
                     None => {
-                        keep.push(e.dst_node.untyped());
+                        keep.push(e.dst_node);
                         child_edges.push(e.clone());
                         continue;
                     }
                 };
                 for ce in follow {
-                    for (d, di) in expand_dst(ce.dst_node.untyped(), ce.dst_inlet) {
+                    for (d, di) in expand_dst(ce.dst_node, ce.dst_inlet) {
                         child_edges.push(Edge {
                             src_node: e.src_node,
                             src_outlet: e.src_outlet,
-                            dst_node: NodeId::from_untyped(d),
+                            dst_node: d,
                             dst_inlet: di,
                         });
                     }
@@ -610,30 +606,27 @@ pub(crate) fn splice_child(
                 continue;
             }
         }
-        for (d, di) in expand_dst(e.dst_node.untyped(), e.dst_inlet) {
+        for (d, di) in expand_dst(e.dst_node, e.dst_inlet) {
             child_edges.push(Edge {
                 src_node: e.src_node,
                 src_outlet: e.src_outlet,
-                dst_node: NodeId::from_untyped(d),
+                dst_node: d,
                 dst_inlet: di,
             });
         }
     }
     let mut new_edges: Vec<Edge> = Vec::new();
     for e in edges {
-        if e.src_node == NodeId::from_untyped(r_node) {
+        if e.src_node == r_node {
             continue; // replaced by the child's edges into its outlets
         }
-        if e.dst_node == NodeId::from_untyped(r_node) {
+        if e.dst_node == r_node {
             if let Some(&il) = inlets.get(e.dst_inlet.index()) {
                 let follow: Vec<&Edge> = if is_sig_inlet(il) {
-                    if is_sig_src(e.src_node.untyped()) {
+                    if is_sig_src(e.src_node) {
                         cp_edges
                             .iter()
-                            .filter(|c| {
-                                c.src_node == NodeId::from_untyped(il)
-                                    && c.src_outlet == OutletIdx::new(0)
-                            })
+                            .filter(|c| c.src_node == il && c.src_outlet == OutletIdx::new(0))
                             .collect()
                     } else {
                         match ctl_edges(il, e.dst_inlet) {
@@ -643,7 +636,7 @@ pub(crate) fn splice_child(
                                 new_edges.push(Edge {
                                     src_node: e.src_node,
                                     src_outlet: e.src_outlet,
-                                    dst_node: NodeId::from_untyped(il),
+                                    dst_node: il,
                                     dst_inlet: InletIdx::new(0),
                                 });
                                 continue;
@@ -651,17 +644,14 @@ pub(crate) fn splice_child(
                         }
                     }
                 } else {
-                    cp_edges
-                        .iter()
-                        .filter(|c| c.src_node == NodeId::from_untyped(il))
-                        .collect()
+                    cp_edges.iter().filter(|c| c.src_node == il).collect()
                 };
                 for ce in follow {
-                    for (d, di) in expand_dst(ce.dst_node.untyped(), ce.dst_inlet) {
+                    for (d, di) in expand_dst(ce.dst_node, ce.dst_inlet) {
                         new_edges.push(Edge {
                             src_node: e.src_node,
                             src_outlet: e.src_outlet,
-                            dst_node: NodeId::from_untyped(d),
+                            dst_node: d,
                             dst_inlet: di,
                         });
                     }
@@ -732,21 +722,21 @@ pub const SIG_LET_INNER_INLET: InletIdx = InletIdx::from_u32(1);
 pub(crate) fn splice_child_s5(
     edges: &[Edge],
     cp_edges: &[Edge],
-    r_node: usize,
-    inlets: &[usize],
-    outlets: &[usize],
-    is_sig: &dyn Fn(usize) -> bool,
+    r_node: NodeId,
+    inlets: &[NodeId],
+    outlets: &[NodeId],
+    is_sig: &dyn Fn(NodeId) -> bool,
     pd: bool,
-) -> (Vec<Edge>, Vec<usize>) {
-    let out_of = |j: OutletIdx| -> Vec<(usize, InletIdx)> {
+) -> (Vec<Edge>, Vec<NodeId>) {
+    let out_of = |j: OutletIdx| -> Vec<(NodeId, InletIdx)> {
         edges
             .iter()
-            .filter(|e| e.src_node == NodeId::from_untyped(r_node) && e.src_outlet == j)
-            .map(|e| (e.dst_node.untyped(), e.dst_inlet))
+            .filter(|e| e.src_node == r_node && e.src_outlet == j)
+            .map(|e| (e.dst_node, e.dst_inlet))
             .collect()
     };
     // A child edge into a PLAIN outlet j becomes the parent's edges out of outlet j.
-    let expand_dst = |d: usize, di: InletIdx| -> Vec<(usize, InletIdx)> {
+    let expand_dst = |d: NodeId, di: InletIdx| -> Vec<(NodeId, InletIdx)> {
         match outlets.iter().position(|&o| o == d) {
             Some(j) if !is_sig(d) => out_of(OutletIdx::new(j)),
             _ => vec![(d, di)],
@@ -755,31 +745,27 @@ pub(crate) fn splice_child_s5(
     let fed = |k: InletIdx| {
         edges
             .iter()
-            .any(|e| e.dst_node == NodeId::from_untyped(r_node) && e.dst_inlet == k)
+            .any(|e| e.dst_node == r_node && e.dst_inlet == k)
     };
     // Signal inlets the parent does not feed: dropped with their inner connections ([V7]).
-    let dead: Vec<usize> = inlets
+    let dead: Vec<NodeId> = inlets
         .iter()
         .enumerate()
         .filter(|(k, &il)| {
             is_sig(il)
                 && !fed(InletIdx::new(*k))
-                && !(pd
-                    && cp_edges
-                        .iter()
-                        .any(|e| e.dst_node == NodeId::from_untyped(il)))
+                && !(pd && cp_edges.iter().any(|e| e.dst_node == il))
         })
         .map(|(_, &il)| il)
         .collect();
     let mut child_edges: Vec<Edge> = Vec::new();
     for e in cp_edges {
-        let src_plain_inlet =
-            inlets.contains(&e.src_node.untyped()) && !is_sig(e.src_node.untyped());
-        if src_plain_inlet || dead.contains(&e.src_node.untyped()) {
+        let src_plain_inlet = inlets.contains(&e.src_node) && !is_sig(e.src_node);
+        if src_plain_inlet || dead.contains(&e.src_node) {
             continue;
         }
-        if is_sig(e.dst_node.untyped()) && inlets.contains(&e.dst_node.untyped()) {
-            if !dead.contains(&e.dst_node.untyped()) {
+        if is_sig(e.dst_node) && inlets.contains(&e.dst_node) {
+            if !dead.contains(&e.dst_node) {
                 child_edges.push(Edge {
                     dst_inlet: SIG_LET_INNER_INLET,
                     ..e.clone()
@@ -787,22 +773,22 @@ pub(crate) fn splice_child_s5(
             }
             continue;
         }
-        for (d, di) in expand_dst(e.dst_node.untyped(), e.dst_inlet) {
+        for (d, di) in expand_dst(e.dst_node, e.dst_inlet) {
             child_edges.push(Edge {
                 src_node: e.src_node,
                 src_outlet: e.src_outlet,
-                dst_node: NodeId::from_untyped(d),
+                dst_node: d,
                 dst_inlet: di,
             });
         }
     }
     let mut new_edges: Vec<Edge> = Vec::new();
     for e in edges {
-        if e.src_node == NodeId::from_untyped(r_node) {
+        if e.src_node == r_node {
             if let Some(&ol) = outlets.get(e.src_outlet.index()) {
                 if is_sig(ol) {
                     new_edges.push(Edge {
-                        src_node: NodeId::from_untyped(ol),
+                        src_node: ol,
                         src_outlet: OutletIdx::new(0),
                         dst_node: e.dst_node,
                         dst_inlet: e.dst_inlet,
@@ -811,25 +797,22 @@ pub(crate) fn splice_child_s5(
             }
             continue; // a plain outlet's edges come from the child's edges into it
         }
-        if e.dst_node == NodeId::from_untyped(r_node) {
+        if e.dst_node == r_node {
             if let Some(&il) = inlets.get(e.dst_inlet.index()) {
                 if is_sig(il) {
                     new_edges.push(Edge {
                         src_node: e.src_node,
                         src_outlet: e.src_outlet,
-                        dst_node: NodeId::from_untyped(il),
+                        dst_node: il,
                         dst_inlet: InletIdx::new(0),
                     });
                 } else {
-                    for ce in cp_edges
-                        .iter()
-                        .filter(|c| c.src_node == NodeId::from_untyped(il))
-                    {
-                        for (d, di) in expand_dst(ce.dst_node.untyped(), ce.dst_inlet) {
+                    for ce in cp_edges.iter().filter(|c| c.src_node == il) {
+                        for (d, di) in expand_dst(ce.dst_node, ce.dst_inlet) {
                             new_edges.push(Edge {
                                 src_node: e.src_node,
                                 src_outlet: e.src_outlet,
-                                dst_node: NodeId::from_untyped(d),
+                                dst_node: d,
                                 dst_inlet: di,
                             });
                         }
@@ -841,7 +824,7 @@ pub(crate) fn splice_child_s5(
         new_edges.push(e.clone());
     }
     new_edges.extend(child_edges);
-    let drop: Vec<usize> = inlets
+    let drop: Vec<NodeId> = inlets
         .iter()
         .chain(outlets.iter())
         .filter(|&&i| !is_sig(i) || dead.contains(&i))
@@ -944,11 +927,11 @@ pub(crate) fn let_msg_kind(compat: CompatMode, n: &Node, o: OutletIdx) -> LetMsg
 /// the control layer refuses it by name. Lets are visited in index order, so an outer let's forwarded messages
 /// reach an inner let already rewired.
 pub fn pd_sig_let_messages(p: &mut Patch) {
-    let mut lets: Vec<usize> = p
+    let mut lets: Vec<NodeId> = p
         .nodes
         .iter()
         .filter(|n| n.name == SIG_LET_IN)
-        .map(|n| n.index.untyped())
+        .map(|n| n.index)
         .collect();
     lets.sort_unstable();
     for l in lets {
@@ -956,7 +939,7 @@ pub fn pd_sig_let_messages(p: &mut Patch) {
         let mut sig = false;
         let mut ctl: Vec<(usize, LetMsgKind)> = Vec::new();
         for (i, e) in p.edges.iter().enumerate() {
-            if e.dst_node != NodeId::from_untyped(l) {
+            if e.dst_node != l {
                 continue;
             }
             let Some(s) = src_of(p, e) else { continue };
@@ -966,18 +949,18 @@ pub fn pd_sig_let_messages(p: &mut Patch) {
                 ctl.push((i, let_msg_kind(p.compat, &s, e.src_outlet)));
             }
         }
-        let fwd: Vec<(usize, InletIdx)> = p
+        let fwd: Vec<(NodeId, InletIdx)> = p
             .edges
             .iter()
-            .filter(|e| e.src_node == NodeId::from_untyped(l) && e.src_outlet == OutletIdx::new(1))
-            .map(|e| (e.dst_node.untyped(), e.dst_inlet))
+            .filter(|e| e.src_node == l && e.src_outlet == OutletIdx::new(1))
+            .map(|e| (e.dst_node, e.dst_inlet))
             .collect();
         if !fwd.is_empty() && ctl.iter().any(|c| c.1 == LetMsgKind::Any) {
             continue;
         }
         let mut edges = Vec::with_capacity(p.edges.len());
         for (i, e) in p.edges.iter().enumerate() {
-            if e.src_node == NodeId::from_untyped(l) && e.src_outlet == OutletIdx::new(1) {
+            if e.src_node == l && e.src_outlet == OutletIdx::new(1) {
                 continue;
             }
             match ctl.iter().find(|c| c.0 == i).map(|c| c.1) {
@@ -985,7 +968,7 @@ pub fn pd_sig_let_messages(p: &mut Patch) {
                 Some(LetMsgKind::NoFloat) => edges.extend(fwd.iter().map(|&(d, di)| Edge {
                     src_node: e.src_node,
                     src_outlet: e.src_outlet,
-                    dst_node: NodeId::from_untyped(d),
+                    dst_node: d,
                     dst_inlet: di,
                 })),
                 Some(_) if !sig => edges.push(Edge {
@@ -997,11 +980,7 @@ pub fn pd_sig_let_messages(p: &mut Patch) {
         }
         p.edges = edges;
         if !sig && !ctl.is_empty() {
-            if let Some(n) = p
-                .nodes
-                .iter_mut()
-                .find(|n| n.index == NodeId::from_untyped(l))
-            {
+            if let Some(n) = p.nodes.iter_mut().find(|n| n.index == l) {
                 n.name = "sig~".to_string();
                 n.args = vec![Arg::Num(0.0)];
             }
@@ -1155,17 +1134,17 @@ fn parse_nested(text: &str) -> Result<Option<Patch>, ParseError> {
 }
 
 /// Parse one canvas (its records as a standalone patch), recursively flatten its
-/// children, and return it with global node indices (`base` + local ordinal).
+/// children, and return it with global node indices (the flattened canvas `canvas`'s, [`NodeId::in_canvas`]).
 fn flatten_frame(
     frames: &[Frame],
     fi: usize,
-    base: usize,
+    canvas: usize,
     next_base: &mut usize,
 ) -> Result<Patch, ParseError> {
     let f = &frames[fi];
     let text = f.recs.join(";\n") + ";\n";
     let local = parse_flat_opts(&text, true)?;
-    let g = |i: NodeId| NodeId::in_canvas(base / SUB_BASE, i.index());
+    let g = |i: NodeId| NodeId::in_canvas(canvas, i.index());
     let mut out = Patch {
         ignored_records: local.ignored_records,
         ..Patch::default()
@@ -1192,22 +1171,22 @@ fn flatten_frame(
         })
         .collect();
     // The restore nodes of this canvas, in order = its children, in order.
-    let restores: Vec<usize> = local
+    let restores: Vec<NodeId> = local
         .nodes
         .iter()
         .filter(|n| n.kind == NodeKind::Placeholder && n.name == "restore")
-        .map(|n| g(n.index).untyped())
+        .map(|n| g(n.index))
         .collect();
     for (r_node, &child) in restores.iter().zip(f.kids.iter()) {
         *next_base += 1;
-        let cbase = SUB_BASE * *next_base;
-        let cp = flatten_frame(frames, child, cbase, next_base)?;
+        let ccanvas = *next_base;
+        let cp = flatten_frame(frames, child, ccanvas, next_base)?;
         // The canvas tree as pdtree's flattening records it (a file with no abstraction: every child a sub-patch).
         out.pd_canvases.insert(
-            cbase / SUB_BASE,
+            ccanvas,
             PdCanvas {
-                parent: base / SUB_BASE,
-                ordinal: *r_node - base,
+                parent: canvas,
+                ordinal: r_node.ordinal(),
                 abstraction: false,
             },
         );
@@ -1215,48 +1194,41 @@ fn flatten_frame(
             .extend(cp.pd_canvases.iter().map(|(k, v)| (*k, *v)));
         // inlet / outlet objects of the child's own canvas, sorted by x (stable).
         // inlet / inlet~ share ONE x-ordered let sequence (PdGraph.add_object [L2]).
-        let lets = |names: &[&str]| -> Vec<usize> {
-            let mut v: Vec<(i64, usize)> = cp
+        let lets = |names: &[&str]| -> Vec<NodeId> {
+            let mut v: Vec<(i64, NodeId)> = cp
                 .nodes
                 .iter()
                 .filter(|n| {
                     n.kind == NodeKind::Object
                         && names.contains(&n.name.as_str())
-                        && n.index.canvas() == cbase / SUB_BASE
+                        && n.index.canvas() == ccanvas
                 })
-                .map(|n| (frames[child].meta[n.index.ordinal()].0, n.index.untyped()))
+                .map(|n| (frames[child].meta[n.index.ordinal()].0, n.index))
                 .collect();
             v.sort_by_key(|p| p.0);
             v.into_iter().map(|p| p.1).collect()
         };
         let inlets = lets(&["inlet", "inlet~"]);
         let outlets = lets(&["outlet"]);
-        let sig_inlet = |i: usize| {
-            cp.nodes
-                .iter()
-                .any(|n| n.index == NodeId::from_untyped(i) && n.name == "inlet~")
-        };
-        let sig_src = |i: usize| {
+        let sig_inlet = |i: NodeId| cp.nodes.iter().any(|n| n.index == i && n.name == "inlet~");
+        let sig_src = |i: NodeId| {
             out.nodes
                 .iter()
                 .chain(cp.nodes.iter())
-                .any(|n| n.index == NodeId::from_untyped(i) && sig_src_node(n))
+                .any(|n| n.index == i && sig_src_node(n))
         };
         let (spliced, keep) = splice_child(
             &edges, &cp.edges, *r_node, &inlets, &outlets, &sig_inlet, &sig_src,
         );
         edges = spliced;
-        let drop: Vec<usize> = inlets
+        let drop: Vec<NodeId> = inlets
             .iter()
             .chain(outlets.iter())
             .filter(|i| !keep.contains(i))
             .copied()
             .collect();
-        out.nodes.extend(
-            cp.nodes
-                .into_iter()
-                .filter(|n| !drop.contains(&n.index.untyped())),
-        );
+        out.nodes
+            .extend(cp.nodes.into_iter().filter(|n| !drop.contains(&n.index)));
         out.nesting.extend(cp.nesting);
         out.nonfinite_args.extend(cp.nonfinite_args);
         out.ignored_records += cp.ignored_records;
@@ -1274,7 +1246,7 @@ fn parse_flat(text: &str) -> Result<Patch, ParseError> {
 /// `@hv_obj <type>`; in a flat parse it stays a `restore` placeholder).
 fn parse_flat_opts(text: &str, nested: bool) -> Result<Patch, ParseError> {
     let mut patch = Patch::default();
-    let mut node_index: usize = 0;
+    let mut node_index = NodeId::new(0);
     let mut saw_canvas = false;
 
     // Records are ';'-terminated. Split on every unescaped ';' (an
@@ -1346,11 +1318,9 @@ fn parse_flat_opts(text: &str, nested: bool) -> Result<Patch, ParseError> {
                         if toks.len() > 5 {
                             for (pos, t) in toks[5..].iter().enumerate() {
                                 if is_nonfinite_text(t) {
-                                    patch.nonfinite_args.push((
-                                        NodeId::new(node_index),
-                                        pos,
-                                        (*t).to_string(),
-                                    ));
+                                    patch
+                                        .nonfinite_args
+                                        .push((node_index, pos, (*t).to_string()));
                                 }
                             }
                         }
@@ -1388,13 +1358,13 @@ fn parse_flat_opts(text: &str, nested: bool) -> Result<Patch, ParseError> {
                             Vec::new()
                         };
                         patch.nodes.push(Node {
-                            index: NodeId::new(node_index),
+                            index: node_index,
                             kind: NodeKind::Object,
                             name,
                             args,
                             body,
                         });
-                        node_index += 1;
+                        node_index = node_index.succ();
                     }
                     "connect" => {
                         // #X connect <src-node> <src-outlet> <dst-node> <dst-inlet>
@@ -1436,13 +1406,13 @@ fn parse_flat_opts(text: &str, nested: bool) -> Result<Patch, ParseError> {
                             && HV_OBJ_COLLAPSED.contains(&toks[6]) =>
                     {
                         patch.nodes.push(Node {
-                            index: NodeId::new(node_index),
+                            index: node_index,
                             kind: NodeKind::Object,
                             name: format!("@hv_obj {}", toks[6]),
                             args: Vec::new(),
                             body: Vec::new(),
                         });
-                        node_index += 1;
+                        node_index = node_index.succ();
                     }
                     other => {
                         // Every OTHER `#X <class>` record is NODE-CREATING and
@@ -1456,7 +1426,7 @@ fn parse_flat_opts(text: &str, nested: bool) -> Result<Patch, ParseError> {
                         // `#X connect` resolve to the correct endpoints in a
                         // mixed-node patch.
                         patch.nodes.push(Node {
-                            index: NodeId::new(node_index),
+                            index: node_index,
                             kind: NodeKind::Placeholder,
                             name: other.to_string(),
                             args: Vec::new(),
@@ -1471,7 +1441,7 @@ fn parse_flat_opts(text: &str, nested: bool) -> Result<Patch, ParseError> {
                                 Vec::new()
                             },
                         });
-                        node_index += 1;
+                        node_index = node_index.succ();
                     }
                 }
             }
@@ -1869,9 +1839,9 @@ mod sigctl_front_tests {
             .iter()
             .map(|e| {
                 (
-                    e.src_node.untyped(),
+                    e.src_node.index(),
                     e.src_outlet.index(),
-                    e.dst_node.untyped(),
+                    e.dst_node.index(),
                     e.dst_inlet.index(),
                 )
             })
@@ -1931,7 +1901,7 @@ mod sigctl_front_tests {
         assert!(p
             .nodes
             .iter()
-            .any(|n| n.name == "inlet~" && n.index == NodeId::from_untyped(b)));
+            .any(|n| n.name == "inlet~" && n.index == NodeId::new(b)));
         assert_eq!(
             crate::pdtree::parse_patch_file("s.pd", &t).map(|q| edges(&q)),
             Ok(e)

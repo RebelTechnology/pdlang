@@ -60,7 +60,7 @@ fn wires(p: &Patch) -> Vec<String> {
     let at = |i: usize| {
         p.nodes
             .iter()
-            .find(|n| n.index == NodeId::from_untyped(i))
+            .find(|n| n.index == NodeId::new(i))
             .map(name)
             .unwrap_or_default()
     };
@@ -69,9 +69,9 @@ fn wires(p: &Patch) -> Vec<String> {
         .map(|e| {
             format!(
                 "{}:{} -> {}:{}",
-                at(e.src_node.untyped()),
+                at(e.src_node.index()),
                 e.src_outlet,
-                at(e.dst_node.untyped()),
+                at(e.dst_node.index()),
                 e.dst_inlet
             )
         })

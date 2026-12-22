@@ -26,6 +26,7 @@
 use pdlang_front::diag::{Code, Diag, Severity, ARG_NOT_A_NUMBER};
 use pdlang_front::expr::Loc;
 use pdlang_front::ids::InletIdx;
+use pdlang_front::ids::NodeId;
 use pdlang_front::pdtree::{PdFile, Place};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -496,13 +497,13 @@ pub(crate) struct Where<'a> {
     /// The box of each node of the loaded patch, in whichever file and canvas it is ([`LoadInfo::places`]).
     ///
     /// [`LoadInfo::places`]: pdlang_front::pdtree::LoadInfo::places
-    pub(crate) places: &'a BTreeMap<usize, Place>,
+    pub(crate) places: &'a BTreeMap<NodeId, Place>,
 }
 
 /// `node N` -> `object M` for every node number with a place in the canvas of node `at` (the box the diagnostic is
 /// placed at: one flattened canvas, `SUB_BASE` numbers each), `M` its box's ordinal there; any other `node N` (a
 /// box of another canvas, which `object M` would not say) is left as it is.
-fn objects_for_places(msg: &str, places: &BTreeMap<usize, Place>, at: usize) -> String {
+fn objects_for_places(msg: &str, places: &BTreeMap<NodeId, Place>, at: usize) -> String {
     let sub = pdlang_front::pdparse::SUB_BASE;
     let mut out = String::new();
     let mut rest = msg;
@@ -515,7 +516,7 @@ fn objects_for_places(msg: &str, places: &BTreeMap<usize, Place>, at: usize) -> 
             .parse::<usize>()
             .ok()
             .filter(|n| n / sub == at / sub)
-            .and_then(|n| places.get(&n))
+            .and_then(|n| places.get(&NodeId::from_untyped(n)))
         {
             Some(p) => {
                 out.push_str(&format!("object {}", p.ordinal));
@@ -827,7 +828,11 @@ impl Lead {
             .iter()
             .find(|&&(k, _)| k == n)
             .map(|&(_, m)| m)
-            .filter(|m| w.places.get(m).is_some_and(|p| p.class == "msg"))
+            .filter(|m| {
+                w.places
+                    .get(&NodeId::from_untyped(*m))
+                    .is_some_and(|p| p.class == "msg")
+            })
     }
 }
 
@@ -858,12 +863,12 @@ fn user_segment(seg: &str, w: &Where, lead: &Lead) -> (String, Option<(usize, St
     let h = node_refs(&text).into_iter().next().filter(|r| r.start == 0);
     if let (Some(h), Some((n, c))) = (h, &lead.head) {
         if let Some((_, ticks)) = h.class.as_ref().filter(|_| h.node == *n) {
-            let placed = w.places.get(n);
+            let placed = w.places.get(&NodeId::from_untyped(*n));
             if placed.is_none_or(|p| other_class(c, *ticks, p)) {
                 if let Some((m, x)) = lead
                     .inside
                     .as_ref()
-                    .filter(|(m, _)| w.places.contains_key(m))
+                    .filter(|(m, _)| w.places.contains_key(&NodeId::from_untyped(*m)))
                 {
                     // The box the expansion replaced: the note is the reference.
                     let note = format!(" (inside `{}`, node {})", x, m);
@@ -889,8 +894,8 @@ fn user_segment(seg: &str, w: &Where, lead: &Lead) -> (String, Option<(usize, St
     }
     // A later `` `s` `` with no box, a send made of a message box's `;` part (a user's `s` box is placed).
     for r in node_refs(&text).into_iter().filter(|r| r.start > 0).rev() {
-        let sent =
-            matches!(&r.class, Some((c, true)) if c == "s") && !w.places.contains_key(&r.node);
+        let sent = matches!(&r.class, Some((c, true)) if c == "s")
+            && !w.places.contains_key(&NodeId::from_untyped(r.node));
         if let Some(m) = sent.then(|| lead.part_box(r.node, w)).flatten() {
             text.replace_range(r.start..r.end, &class_ref("msg", true, m));
         }
@@ -1083,11 +1088,14 @@ impl<'a> CauseFields<'a> {
     fn place<'p>(self, t: usize, w: &Where<'p>) -> Option<(usize, &'p Place)> {
         let (n, p) = match (self.head, self.edge) {
             (Some((n, class)), _) => {
-                let placed = w.places.get(&n);
+                let placed = w.places.get(&NodeId::from_untyped(n));
                 match placed {
                     Some(p) if p.class == class => (n, p),
                     _ if self.user => match self.inside.and_then(|(m, x)| {
-                        w.places.get(&m).filter(|p| p.class == x).map(|p| (m, p))
+                        w.places
+                            .get(&NodeId::from_untyped(m))
+                            .filter(|p| p.class == x)
+                            .map(|p| (m, p))
                     }) {
                         Some(b) => b,
                         None => (n, placed.filter(|p| other_class(class, true, p))?),
@@ -1099,7 +1107,7 @@ impl<'a> CauseFields<'a> {
                 return [src, dst]
                     .into_iter()
                     .filter(|&n| n != t)
-                    .find_map(|n| w.places.get(&n).map(|p| (n, p)));
+                    .find_map(|n| w.places.get(&NodeId::from_untyped(n)).map(|p| (n, p)));
             }
             (None, None) => return None,
         };
@@ -1149,7 +1157,7 @@ impl<'a> Fields<'a> {
 /// abstraction instance it is inside when the diagnostic's box is not in it.
 fn elsewhere(p: &Place, n: usize, w: &Where, file: &str, at: Option<usize>) -> String {
     let sub = pdlang_front::pdparse::SUB_BASE;
-    let here = at.and_then(|a| w.places.get(&a).map(|q| (a, q)));
+    let here = at.and_then(|a| w.places.get(&NodeId::from_untyped(a)).map(|q| (a, q)));
     let same = match here {
         Some((a, _)) => a / sub == n / sub,
         None => p.file == file && p.canvas_path.is_empty() && p.instances.is_empty(),
@@ -1186,7 +1194,7 @@ fn user_objects(text: &str, w: &Where, file: &str, at: Option<usize>) -> String 
         last = r.end;
         // A root canvas node number is its box's ordinal, also for a box with no place (a sub-patch's box).
         let sub = pdlang_front::pdparse::SUB_BASE;
-        let obj = match w.places.get(&r.node) {
+        let obj = match w.places.get(&NodeId::from_untyped(r.node)) {
             Some(p) => Some(format!(
                 "object {}{}",
                 p.ordinal,
@@ -1255,11 +1263,13 @@ fn at_record(name: &str, p: &Place) -> bool {
 
 /// Whether node `n` is placed at an `#X obj` box (not a message or atom box, nor an unread record).
 pub(crate) fn is_object_box(w: &Where, n: usize) -> bool {
-    w.places.get(&n).is_some_and(|p| !non_object(p))
+    w.places
+        .get(&NodeId::from_untyped(n))
+        .is_some_and(|p| !non_object(p))
 }
 
 /// The places of `#X obj` boxes only.
-pub(crate) fn object_places(w: &Where) -> BTreeMap<usize, Place> {
+pub(crate) fn object_places(w: &Where) -> BTreeMap<NodeId, Place> {
     w.places
         .iter()
         .filter(|(_, p)| !non_object(p))
@@ -1275,7 +1285,7 @@ pub(crate) fn object_places(w: &Where) -> BTreeMap<usize, Place> {
 fn acting_on(mut d: Diagnostic, raw: Diagnostic, w: &Where) -> Diagnostic {
     d.node = raw.node.or(d
         .node
-        .filter(|&n| w.places.contains_key(&n) && !is_object_box(w, n)));
+        .filter(|&n| w.places.contains_key(&NodeId::from_untyped(n)) && !is_object_box(w, n)));
     d.trigger = raw.trigger;
     d
 }
@@ -1343,7 +1353,7 @@ fn lowering_at(msg: &str, f: Fields, w: &Where) -> Diagnostic {
                         && p.canvas_path.is_empty()
                         && p.instances.is_empty()
                 })
-                .map(|(&n, _)| n);
+                .map(|(&n, _)| n.untyped());
             d = d.note(format!(
                 "object {} at canvas position ({}, {})",
                 it.ordinal,
@@ -1353,7 +1363,7 @@ fn lowering_at(msg: &str, f: Fields, w: &Where) -> Diagnostic {
         } else if let Some((&n, p)) = w.places.iter().find(|(_, p)| p.class == cls) {
             // none in the root canvas: the first box of the class in a sub-patch or an abstraction
             d = at_place(d, w, p);
-            d.node = Some(n);
+            d.node = Some(n.untyped());
             d = d.note(format!(
                 "object {} at canvas position ({}, {}){}",
                 p.ordinal,
@@ -1440,7 +1450,7 @@ fn lowering_at(msg: &str, f: Fields, w: &Where) -> Diagnostic {
         // (an inserted node has no place).
         if let Some(p) = w
             .places
-            .get(&n)
+            .get(&NodeId::from_untyped(n))
             .filter(|p| p.class == named && (!w.flat || non_object(p)))
         {
             d.message = objects_for_places(first, w.places, n);
@@ -1507,8 +1517,13 @@ pub(crate) fn wants_queue_cause(e: &Diag) -> bool {
 /// the connection it is about (`f.edge_src`).
 fn queue_cause_first(trigger: &str, cause: &str, f: Fields, w: &Where) -> Option<Diagnostic> {
     let (t, q) = match (f.head, f.edge_src) {
-        (Some((t, c)), _) => (t, w.places.get(&t).filter(|p| p.class == c)?),
-        (None, Some(t)) => (t, w.places.get(&t)?),
+        (Some((t, c)), _) => (
+            t,
+            w.places
+                .get(&NodeId::from_untyped(t))
+                .filter(|p| p.class == c)?,
+        ),
+        (None, Some(t)) => (t, w.places.get(&NodeId::from_untyped(t))?),
         (None, None) => return None,
     };
     let (n, p) = f.cause.place(t, w)?;
@@ -1771,7 +1786,7 @@ pub(crate) fn from_warning(
         // sub-patch or an abstraction gets the notes that say where it is.
         if let Some(p) = at
             .places
-            .get(&n)
+            .get(&NodeId::from_untyped(n))
             .filter(|p| class.as_deref() == Some(p.class.as_str()))
         {
             d.message = objects_for_places(msg, at.places, n);
@@ -1785,7 +1800,7 @@ pub(crate) fn from_warning(
     if let (true, Some(n)) = (at.flat, node) {
         if let Some(p) = at
             .places
-            .get(&n)
+            .get(&NodeId::from_untyped(n))
             .filter(|p| at_record(w.name, p) && class.as_deref() == Some(p.class.as_str()))
         {
             d.message = objects_for_places(msg, at.places, n);
@@ -1803,7 +1818,7 @@ pub(crate) fn from_warning(
         }
     }
     let d = user_boxes(d, at, placed);
-    match node.and_then(|n| at.places.get(&n)) {
+    match node.and_then(|n| at.places.get(&NodeId::from_untyped(n))) {
         Some(p) if w.name == pdlang_control::control::warn::UNEXPOSED_RECEIVE => {
             match w.receive.as_deref() {
                 Some(name) => written_receive(d, name, p),
