@@ -1055,10 +1055,10 @@ pub struct QueuePlan {
     /// The message-driven `osc~` (control on its frequency inlet) the queue drives, as
     /// (node, state cell): the cell holds the i32 phase increment (init: the creation arg's, written by
     /// the signal lowering's init). Empty on every earlier queue plan.
-    pub osc_cells: Vec<(usize, CellId)>,
+    pub osc_cells: Vec<(NodeId, CellId)>,
     /// The nodes of `osc_cells` that are a `phasor~` (`__phasor_k~f`, no cosine stage); the
     /// cell is the same i32 increment. Empty on every earlier queue plan.
-    pub phasor_nodes: Vec<usize>,
+    pub phasor_nodes: Vec<NodeId>,
     /// The state cells that hold a `__random`'s u32 state as BITS (their init value is
     /// written by bits, never through a float constant). Empty on every earlier queue plan.
     pub rand_cells: Vec<CellId>,
@@ -1093,7 +1093,7 @@ pub struct QueuePlan {
     /// The `osc~`s whose phase the queue sets, as (node, first of its two cells: the u32
     /// phase as bits, a pending flag); each sample, after its due messages, a set flag copies the bits into the
     /// oscillator's phase and clears. Empty on every earlier plan.
-    pub phase_cells: Vec<(usize, CellId)>,
+    pub phase_cells: Vec<(NodeId, CellId)>,
     /// The queue-driven `vcf~` q, as (node, first of its four cells: min~ right, invq, ampcorrect,
     /// the stored q), initialised to the creation q's folded chain; the signal reads the first three each sample
     /// after its due messages. Empty on every earlier plan.

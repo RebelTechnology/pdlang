@@ -1956,11 +1956,7 @@ pub(super) fn queue_plan_with_signal_cells(patch: &Patch, q: QueuePlan) -> Contr
         .iter()
         .map(|(node, c)| (NodeId::from_untyped(*node), q.cells[(*c).index()]))
         .collect();
-    let oscs = q
-        .osc_cells
-        .iter()
-        .map(|(node, _)| NodeId::from_untyped(*node))
-        .collect();
+    let oscs = q.osc_cells.iter().map(|(node, _)| *node).collect();
     ControlPlan {
         queue: Some(q),
         sigs,

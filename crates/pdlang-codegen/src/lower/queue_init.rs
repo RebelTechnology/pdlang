@@ -1088,7 +1088,7 @@ pub(super) fn q_phase_driven(srp: &SendRecvPlan, node: NodeId) -> bool {
     srp.ctl
         .as_ref()
         .and_then(|c| c.queue.as_ref())
-        .map(|q| q.phase_cells.iter().any(|(n, _)| *n == node.untyped()))
+        .map(|q| q.phase_cells.iter().any(|(n, _)| *n == node))
         .unwrap_or(false)
 }
 

@@ -98,7 +98,7 @@ struct SharedPlan {
 
 type PassSide<'r> = (
     &'r Vec<(usize, CellId)>,
-    &'r Vec<(usize, CellId)>,
+    &'r Vec<(NodeId, CellId)>,
     &'r Vec<QEnv>,
     &'r Vec<QSnap>,
 );
@@ -953,7 +953,7 @@ type BqMeta = HashMap<usize, (u32, Vec<usize>)>;
 type BqPass<'q> = (
     QSim<'q>,
     Vec<(usize, CellId)>,
-    Vec<(usize, CellId)>,
+    Vec<(NodeId, CellId)>,
     Vec<QEnv>,
     Vec<QSnap>,
 );
@@ -2294,13 +2294,13 @@ fn bq_table_cells(sim: &mut QSim) {
 fn bq_sig_cells(
     patch: &Patch,
     sim: &mut QSim,
-) -> Result<(Vec<(usize, CellId)>, Vec<(usize, CellId)>), Diag> {
+) -> Result<(Vec<(usize, CellId)>, Vec<(NodeId, CellId)>), Diag> {
     let p = sim.p;
     // Every message-driven `sig~` / frequency-driven `osc~` (a control edge into it) gets
     // its state cell FIRST, in node order, so it exists even if no dispatch reaches it. Its init value:
     // the sig~'s arg; an osc~'s cell is a placeholder (its i32 increment is written by init).
     let mut sig_cells: Vec<(usize, CellId)> = Vec::new();
-    let mut osc_cells: Vec<(usize, CellId)> = Vec::new();
+    let mut osc_cells: Vec<(NodeId, CellId)> = Vec::new();
     let pd_osc_lo = pd_osc_lo_mode(patch);
     for n in &p.nodes {
         if !q_sig_target(p, n) {
@@ -2351,7 +2351,7 @@ fn bq_sig_cells(
         } else {
             let c = sim.cell(n.index, 0.0);
             sim.osc_cell.insert(n.index, c);
-            osc_cells.push((n.index.untyped(), c));
+            osc_cells.push((n.index, c));
             if pd_osc_lo && n.name == "osc~" {
                 // libpd mode's osc~ step has 11 bits below the i32
                 // increment (Pd's 2^-43-cycle grid): their cell follows (init writes it).
@@ -3674,7 +3674,7 @@ fn bq_ext_cells(
     patch: &Patch,
     sim: &QSim,
     sig_cells: &[(usize, CellId)],
-    osc_cells: &[(usize, CellId)],
+    osc_cells: &[(NodeId, CellId)],
     snaps: &[QSnap],
 ) -> HashSet<CellId> {
     let p = sim.p;
@@ -3691,10 +3691,7 @@ fn bq_ext_cells(
     }
     for (n, c) in osc_cells.iter() {
         // A libpd-mode osc~'s step has a second cell (its low 11 bits).
-        let osc = p
-            .node(NodeId::from_untyped(*n))
-            .map(|x| x.name == "osc~")
-            .unwrap_or(false);
+        let osc = p.node(*n).map(|x| x.name == "osc~").unwrap_or(false);
         span(
             &mut ext,
             *c,
@@ -4372,11 +4369,8 @@ fn bq_plan(
         .map(|(n, c)| ((*n).untyped(), *c))
         .collect();
     lop_cells.sort_unstable();
-    let mut phase_cells: Vec<(usize, CellId)> = sim
-        .phase_cell
-        .iter()
-        .map(|(n, c)| ((*n).untyped(), *c))
-        .collect();
+    let mut phase_cells: Vec<(NodeId, CellId)> =
+        sim.phase_cell.iter().map(|(n, c)| (*n, *c)).collect();
     phase_cells.sort_unstable();
     let mut vcf_cells: Vec<(usize, CellId)> = sim
         .vcf_cell
@@ -4424,14 +4418,10 @@ fn bq_plan(
         .map(|(n, v)| ((*n).untyped(), v.clone()))
         .collect();
     tabsel_names.sort_by_key(|(n, _)| *n);
-    let phasor_nodes: Vec<usize> = osc_cells
+    let phasor_nodes: Vec<NodeId> = osc_cells
         .iter()
         .map(|(n, _)| *n)
-        .filter(|n| {
-            p.node(NodeId::from_untyped(*n))
-                .map(|x| x.name == "phasor~")
-                .unwrap_or(false)
-        })
+        .filter(|n| p.node(*n).map(|x| x.name == "phasor~").unwrap_or(false))
         .collect();
     Ok(QueuePlan {
         cells: sim.cells,

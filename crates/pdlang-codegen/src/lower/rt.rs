@@ -4119,11 +4119,7 @@ pub(super) fn build_ctl_rt<'ctx>(
             .osc_cells
             .iter()
             .filter(|(node, _)| q.phasor_nodes.contains(node))
-            .filter(|(node, _)| {
-                slot_of(NodeId::from_untyped(*node))
-                    .map(|s| oscs[s].pd)
-                    .unwrap_or(false)
-            })
+            .filter(|(node, _)| slot_of(*node).map(|s| oscs[s].pd).unwrap_or(false))
             .map(|(_, c)| *c)
             .collect();
         build_queue_init(module, builder, st, sr, q, print_ctx, &pd_cells)
@@ -4133,7 +4129,7 @@ pub(super) fn build_ctl_rt<'ctx>(
     let queue = queue.map(|mut qr| {
         if let Some(q) = cp.queue.as_ref() {
             for (node, c) in &q.osc_cells {
-                if let Some(slot) = slot_of(NodeId::from_untyped(*node)) {
+                if let Some(slot) = slot_of(*node) {
                     if oscs[slot].f2sc.is_some() {
                         continue;
                     }
@@ -4143,7 +4139,7 @@ pub(super) fn build_ctl_rt<'ctx>(
                         .unwrap();
                     if q.phasor_nodes.contains(node) {
                         // A queue-driven phasor~ (sPhasor_k_init: the creation arg's increment).
-                        qr.phasor_words.push((NodeId::from_untyped(*node), slot, w));
+                        qr.phasor_words.push((*node, slot, w));
                     } else if q.pd_osc_lo {
                         // libpd mode's low-11-bit step cell starts at the
                         // slot's init steplo (word 2, stored by build.rs before this init).
@@ -4160,11 +4156,9 @@ pub(super) fn build_ctl_rt<'ctx>(
                         builder
                             .build_store(qwc(builder, qr.base, w + 1, "q.osclo"), lo)
                             .unwrap();
-                        qr.inc_words
-                            .push((NodeId::from_untyped(*node), slot, w, Some(w + 1)));
+                        qr.inc_words.push((*node, slot, w, Some(w + 1)));
                     } else {
-                        qr.inc_words
-                            .push((NodeId::from_untyped(*node), slot, w, None));
+                        qr.inc_words.push((*node, slot, w, None));
                     }
                 }
             }
@@ -4177,14 +4171,12 @@ pub(super) fn build_ctl_rt<'ctx>(
             // An osc~ / phasor~ whose phase the queue sets: its (value, flag) cells (both 0
             // at init). A pd-mode slot's value is the message's float (the queue's `phase_msg`).
             for (node, c) in &q.phase_cells {
-                if let Some(slot) = slot_of(NodeId::from_untyped(*node)) {
+                if let Some(slot) = slot_of(*node) {
                     let kind = if !oscs[slot].pd {
                         QPhase::Bits
-                    } else if q.phasor_nodes.contains(node)
-                        || cp.phasor_mode(NodeId::from_untyped(*node)).is_some()
-                    {
+                    } else if q.phasor_nodes.contains(node) || cp.phasor_mode(*node).is_some() {
                         QPhase::PdPhasor
-                    } else if super::pd_osc_1word_node(module, NodeId::from_untyped(*node)) {
+                    } else if super::pd_osc_1word_node(module, *node) {
                         QPhase::PdOsc1
                     } else {
                         QPhase::PdOsc
