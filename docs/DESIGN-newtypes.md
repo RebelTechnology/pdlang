@@ -1,6 +1,6 @@
 # DESIGN — index newtypes (`NodeId`, `InletIdx`, `OutletIdx`, `CellId`)
 
-Status: a census, the types and a build order; steps 1 (the types), 2 (`OutletIdx`), 3 (`InletIdx`), 4 (`CellId`) and 5 (the `NodeId` flip) are built, and of the node propagation steps 6a (the front end, with the readers of its places map), 6b (the codegen pipeline and the driver), 7 (control's schedule, less the declarations its maps share with the simulators and codegen), 8 (`control/desugar.rs`), 9 (`control/desugar/`), 10 (control's simulators, with the schedule's maps they take whole), 11 (control's libraries, `ext.rs` / `ext_q.rs` among them), 12 (`lower/resolve.rs`), 13 (`lower/eval*`, `lower/sigexpr*`, `lower/filters.rs`, `lower/switch.rs`) and 14 (`lower/unit*`, `lower/delay*`) (section 3). Every place the compiler's Rust carries the index of
+Status: a census, the types and a build order; steps 1 (the types), 2 (`OutletIdx`), 3 (`InletIdx`), 4 (`CellId`) and 5 (the `NodeId` flip) are built, and of the node propagation steps 6a (the front end, with the readers of its places map), 6b (the codegen pipeline and the driver), 7 (control's schedule, less the declarations its maps share with the simulators and codegen), 8 (`control/desugar.rs`), 9 (`control/desugar/`), 10 (control's simulators, with the schedule's maps they take whole), 11 (control's libraries, `ext.rs` / `ext_q.rs` among them), 12 (`lower/resolve.rs`), 13 (`lower/eval*`, `lower/sigexpr*`, `lower/filters.rs`, `lower/switch.rs`) and 14 (`lower/unit*`, `lower/delay*`) (section 3), and of step 15's seams 15a (`ControlPlan`'s `line~`, `phasor~`, `osc~` and `sig~` lists and `SigCtl::snaps`). Every place the compiler's Rust carries the index of
 a node, an inlet, an outlet or a run-time queue cell as a bare `usize` / `u32` is counted below, by crate, by kind and
 by the shape that carries it, so that the four index newtypes of `docs/ARCHITECTURE.md` 3.2 row O16 (R1.4 entity ids,
 R2.4) can be built one behaviour-preserving step at a time. Measured on the tree of 2026-12-20.
@@ -1091,13 +1091,38 @@ bridge-script step is regenerated on a newer base rather than rebased: rerun the
    27,924 and 1,434 compiles), `cargo test` the base's count (4,598 passed, 9 ignored), `cargo clippy --all-targets`
    and `cargo fmt --check` clean, no allow added.
 
+   **Seam step 15a built** (the first control-to-codegen seam: what codegen reads of `ControlPlan`'s lists and
+   `SigCtl`): `ControlPlan::lines`, `phasors`, `oscs` and `sigs` and `SigCtl::snaps` hold `NodeId`. A hand-read site
+   list typed 12 declarations: the five fields, their writers (`bmc_assemble`'s `line~` and `phasor~` lists,
+   `bmc_osc_sigs`' return and lists, the queue route's `queue_signal_phasors`) and `ControlPlan::phasor_mode`'s node.
+   Then the script: 4 runs (66 edits: `plan.rs` 10, `params.rs` 4, codegen's `lower/rt.rs` 22, `lower/build.rs` 12,
+   `lower/resolve.rs` 8, control's tests 10), the last, `--reverse`, clean with no edit; the hand edits: the
+   `SigCtl` literal takes the ordered list whole, two identity maps the bridges' removal left (the `phasor~` map's
+   `collect`, `GroupTargets::lines`' copy) and a test's tuple literal. Codegen's readers (`resolve_osc`,
+   `resolve_phasor`, `resolve_sig`, `bgm_sigctl`, `bgm_osc_slots`, `carrier_driven`, `build_ctl_rt`'s cell lists)
+   lost their bridges; `lower/unit/region.rs` and `lower/abi.rs` read codegen's own cell layouts, already `NodeId`,
+   and did not change. Left `usize`, each a seam named at its bridge: the `QueuePlan` lists (`sig_cells`,
+   `osc_cells`, `phase_cells`; the queue plans' fill in `params.rs` and `plan.rs`, `build_ctl_rt`'s phase kinds),
+   `CtlOp`'s `line~` nodes (`build_ctl_rt`'s three line lookups; `CtlOp`'s lifted lists with them),
+   `ThrPlan::node` (read by `lower/queue_init.rs` too), `Sim::snap_k`'s key (the simulator's) and
+   `ControlPlan::no_host_input` (the queue builder's, unchanged). `permanent` (on the files the step's diff edits)
+   renamed none: those files' bridges left are other declarations' seams and the tests' integers. No sentinel
+   reaches the five lists (the grep's `usize::MAX` lines are positions and `pd_bind_serial`'s serials). The bridge
+   lines (base / after): `plan.rs` 21 / 18, `params.rs` 7 / 8, `timed.rs` 7 / 7, `lower/build.rs` 29 / 24,
+   `lower/resolve.rs` 22 / 18, `lower/rt.rs` 26 / 23, the tests 35 / 35. Measured: the diff check with the bridges
+   erased on both sides 203 diff lines in 9 files, the declared types, the two identity maps and the tests' node
+   literals. The release irdiffs against the base in hvcc, libpd and pdlang mode `differing=0` (4,817, 6,333 and
+   6,293 comparisons), the error-text comparison 0 differing, 0 timeout and 0 panicking (27,924, 27,924 and 1,434
+   compiles), `cargo test` the base's count (4,598 passed, 9 ignored), `cargo clippy --all-targets` and `cargo fmt
+   --check` clean, no allow added.
+
    The seams left for step 15, crate-wide (`git grep -c 'from_untyped(\|\.untyped()'` over `crates/` and `src/`,
-   every newtype's bridges): 666 lines in 82 files (777 in 94 before step 6a), 541 of them in 46 non-test files;
-   by crate the control crate 434, codegen 178, the driver 46, the front end 6 (`ids.rs` and its tests, the bridge
-   pair's own), the root crate 2. The largest: `build_queue.rs` 75, `lower/delay.rs` 48, `qsim.rs` 35,
-   `driver/diag.rs` 33, `t4.rs` 29, `lower/build.rs` 29, `desugar/sigscalar_tests.rs` 28, `lower/rt.rs` 26,
-   `lower/resolve.rs` 22, `plan.rs` 21, `bounds.rs` 21. The families they meet: what codegen reads of control's
-   plans (`CtlOp`'s nodes, `ControlPlan`'s oscillator, signal, phasor and lifted lists, `SigCtl::snaps`, the
+   every newtype's bridges): 652 lines in 82 files (666 before step 15a, 777 in 94 before step 6a), 527 of them in
+   46 non-test files; by crate the control crate 432, codegen 166, the driver 46, the front end 6 (`ids.rs` and its
+   tests, the bridge pair's own), the root crate 2. The largest: `build_queue.rs` 75, `lower/delay.rs` 48,
+   `qsim.rs` 35, `driver/diag.rs` 33, `t4.rs` 29, `desugar/sigscalar_tests.rs` 27, `lower/build.rs` 24,
+   `lower/rt.rs` 23, `bounds.rs` 21, `plan.rs` 18, `symvals.rs` 18, `lower/resolve.rs` 18. The families they meet:
+   what codegen reads of control's plans (`CtlOp`'s nodes and lifted lists, `ThrPlan::node`, the
    `QueuePlan` lists, `pd_mtab_send_key`, `GuiBox::node` and `host.rs`' listed GUI boxes), the queue builder's fold
    lists and walk records (`build_queue.rs`), the delay DSP walk (`lower/delay.rs`, `sendrecv.rs`' position), the
    unit and ext plans (`lower/unit/ext.rs`, `unit.rs`, `unit/region.rs`, `sigexpr.rs`), the driver's diagnostic

@@ -3692,7 +3692,7 @@ pub(super) fn build_ctl_rt<'ctx>(
             builder.build_store(m, zf).unwrap();
             let t = c("t", f32t.into());
             builder.build_store(t, zf).unwrap();
-            (NodeId::from_untyped(*node), [n, x, m, t])
+            (*node, [n, x, m, t])
         })
         .collect();
     // Rule L: a pd-mode line~'s three more cells, all zero (Pd's
@@ -3717,12 +3717,12 @@ pub(super) fn build_ctl_rt<'ctx>(
         .phasors
         .iter()
         .filter(|(_, m)| *m == PhasorMode::Control)
-        .filter_map(|(node, _)| slot_of(NodeId::from_untyped(*node)).map(|s| (*node, s)))
+        .filter_map(|(node, _)| slot_of(*node).map(|s| (*node, s)))
         .enumerate()
         .map(|(i, (node, slot))| {
             let p = st.alloc(builder, i32t.into(), &format!("kph{}_inc", i));
             builder.build_store(p, oscs[slot].inc).unwrap();
-            (NodeId::from_untyped(node), slot, p)
+            (node, slot, p)
         })
         .collect();
     // Appended after every static-schedule cell: additive layout: the
@@ -3733,7 +3733,7 @@ pub(super) fn build_ctl_rt<'ctx>(
         .iter()
         // A run-time queue plan's osc~ increments live in the queue's state cells.
         .filter(|_| cp.queue.is_none())
-        .filter_map(|node| slot_of(NodeId::from_untyped(*node)).map(|s| (*node, s)))
+        .filter_map(|node| slot_of(*node).map(|s| (*node, s)))
         // A signal-frequency osc~ (f2sc slot) is evaluated in
         // the graph walk (`Signal::OscSig`); only its phase messages apply here.
         .filter(|(_, s)| oscs[*s].f2sc.is_none())
@@ -3741,7 +3741,7 @@ pub(super) fn build_ctl_rt<'ctx>(
         .map(|(i, (node, slot))| {
             let p = st.alloc(builder, i32t.into(), &format!("kosc{}_inc", i));
             builder.build_store(p, oscs[slot].inc).unwrap();
-            (NodeId::from_untyped(node), slot, p)
+            (node, slot, p)
         })
         .collect();
     let sigs: Vec<(NodeId, PointerValue)> = cp
@@ -3755,7 +3755,7 @@ pub(super) fn build_ctl_rt<'ctx>(
             builder
                 .build_store(p, f32t.const_float(*v0 as f64))
                 .unwrap();
-            (NodeId::from_untyped(*node), p)
+            (*node, p)
         })
         .collect();
     let mut k: Vec<IntValue> = Vec::new();
@@ -3786,7 +3786,7 @@ pub(super) fn build_ctl_rt<'ctx>(
                     let line = cp
                         .lines
                         .iter()
-                        .position(|n| *n == node)
+                        .position(|n| *n == NodeId::from_untyped(node))
                         .expect("line~ cell");
                     if pd_line {
                         // Rule L: line_tilde_float (d_ctl.c:164-178): ms <= 0 is a jump; a
@@ -3820,7 +3820,7 @@ pub(super) fn build_ctl_rt<'ctx>(
                     let line = cp
                         .lines
                         .iter()
-                        .position(|n| *n == node)
+                        .position(|n| *n == NodeId::from_untyped(node))
                         .expect("line~ cell");
                     out.push(RtOp::Jump { line, v });
                 }
@@ -3828,7 +3828,7 @@ pub(super) fn build_ctl_rt<'ctx>(
                     let line = cp
                         .lines
                         .iter()
-                        .position(|n| *n == node)
+                        .position(|n| *n == NodeId::from_untyped(node))
                         .expect("line~ cell");
                     out.push(RtOp::Stop { line });
                 }
@@ -3899,7 +3899,7 @@ pub(super) fn build_ctl_rt<'ctx>(
     // init-time constants) here; each set's constants go to its tables.
     let shapes: Vec<Option<(Vec<GroupOp>, Vec<GroupConst>)>> = if cp.pd_ticks.is_some() {
         let gt = GroupTargets {
-            lines: cp.lines.iter().map(|&n| NodeId::from_untyped(n)).collect(),
+            lines: cp.lines.clone(),
             kph: kph.iter().map(|(n, s, _)| (*n, oscs[*s].pd)).collect(),
             kosc: kosc.iter().map(|(n, s, _)| (*n, oscs[*s].pd)).collect(),
             sigs: sigs.iter().map(|(n, _)| *n).collect(),
@@ -4180,7 +4180,9 @@ pub(super) fn build_ctl_rt<'ctx>(
                 if let Some(slot) = slot_of(NodeId::from_untyped(*node)) {
                     let kind = if !oscs[slot].pd {
                         QPhase::Bits
-                    } else if q.phasor_nodes.contains(node) || cp.phasor_mode(*node).is_some() {
+                    } else if q.phasor_nodes.contains(node)
+                        || cp.phasor_mode(NodeId::from_untyped(*node)).is_some()
+                    {
                         QPhase::PdPhasor
                     } else if super::pd_osc_1word_node(module, NodeId::from_untyped(*node)) {
                         QPhase::PdOsc1

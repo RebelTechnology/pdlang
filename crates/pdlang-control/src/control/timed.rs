@@ -662,7 +662,7 @@ pub struct SigCtl {
     /// The `snapshot~` nodes, in hvcc's signal-function order (their values feed
     /// `TAtom::Snap(k)` print atoms only). Several, all on the
     /// root canvas.
-    pub snaps: Vec<usize>,
+    pub snaps: Vec<NodeId>,
     pub thr: Option<ThrPlan>,
     /// Under -fcompat=libpd / pdlang (`patch.compat`), each snapshot~'s value cell
     /// holds the last sample of the last computed tick (Pd's `snapshot_tilde_perform`) and a bang reads it at once.

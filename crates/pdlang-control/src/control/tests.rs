@@ -296,8 +296,8 @@ fn sig_osc_ops_in_trigger_order() {
             },
         ]
     );
-    assert_eq!(p.oscs, vec![6]);
-    assert_eq!(p.sigs, vec![(5, 0.0)]);
+    assert_eq!(p.oscs, vec![NodeId::new(6)]);
+    assert_eq!(p.sigs, vec![(NodeId::new(5), 0.0)]);
     assert!(p.phasors.is_empty());
 }
 

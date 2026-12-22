@@ -1954,9 +1954,13 @@ pub(super) fn queue_plan_with_signal_cells(patch: &Patch, q: QueuePlan) -> Contr
     let sigs = q
         .sig_cells
         .iter()
-        .map(|(node, c)| (*node, q.cells[(*c).index()]))
+        .map(|(node, c)| (NodeId::from_untyped(*node), q.cells[(*c).index()]))
         .collect();
-    let oscs = q.osc_cells.iter().map(|(node, _)| *node).collect();
+    let oscs = q
+        .osc_cells
+        .iter()
+        .map(|(node, _)| NodeId::from_untyped(*node))
+        .collect();
     ControlPlan {
         queue: Some(q),
         sigs,
@@ -1971,7 +1975,7 @@ pub(super) fn queue_plan_with_signal_cells(patch: &Patch, q: QueuePlan) -> Contr
 /// format `f_`) -- the same `PhasorMode::Signal` lower lowers on the static path
 /// (FascinationMachine III's random_source.pd: `sig~` -> `phasor~`). In the pd modes a phase inlet the queue sets
 /// ([`q_phasor_phase_target`]) keeps that form. Node order.
-pub(super) fn queue_signal_phasors(patch: &Patch) -> Vec<(usize, PhasorMode)> {
+pub(super) fn queue_signal_phasors(patch: &Patch) -> Vec<(NodeId, PhasorMode)> {
     patch
         .nodes
         .iter()
@@ -1994,7 +1998,7 @@ pub(super) fn queue_signal_phasors(patch: &Patch) -> Vec<(usize, PhasorMode)> {
                             .unwrap_or(false)
                 })
         })
-        .map(|n| (n.index.untyped(), PhasorMode::Signal))
+        .map(|n| (n.index, PhasorMode::Signal))
         .collect()
 }
 

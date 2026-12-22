@@ -928,7 +928,7 @@ fn resolve_osc(
     let msg_driven = srp
         .ctl
         .as_ref()
-        .map(|c| c.oscs.contains(&src.index.untyped()))
+        .map(|c| c.oscs.contains(&src.index))
         .unwrap_or(false);
     // A SIGNAL on inlet 0 selects hvcc's signal-input
     // `__phasor~f` (HLangPhasor.reduce, format f_ / fc). Message edges into
@@ -1044,10 +1044,7 @@ fn resolve_phasor(
     //
     // A phasor~ driven by the static loadbang schedule
     // (`pdlang_control::control`) or by a signal on inlet 0 takes the arms below.
-    let mode = srp
-        .ctl
-        .as_ref()
-        .and_then(|c| c.phasor_mode(src.index.untyped()));
+    let mode = srp.ctl.as_ref().and_then(|c| c.phasor_mode(src.index));
     // A run-time-queue-driven phasor~ (control into its frequency inlet only,
     // control::q_phasor_target): its slot's inc is the creation arg's (sPhasor_k_init), the queue's cell
     // holds the live increment; pre-seeded each sample after the due messages (emit_block_loop).
@@ -1055,7 +1052,7 @@ fn resolve_phasor(
         && srp
             .ctl
             .as_ref()
-            .map(|c| c.queue.is_some() && c.oscs.contains(&src.index.untyped()))
+            .map(|c| c.queue.is_some() && c.oscs.contains(&src.index))
             .unwrap_or(false);
     if queue_driven {
         let freq = match src.args.first() {
@@ -1282,7 +1279,7 @@ fn resolve_sig(patch: &Patch, src: &pdparse::Node, srp: &SendRecvPlan) -> Result
     let msg_driven = srp
         .ctl
         .as_ref()
-        .map(|c| c.sigs.iter().any(|x| x.0 == src.index.untyped()))
+        .map(|c| c.sigs.iter().any(|x| x.0 == src.index))
         .unwrap_or(false);
     // _LICH_2LFO_GATER's `snapshot~ -> *~ right` var: a
     // queue-lowered `snapshot~` has a CONTROL outlet -- its float is a message scheduled for the next sample -- so

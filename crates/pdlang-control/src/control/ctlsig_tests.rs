@@ -351,7 +351,12 @@ fn a_metro_sets_a_signal_frequency_phasor_phase_in_the_pd_modes() {
         let plan = ControlPlan::build(&desugar_gui(&p))
             .unwrap_or_else(|e| panic!("{:?}: {}", mode, e))
             .expect("a plan");
-        assert_eq!(plan.phasor_mode(4), Some(PhasorMode::Signal), "{:?}", mode);
+        assert_eq!(
+            plan.phasor_mode(NodeId::new(4)),
+            Some(PhasorMode::Signal),
+            "{:?}",
+            mode
+        );
         let q = plan.queue.expect("a queue plan");
         assert_eq!(
             q.phase_cells.iter().map(|c| c.0).collect::<Vec<_>>(),

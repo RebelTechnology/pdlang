@@ -2460,7 +2460,7 @@ impl ControlPlan {
             }
         };
         Ok(Some(SigCtl {
-            snaps: snaps.iter().map(|n| n.untyped()).collect(),
+            snaps,
             thr,
             pd: patch.compat.rules().clock().is_pd(),
         }))
@@ -2528,7 +2528,13 @@ impl ControlPlan {
             sigctl,
             snap_k: sigctl_plan
                 .as_ref()
-                .map(|s| s.snaps.iter().enumerate().map(|(k, n)| (*n, k)).collect())
+                .map(|s| {
+                    s.snaps
+                        .iter()
+                        .enumerate()
+                        .map(|(k, n)| (n.untyped(), k))
+                        .collect()
+                })
                 .unwrap_or_default(),
             expr_args: HashMap::new(),
             meth_gen: HashMap::new(),
@@ -2565,16 +2571,13 @@ impl ControlPlan {
         let dispatches = Self::bmc_dispatches(&mut sim)?;
         // A pd-mode `list store` `send` on the static schedule is an in-patch sender of the names it reached.
         ls_sent.extend(sim.ls_sent_static.iter().cloned());
-        let lines: Vec<usize> = patch
+        let lines: Vec<NodeId> = patch
             .nodes
             .iter()
             .filter(|n| n.kind == NodeKind::Object && n.name == "line~")
-            .map(|n| n.index.untyped())
+            .map(|n| n.index)
             .collect();
-        let mut phasors: Vec<(usize, PhasorMode)> = phasor_mode
-            .into_iter()
-            .map(|(n, m)| (n.untyped(), m))
-            .collect();
+        let mut phasors: Vec<(NodeId, PhasorMode)> = phasor_mode.into_iter().collect();
         phasors.sort_unstable_by_key(|p| p.0);
         let (oscs, sigs) = Self::bmc_osc_sigs(patch)?;
         // pd mode delivers the static schedule on Pd's tick (only a plan
@@ -2727,7 +2730,7 @@ impl ControlPlan {
 
     /// The message-driven `osc~` / `sig~` lists (the oscs / sigs loop of `bmc_assemble`).
     #[allow(clippy::type_complexity)]
-    fn bmc_osc_sigs(patch: &Patch) -> Result<(Vec<usize>, Vec<(usize, f32)>), Diag> {
+    fn bmc_osc_sigs(patch: &Patch) -> Result<(Vec<NodeId>, Vec<(NodeId, f32)>), Diag> {
         // Message-driven sig~ / osc~ (a message edge from a firing
         // control source; an input-less bng carries nothing).
         let msg_driven = |i: NodeId| {
@@ -2739,14 +2742,14 @@ impl ControlPlan {
                         .unwrap_or(false)
             })
         };
-        let mut oscs: Vec<usize> = Vec::new();
-        let mut sigs: Vec<(usize, f32)> = Vec::new();
+        let mut oscs: Vec<NodeId> = Vec::new();
+        let mut sigs: Vec<(NodeId, f32)> = Vec::new();
         for n in &patch.nodes {
             if n.kind != NodeKind::Object || !msg_driven(n.index) {
                 continue;
             }
             match n.name.as_str() {
-                "osc~" => oscs.push(n.index.untyped()),
+                "osc~" => oscs.push(n.index),
                 "sig~" => {
                     let k = match n.args.as_slice() {
                         [] => 0.0,
@@ -2759,7 +2762,7 @@ impl ControlPlan {
                             .code(Code::BadArgument))
                         }
                     };
-                    sigs.push((n.index.untyped(), k));
+                    sigs.push((n.index, k));
                 }
                 _ => {}
             }
@@ -2768,7 +2771,7 @@ impl ControlPlan {
     }
 
     /// The drive mode of a `phasor~` node (`None`: no incoming edge).
-    pub fn phasor_mode(&self, node: usize) -> Option<PhasorMode> {
+    pub fn phasor_mode(&self, node: NodeId) -> Option<PhasorMode> {
         self.phasors.iter().find(|p| p.0 == node).map(|p| p.1)
     }
 
@@ -3223,7 +3226,7 @@ pub(super) fn queue_only_plan(patch: &Patch, q: super::QueuePlan) -> ControlPlan
     let sigs = if patch.compat.rules().route_rules() == RouteRules::Pd {
         q.sig_cells
             .iter()
-            .map(|(node, c)| (*node, q.cells[(*c).index()]))
+            .map(|(node, c)| (NodeId::from_untyped(*node), q.cells[(*c).index()]))
             .collect()
     } else {
         Vec::new()
