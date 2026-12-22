@@ -851,9 +851,9 @@ class in `pdlang_block_info`):
 
   | Slot | Words | Holds |
   |---|---|---|
-  | `reg<R>_slot` | 1 (i32) | the tick counter modulo `N / 64` (an up-sampling region's modulo its period `N / 64 U`, 0 when that is below 2), starting at 0 |
-  | `reg<R>_in<E>` | `N`; an up-sampling region's `max(64 U, N)` (one more for a `lin` inlet) | inlet `E`'s last `N` input samples, tick slot `t` at words `64 t .. 64 t + 63`; an up-sampling region's: the resampled samples, the tick's `64 U` at words `64 U t ..`, a `lin` inlet's last word the previous tick's last input sample |
-  | `reg<R>_out<P>` | `N`; an up-sampling region's `max(64 U, N)` | outlet `P`'s overlap-add accumulator, read and zeroed 64 words a tick at `64 t`; an up-sampling region's `64 U` words at `64 U t`, decimated |
+  | `reg<R>_slot` | 1 (i32) | the tick counter modulo `N / 64` (an up-sampling region's modulo its period `N / 64 U`, 0 when that is below 2; a down-sampling region's 0), starting at 0 |
+  | `reg<R>_in<E>` | `N`; an up-sampling region's `max(64 U, N)` (one more for a `lin` inlet); a down-sampling region's `max(64 / D, N)` | inlet `E`'s last `N` input samples, tick slot `t` at words `64 t .. 64 t + 63`; an up-sampling region's: the resampled samples, the tick's `64 U` at words `64 U t ..`, a `lin` inlet's last word the previous tick's last input sample; a down-sampling region's: the tick's `64 / D` decimated samples |
+  | `reg<R>_out<P>` | `N`; an up-sampling region's `max(64 U, N)`; a down-sampling region's `max(64 / D, N)` (one more for a `lin` outlet) | outlet `P`'s overlap-add accumulator, read and zeroed 64 words a tick at `64 t`; an up-sampling region's `64 U` words at `64 U t`, decimated; a down-sampling region's `64 / D` words, up-sampled to 64 by the outlet's method, a `lin` outlet's last word the previous tick's last inner sample |
   | `reg<R>_runs` | 1 (i32) | only in a `switch~` region with an overlap `O` above 1: its runs modulo `O`, starting at 0, advanced only by a run |
 
   Each tick the body stores the 64 input samples at slot `t`; every `N / overlap / 64` ticks (`t` a multiple of it) it runs
