@@ -2715,7 +2715,180 @@ these lines show the rule lifts; the 92 gimme and 84 `list` classes are lifted a
    `makefilename` name through `symbol $1`) is refused. Next: ELSE's classes, each listed in its manifest with its
    rows, and the atoms past the selector of an A_GIMME, `list` or `anything` method.
 4. *Symbols out of an outlet* (`separate`, `break`, `listfunnel`, `limit`, `symbol2any`): an outlet hook that takes
-   atoms of either type, designed apart.
+   atoms of either type, designed in 2.13.
+
+### 2.13 Symbols out of an outlet
+
+A compiled call's outlet hook takes floats only. `emit` (`externals/extrt/extrt.c`), which `outlet_bang`, `_float`,
+`_symbol`, `_list` and `_anything` all call, hands the running call's hook (`S.cout`, a `pdlang_ext_outf_fn`) the
+message's floats, at most `PDLANG_EXT_OUTLET_MAX` (64), and drops a message holding any other atom with one post per
+instance (`pdlang: <class> outlet <n> emitted a message of an undeclared shape, dropped`); the selector reaches only
+the process hook of `pdlang_ext_hooks` (`H.out`), so a message of floats under another selector (`mantissa 0 1 ...`)
+reaches the compiled hook as a bare float list. At build time `ext_arms` (`crates/pdlang-control/src/control/ext_q.rs`)
+refuses a connection from an outlet whose descriptor type is not `float`, `bang` or `list<N>`
+(`PD_EXT_OUTLET_REFUSAL`, docs/DESIGN-compat.md `ext-outlet-shape`), and the module's hook (`ext_out_fn`,
+`crates/pdlang-codegen/src/lower/queue_gen/ext.rs`) runs the arm whose outlet and float count match, any other message
+of a wired outlet dropped with `pdlang_ext_shape_drop`'s post. The generator types an outlet `c:anything`
+(`outlet_new(.., 0)` or `&s_anything`) unless every probe sent one atom from it (`c:list1`; `list_outlets`,
+`harness/ext_descgen.py`), and its driver prints each emitted message's selector and atoms without their types
+(`harness/ext_descgen_driver.c` `on_out`: a float `%.9g`, a symbol its name). This section decides the outlet end to
+end: what each blocked class sends, the hook, the descriptor line, what the queue builds and the steps; its first class
+is ELSE's `float2bits`, which sends constant selectors and floats and takes no symbol in.
+
+**Census.** Every class below is read from its C (ELSE at ea4610c, `Source/Control/<class>.c`; cyclone at 9bc7fd1);
+"echo" is a symbol the class was given (a message's atom, a creation atom) sent on, "made" one it builds from text with
+`gensym` at run time, "constant" a name of its own C.
+
+| Class | What its outlets send (source lines) | Step that lifts it |
+|---|---|---|
+| `float2bits` | bang / float: `list` of 32 floats (39); `split`: `mantissa` 23 floats, `exponent` 8, `sign` 1 (27-29); constant selectors, float atoms, no symbol in | 1 |
+| `factor` | floats only: a float for 1 (20), else a list of its 1 to 24 prime factors (37), `pd_error` out of range (16): its outlet is `c:anything` for the lengths, not for a symbol | 2 |
+| `listspread` | per atom of a list, a float or an echoed symbol (48, 50), a bang for a one-atom list (33): a bang and a float on one outlet | 2 (floats), 3 (symbols) |
+| `symbol2any` | the parts of the symbol it got, split at a space: bang for the empty symbol (99), a float (86), a list (88), an `anything` whose selector is the first part (92); a part is `gensym` of a copy (34, 37), so a name with no space comes back as itself (an echo) and only a name holding a space makes new ones, which no constant name the queue passes holds | 3 |
+| `break` | the message it got cut at its symbols, each symbol a selector (`outlet_anything`, 22-66): echo | 3 |
+| `delace`, `unmerge`, `routeall` | the list they got, dealt or grouped, symbols echoed (`delace.c` 32-34, `unmerge.c` 19-55, `routeall.c` 46-135); their float lists are lowered today by their `listsends` rules | 3 (a symbol atom past atom 0 of a list into the call, 2.12's next step, first) |
+| `changed` | the message it got, on either outlet (`changed.c` 37, 65, 69): echo; a float reaches its `anything` method (Pd's `pd_defaultfloat`, `src/m_class.c` 338-350 at f009fd8d: no `list` method) | 3 (its `anything` call first) |
+| `limit` | the message it got, at once or from its clock (`limit.c` 27-57, `limit_tick`): echo | 4 |
+| `hot` | each slot's stored message (`hot.c` 43-57): echo; its pointer slot stores and sends nothing (48-50) | 5, then 3 |
+| `routetype` | the message it got, on the outlet of its type (`routetype.c` 25-76), a pointer through `outlet_pointer` (53, 55) | 5, then 3 |
+| `listfunnel` (cyclone) | `list <index> <atom>` per atom, a symbol atom echoed (`listfunnel.c` 54-62; descriptor `c:list2`) | 3 |
+| `separate` | the parts of its input split at its separator, each `gensym(buf)` (42, 45): made (`-` splits `a-b`, a constant name) | none before the run-time pool (DESIGN-symbols.md S6) |
+| `osc.route` | the address past a matched prefix as a selector, `gensym(nextSlash)` (284): made | none before S6 |
+| `osc.format` | a list of the packet's bytes (793), floats whose count the strings' lengths set; `atom_string` (272-621) builds it | none: a list of run-time length (DESIGN-symbols.md Q4) |
+| `pipe2` | the message it got, from one clock per message made in the method (78, 98); `atom_string` only in the constructor's post (112) | none: a clock per message is its own blocker |
+| `lace`, `merge`, `spread`, `unique`, `voices` | lists whose length the inputs set (`lace.c` 61, `merge.c` 49, `spread.c` 43-54, `unique.c` 55-56, `voices.c` 77-311); a symbol only echoed | none of these steps: a `listsends` rule each |
+| `initmess` | its creation atoms as messages (26-126) | none needed: pdlang's desugaring lowers it (`control/desugar/extload/elseinit.rs`) |
+
+So 3 of the 24 make a symbol (`separate`, `osc.route`, and `symbol2any` for a name with a space); the rest send C
+constants, floats or echoes. `hot` needs only `class_addpointer` defined: no patch sends it a pointer and its pointer
+branch sends nothing. `routetype` also calls `outlet_pointer`; both are declared in `externals/include/m_pd.h` (475,
+586) and defined nowhere under `externals/`.
+
+**Pd, measured (libpd running ELSE's `float2bits.c`, both pd modes; a probe kept outside the tree).** A loadbang sends
+`0.5`, then `split`, into `[float2bits]` wired to `[print f2b]`; Pd's trace:
+
+    f2b: 0 0 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+    f2b: mantissa 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+    f2b: exponent 0 1 1 1 1 1 1 0
+    f2b: sign 0
+
+and with `-2` into `[route mantissa exponent sign]`, its three outlets and the reject printed: `rej: 1 1 0 ...` (the
+32-float list matches no case), `man:` 23 zeros, `exp: 1 0 0 0 0 0 0 0`, `sgn: 1`. pdlang refuses both patches at
+`float2bits` (object 6): `a connection from an outlet of a C external that sends neither a float, a bang nor a list
+of floats is not lowered in libpd / pdlang mode`, raised by `ext_arms` (`control/ext_q.rs`).
+
+**The hook.** A new hook type and one new call entry, beside the others, in `externals/extrt/extrt.c`:
+`typedef void (*pdlang_ext_outa_fn)(void *ud, int inst, int outlet, int mode, const char *sel, int argc, const float
+*argv, const char *const *syms)` and `int pdlang_ext_call_a(void *block, void *ud, pdlang_ext_outa_fn outa,
+pdlang_ext_print_fn pr, int inst, int method, int argc, const float *argv, const char *const *syms)`. The call's atoms
+are `pdlang_ext_call_fs`'s (2.12); `outa` gets each message as its selector (Pd's: `bang`, `float`, `symbol`, `list`
+or an `anything`'s, the `t_symbol`'s `s_name`), its floats (0 at a symbol) and, only when an atom is a symbol, `syms`
+with the name at a symbol and NULL at a float (NULL when every atom is a float, so a float message costs no array).
+`emit` tries `S.couta` first: up to 64 atoms on the stack, a pointer atom (no compiled patch makes one) dropped with
+the existing post, a longer message clipped as the float hook clips it (the descriptor never declares one). The four
+entries that set `S.cout` today (`pdlang_ext_call_f`, `_call_fs`, `_perform_f`, `_clock_fire_f`) clear `S.couta` for
+their frame and restore it, so a float call nested inside an atom hook keeps its own hook; their signatures and what
+their hooks get do not change. So `EXTRT_ABI` stays 4 (its rule: the number moves with a change to an entry a compiled
+patch calls; an object importing the new one fails to link with a runtime without it, naming it). Rejected: a
+selector argument added to `pdlang_ext_outf_fn`, which changes every compiled call and moves the ABI to 5.
+
+**A symbol out becomes an id where a consumer needs one.** A selector the module only tests is never an id: each arm
+compares it with its own constant (a private constant C string per distinct selector, the compare inline, no libc). A
+symbol atom, or a selector the queue passes on as a run-time selector, becomes its id of the plan's static table
+(`QueuePlan::syms`, DESIGN-symbols.md section 1) by a binary search over a new private rodata index of the ids sorted
+by string, `pdlang_qsymsort`, beside `pdlang_qsyms` / `pdlang_qsymoff` (`qsym_globals_named`,
+`lower/queue_gen.rs`). The compiler puts in the table every constant symbol a C external box of the plan receives (its
+creation atoms and the constant names of the messages into it, the only symbols such a box can get: a run-time symbol
+into it is `PD_EXT_MSG_REFUSAL`, `resolve_in`), so an echo is always found. A made symbol is not in the table, and an
+outlet the descriptor marks as sending one is refused at build time until the run-time pool (S6) interns it: a name
+the module could not map is not dropped at run time with a post. Measured (a lookup loop on the host, x86-64 `cc -O2`
+(GCC 7.3.1), CPU seconds, 2·10^7 lookups, the four selectors last in the table): an arm's compare against its 4
+constants 4.9 ns a hit and 3.8 a miss; over a table of 5 names a linear walk 6.1 ns, the binary search 6.5-6.8; over
+205 names the linear walk 174 ns a hit and 284 a miss, the binary search 12.0-12.4 and 15.4-15.5, an FNV-1a hash
+14.0 and 9.7. The binary search over 205 names costs under 1% of 2.12's `gensym` of two names at a call over a table
+of that size (1,614-1,624 ns), and about 0.001% of a 64-sample tick at 48 kHz per symbol. thumbv7em was not measured (no device run; the
+search is byte compares over rodata, no soft-double).
+
+**The descriptor: an `outshapes` line, format 16.** `outshapes <outlet>=<shape>[,<shape>...] ...`, a shape
+`<selector>:<atoms>`, `<atoms>` the atoms in order as run-length entries, `f<n>` floats, `s<n>` symbols the class was
+given, `c<name>` one constant symbol of its C, `n<n>` symbols it made, `-` none (`0=list:f32,mantissa:f23,
+exponent:f8,sign:f1` for `float2bits`). The generator writes it only for a class its library's manifest lists under
+`outshapes <class>` (`MANIFEST_CLASS_KEYS`, `harness/ext_descgen.py`), as `symatoms` and `listsends` are opted in, so no
+other descriptor of this tree, ELSE's or cyclone's moves (each library's `make check-descriptors`). `measure_outshapes`
+runs the class's method probes and its `sends` sequence with the driver printing each atom's type (a `-t` option of
+`harness/ext_descgen_driver.c`, `f:<v>` / `s:<name>`, passed only for a listed class), and records each connected
+outlet's distinct (selector, atom types) pairs; a symbol atom is `s` when its name is one the probes gave the instance
+(creation atoms included), `c` when it is the same name whatever the probes gave, else `n`. A selector holding `,`,
+`:` or `=`, a shape of more than 64 atoms or more than 32 shapes on an outlet is refused naming the class. The token
+of a listed outlet stays as it is (`c:anything`), so the reader's `outlets` line is unchanged; the compiler reads the
+line into `ExtClass::outshapes` (`crates/pdlang-control/src/control/ext.rs`: `KEYS`, `FORMAT_MAX` 16; a shape not of
+that form, an outlet past the class's or given twice is refused naming the key), and the generator's `LATER_KEYS`
+gains `outshapes` 16. A shape the probes never reached is not in the line; the class sending one at run time is the
+existing drop and post (`ext-outlet-shape`), the deviation row's text gaining "a shape its descriptor's `outshapes`
+does not list".
+
+**The control side.** `ext_arms` builds, for a wired outlet with `outshapes`, one arm per shape, its message the
+constant selector and the bound atoms as a message box would send them: `bang:-` a bang, `float:f1` a float,
+`list:f<n>` the floats, any other selector `QAtom::Sym(<selector>)` then the floats (`mantissa` and 23 locals). The
+arm gains the selector it matches: `QExtArm::sel: Option<String>` (`control/queue.rs`), `None` on every arm built
+today (matched by count only, whatever the selector: unchanged), `Some` on a shape arm; `ExtHost` gains `call_sel`,
+answering (outlet, selector, floats), whose default wraps `call_atoms` with no selector, and `walk_ext` matches a
+`Some` arm by outlet, selector and count. What the arm sends goes to the downstream through the queue's own `emit`,
+so the boxes that take it are those that take the same constant message from a message box (`print`, `route` with
+symbol cases, `t a`, a `list` object, `s` with a constant name, a message box's `$k`), each refusing what it refuses
+of a message box today. Step 3 binds a symbol atom (`s`, `c`) as `QAtom::Id(QV::L(..))` and a symbol selector as a
+run-time selector; S1's consumers take them (`print`, `sel` / `select`, `route`, `symbol`, `t s` / `t a`, `pack s`,
+`spigot`, `send`, a message box's `$k`), every other object refuses them with `QUEUE_SYMID_REFUSAL`
+(`control/symvals.rs`), and another C external with `PD_EXT_MSG_REFUSAL` (`control/ext_q.rs` `resolve_in`). Stays
+refused by name, in `ext_arms`: an outlet with neither a lowered token nor `outshapes` (`PD_EXT_OUTLET_REFUSAL`); a
+shape with an `n` atom (a new `PD_EXT_OUTLET_MADE_REFUSAL`: `a C external that makes a symbol at run time and sends
+it out of an outlet is not lowered in libpd / pdlang mode (the run-time symbol pool is not built)`); until step 3 a
+shape with any symbol atom; until step 4 a shape arm reached from a clock's callback or a perform routine (the call
+entries there keep the float hook).
+
+**The codegen.** `ext_out_fn` (`lower/queue_gen/ext.rs`): a call with a `Some` arm is built with the atom hook's
+signature (`ptr ud, i32 inst, i32 outlet, i32 mode, ptr sel, i32 argc, ptr argv, ptr syms`); each arm tests outlet,
+count and, for a `Some` arm, the selector; a `None` arm of that call keeps its count-only test; the drop branch is
+today's. `ext_call` then calls `pdlang_ext_call_a` with that hook, passing `syms` as `_call_fs` does (null for a
+float-only message); every call without a `Some` arm calls `_call_f` / `_call_fs` as now, so no module that builds
+today changes. `crates/pdlang-driver/src/driver/header.rs` `EXT_IMPORTS` lists the entry after `pdlang_ext_call_fs`
+(a module imports it only when a call has a shape arm), and docs/STATE-ABI.md's "C externals as units" table gains its
+row, `EXTRT_ABI` 4.
+
+**Build steps.**
+
+1. *The atom hook and constant selectors: `float2bits`.* Owns `externals/extrt/extrt.c` (`pdlang_ext_outa_fn`,
+   `S.couta`, `emit`, `pdlang_ext_call_a`, the four entries' save and restore), a new `externals/test_extrt_callsel.c`
+   and its lines in `tests/tools/extlib.sh`, `harness/ext_descgen_driver.c` (`-t`), `harness/ext_descgen.py`
+   (`outshapes`, `measure_outshapes`, `LATER_KEYS`) and `harness/test_ext_descgen.py`,
+   `crates/pdlang-control/src/control/ext.rs` (`KEYS`, `FORMAT_MAX`, `ExtClass::outshapes`) and `ext_tests.rs`,
+   `control/queue.rs` (`QExtArm::sel`, `ExtHost::call_sel`, `walk_ext`), `control/ext_q.rs` (`ext_arms`) and
+   `ext_q_tests.rs`, the other builders of `QExtArm` (`control/build_queue.rs`, `bounds.rs`, `qsim.rs`, which copy
+   `sel`), `crates/pdlang-codegen/src/lower/queue_gen/ext.rs` (`ext_out_fn`, `ext_call`) and its `ext_tests.rs`,
+   `crates/pdlang-driver/src/driver/header.rs` and `driver/tests.rs`'s header assertion, docs/STATE-ABI.md,
+   docs/DESIGN-compat.md (the `ext-outlet-shape` row), docs/STATUS.md and docs/OBJECTS.md, and `ci/else.pin`; in
+   pdlang-else `manifest.txt` (`outshapes float2bits`), `descriptors/float2bits.desc`, `scripts/gen_probes.py`
+   (`float2bits` leaves `NO_ROW`), its rows and `docs/INVENTORY.md`. Rows (exact and line-exact vs libpd running
+   ELSE's C, both pd modes): the two probes above, `set` then a bang, a float into the right inlet then `split`, and
+   their `-extlib` rows; unit tests: a shape arm's IR (one `pdlang_ext_call_a`, the selector compares, no
+   `pdlang_ext_call_f`), a float-only patch's IR unchanged, the reference machine's selector arms. Its pd-mode irdiffs:
+   the new rows `tag=new`, `differing-outside-new=0`; hvcc mode `differing=0`.
+2. *Several float shapes on one outlet: `factor`, `listspread`.* `harness/ext_descgen.py` (a manifest line of extra
+   float probes for `outshapes`, `factor`'s powers of two that reach each length 1 to 24; `outshapes` inside a
+   `letshapes` entry), `control/ext.rs` (that entry's parse), pdlang-else's manifest, descriptors and rows. No runtime
+   or codegen change.
+3. *Symbol atoms that echo, and run-time selectors: `symbol2any`, then `break`, `listfunnel`.* `harness/ext_descgen.py`
+   (`s` / `c` / `n`; `measure_symatoms` admitting a slot whose messages are its outlets' `outshapes`, so
+   `symbol2any`'s `symbol` slot is admitted), `control/ext_q.rs` (`QAtom::Id` arms, the table entries of a box's
+   constant symbols, `PD_EXT_OUTLET_MADE_REFUSAL`), `control/symvals.rs` (`SymTab` order), `lower/queue_gen.rs`
+   (`pdlang_qsymsort`), `lower/queue_gen/ext.rs` (the search), their tests; then the list and `anything` classes
+   (`delace`, `unmerge`, `routeall`, `changed`, `listspread`'s symbols) behind 2.12's atoms past atom 0.
+4. *The clock and perform forms: `limit`.* `pdlang_ext_clock_fire_a` and `pdlang_ext_perform_a` in
+   `externals/extrt/extrt.c`, `ext_clock_targets` (`control/ext_q.rs`) and the clock call in `lower/queue_gen/ext.rs`,
+   `header.rs`, docs/STATE-ABI.md.
+5. *The pointer slots: `hot`, `routetype`.* `class_addpointer` (a slot no compiled call reaches) and `outlet_pointer`
+   (a drop with the shape post) in `externals/extrt/extrt.c`, then the generator's run and pdlang-else's manifest;
+   their echoes ride on step 3.
 
 ## 3. Deviations and constraints
 
