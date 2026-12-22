@@ -63,8 +63,8 @@
 //! what the method changed. A unit's signal outlets are never an arm of the call.
 
 use super::ext::{
-    ext_class, is_ext_control, is_ext_unit, AtomValue, ExtClass, Let, ListKind, ListRule, OutSel,
-    OutShape, LIST_OUTLET_MAX,
+    ext_class, is_ext_control, is_ext_unit, AtomValue, ExtClass, Let, ListKind, ListRule, OutAtom,
+    OutSel, OutShape, LIST_OUTLET_MAX,
 };
 use super::host::QUEUE_TARGETS_REFUSAL;
 use super::{
@@ -135,21 +135,71 @@ pub(crate) const PD_EXT_OUTLET_MADE_REFUSAL: &str =
     "a C external that makes a symbol at run time and sends it out of an outlet is not lowered in libpd / pdlang mode \
      (the run-time symbol pool is not built)";
 
-/// The message a shape arm of the selector `sel` and `nfloats` floats (bound to the locals from `param`) sends
-/// downstream, as a message box sends the same constant message: `bang` of no atom a bang, `float` of one a float,
-/// `list` its floats (the empty list for none), any other selector `QAtom::Sym(sel)` then the floats
-/// (`[mantissa 0 1 ...(`).
-fn shape_message(sel: &str, nfloats: usize, param: u32) -> Vec<QAtom> {
-    let floats = (0..nfloats as u32).map(|i| QAtom::F(QV::L(param + i)));
-    match (sel, nfloats) {
+/// A shape arm whose names would need more arms on one outlet of a call than [`EXT_ECHO_ARMS_MAX`].
+pub(crate) const PD_EXT_ECHO_REFUSAL: &str =
+    "a message into a C external that sends the names it was given on, \
+     for which an outlet would need more than 64 arms, is not lowered in libpd / pdlang mode";
+/// The most arms one outlet of a call may have when its shapes hold names ([`PD_EXT_ECHO_REFUSAL`]).
+pub(crate) const EXT_ECHO_ARMS_MAX: usize = 64;
+
+/// The message a shape arm of the selector `sel` and `natoms` atoms sends downstream, as a message box sends the same
+/// constant message: atom `i` the name `syms[i]` where that is not `None` (`syms` empty: every atom a float), else
+/// the float bound to the local `param + i`; `bang` of no atom a bang, `float` of one float a float, `list` its atoms
+/// (the empty list for none, `list` kept before a name first: `[list foo 1(`), any other selector `QAtom::Sym(sel)`
+/// then the atoms (`[mantissa 0 1 ...(`).
+fn shape_message(sel: &str, natoms: usize, syms: &[Option<String>], param: u32) -> Vec<QAtom> {
+    let name = |i: usize| syms.get(i).and_then(Option::as_ref);
+    let atoms = (0..natoms).map(|i| match name(i) {
+        Some(s) => QAtom::Sym(s.clone()),
+        None => QAtom::F(QV::L(param + i as u32)),
+    });
+    match (sel, natoms) {
         ("bang", 0) => vec![QAtom::Bang],
         ("list", 0) => vec![QAtom::Sym("list".to_string())],
-        ("float", 1) | ("list", _) => floats.collect(),
+        ("float", 1) | ("list", _) if name(0).is_none() => atoms.collect(),
         _ => std::iter::once(QAtom::Sym(sel.to_string()))
-            .chain(floats)
+            .chain(atoms)
             .collect(),
     }
 }
+
+/// The names of each arm of a shape holding names ([`OutAtom::Given`] `s` atoms, [`OutAtom::Const`] `c<name>`
+/// ones): one per assignment of `names` (the box's, in order) to its `s` atoms, each one entry per atom, `None` at a
+/// float; none when the shape has an `s` atom and `names` is empty. `None` past `most` arms.
+fn shape_name_arms(
+    s: &OutShape,
+    names: &[String],
+    most: usize,
+) -> Option<Vec<Vec<Option<String>>>> {
+    let mut arms: Vec<Vec<Option<String>>> = vec![Vec::new()];
+    for a in &s.atoms {
+        let (k, opts): (usize, Vec<Option<String>>) = match a {
+            OutAtom::Floats(k) => (*k, vec![None]),
+            OutAtom::Given(k) => (*k, names.iter().cloned().map(Some).collect()),
+            OutAtom::Const(c) => (1, vec![Some(c.clone())]),
+            OutAtom::Made(k) => (*k, Vec::new()),
+        };
+        for _ in 0..k {
+            if arms.len().saturating_mul(opts.len()) > most {
+                return None;
+            }
+            arms = arms
+                .iter()
+                .flat_map(|v| {
+                    opts.iter().map(move |o| {
+                        let mut v = v.clone();
+                        v.push(o.clone());
+                        v
+                    })
+                })
+                .collect();
+        }
+    }
+    Some(arms)
+}
+
+/// One arm `ext_arms` builds: (outlet, atoms bound, the selector a shape arm matches, the names it holds).
+type ArmShape = (usize, usize, Option<QExtSel>, Vec<Option<String>>);
 
 thread_local! {
     /// The external boxes whose outlet arms the queue generation is inside, innermost last.
@@ -1333,7 +1383,7 @@ impl<'a> QSim<'a> {
             let inst = *self.ext_inst.get(&node).ok_or_else(|| {
                 cerr::<Diag>(n, "an external box the plan does not hold (internal)")
             })?;
-            let arms = self.ext_arms(node, n, cls, None, depth, true)?;
+            let arms = self.ext_arms(node, n, cls, None, depth, Some(&syms))?;
             return self.push(
                 out,
                 QStmt::ExtCall {
@@ -1444,7 +1494,7 @@ impl<'a> QSim<'a> {
             Vec::new()
         } else {
             let list = list_rule_of(cls, &n.args, method, args.len()).map(|r| (r, args.len()));
-            self.ext_arms(node, n, cls, list, depth, true)?
+            self.ext_arms(node, n, cls, list, depth, Some(&syms))?
         };
         self.push(
             out,
@@ -1485,13 +1535,18 @@ impl<'a> QSim<'a> {
     /// on as one message. A call of a method of a `listsends` entry (`list`: the rule and the call's float count,
     /// [`list_rule_of`]) has instead an arm per (outlet, length) the rule gives on each connected outlet
     /// ([`list_arm_shapes`]), whatever the outlet's token, and none on an outlet the call does not send from; such an
-    /// arm of no float sends the empty list on. On a method call (`shaped`; not a clock's callback nor a `perform`) a
-    /// connected outlet with an `outshapes` entry (the box's: its `letshapes` row's or the class's,
+    /// arm of no float sends the empty list on. On a method call (not a clock's callback nor a `perform`) a
+    /// connected outlet with an `outshapes` entry (`call_syms`: the call's names, [`QStmt::ExtCall::syms`]; the box's
+    /// entry: its `letshapes` row's or the class's,
     /// [`ExtClass::box_lets`]) has an arm per shape, whatever its token
-    /// ([`shape_message`]); a shape holding a symbol is refused ([`PD_EXT_OUTLET_MADE_REFUSAL`] for one the class
-    /// makes, [`PD_EXT_OUTLET_REFUSAL`] for any other), but the given selector of no atom (`(s):-`), whose arm sends
-    /// its id on as a run-time selector ([`QExtSel::Given`]) and puts the box's names in the plan's symbol table
-    /// ([`Self::intern_box_names`]).
+    /// ([`shape_message`]); a shape the class makes a symbol of is refused ([`PD_EXT_OUTLET_MADE_REFUSAL`]). A shape
+    /// of a constant selector with names (`s` atoms, the names the box was given, and `c<name>` constants) has an arm
+    /// per assignment of the box's names to its `s` atoms ([`shape_name_arms`]): its creation symbols and the
+    /// constant names of this call (`call_syms`), the only names the class can send on in it; each arm sends its
+    /// names as constants ([`QExtArm::syms`]), and an outlet past [`EXT_ECHO_ARMS_MAX`] such arms is
+    /// [`PD_EXT_ECHO_REFUSAL`]. The given selector of no atom (`(s):-`) has an arm that sends its id on as a run-time
+    /// selector ([`QExtSel::Given`]) and puts the box's names in the plan's symbol table
+    /// ([`Self::intern_box_names`]); a given selector with atoms is [`PD_EXT_OUTLET_REFUSAL`].
     fn ext_arms(
         &mut self,
         node: NodeId,
@@ -1499,12 +1554,12 @@ impl<'a> QSim<'a> {
         cls: &ExtClass,
         list: Option<(&ListRule, usize)>,
         depth: usize,
-        shaped: bool,
+        call_syms: Option<&[Option<String>]>,
     ) -> Result<Vec<QExtArm>, Diag> {
+        let shaped = call_syms.is_some();
         let wired =
             |q: &Self, outlet: OutletIdx| q.out.get(&(node, outlet)).is_some_and(|d| !d.is_empty());
-        // (outlet, floats bound, the selector a shape arm matches)
-        let mut shapes: Vec<(usize, usize, Option<QExtSel>)> = Vec::new();
+        let mut shapes: Vec<ArmShape> = Vec::new();
         if let Some((rule, l)) = list {
             let p = self.p;
             let connected = |i: InletIdx| {
@@ -1521,7 +1576,18 @@ impl<'a> QSim<'a> {
                 if nfloats > LIST_OUTLET_MAX {
                     return Err(cerr(n, PD_EXT_LIST_ARM_REFUSAL));
                 }
-                shapes.push((outlet, nfloats, None));
+                shapes.push((outlet, nfloats, None, Vec::new()));
+            }
+        }
+        // the names this call's arms may send on: the box's creation symbols, then the call's own, each once
+        let mut names: Vec<String> = Vec::new();
+        let creation = n.args.iter().filter_map(|a| match a {
+            Arg::Sym(s) => Some(s),
+            _ => None,
+        });
+        for s in creation.chain(call_syms.unwrap_or_default().iter().flatten()) {
+            if !names.contains(s) {
+                names.push(s.clone());
             }
         }
         for (outlet, kind) in cls.box_outlets(&n.args).iter().enumerate() {
@@ -1536,9 +1602,22 @@ impl<'a> QSim<'a> {
                 .find(|(o, _)| *o == outlet)
                 .filter(|_| shaped)
             {
+                let mut named = false;
+                let first = shapes.len();
                 for s in os {
                     if s.makes_symbol() {
                         return Err(cerr(n, PD_EXT_OUTLET_MADE_REFUSAL));
+                    }
+                    if let (None, OutSel::Const(c)) = (s.floats(), &s.sel) {
+                        // a shape of names: an arm per assignment of the box's names, each sent on as a constant
+                        named = true;
+                        let left = (EXT_ECHO_ARMS_MAX + first).saturating_sub(shapes.len());
+                        for syms in shape_name_arms(s, &names, left)
+                            .ok_or_else(|| cerr::<Diag>(n, PD_EXT_ECHO_REFUSAL))?
+                        {
+                            shapes.push((outlet, s.len(), Some(QExtSel::Const(c.clone())), syms));
+                        }
+                        continue;
                     }
                     let nfloats = s
                         .floats()
@@ -1552,7 +1631,10 @@ impl<'a> QSim<'a> {
                         OutSel::Const(c) => QExtSel::Const(c.clone()),
                         _ => return Err(cerr(n, PD_EXT_OUTLET_REFUSAL)),
                     };
-                    shapes.push((outlet, nfloats, Some(sel)));
+                    shapes.push((outlet, nfloats, Some(sel), Vec::new()));
+                }
+                if named && shapes.len() - first > EXT_ECHO_ARMS_MAX {
+                    return Err(cerr(n, PD_EXT_ECHO_REFUSAL));
                 }
                 continue;
             }
@@ -1567,17 +1649,17 @@ impl<'a> QSim<'a> {
                 kind.list_len()
                     .ok_or_else(|| cerr::<Diag>(n, PD_EXT_OUTLET_REFUSAL))?
             };
-            shapes.push((outlet, nfloats, None));
+            shapes.push((outlet, nfloats, None, Vec::new()));
         }
         let mut arms = Vec::new();
-        for (outlet, nfloats, sel) in shapes {
+        for (outlet, nfloats, sel, syms) in shapes {
             // `param` is a definition to every pass that renumbers locals: a bang arm still takes one (never read), so
             // its number is not the first local its body defines.
             let param = self.nloc;
             self.nloc += nfloats.max(1) as u32;
             // a rule's message of no float is `outlet_list` of no atom (an `@0=<o>:0` entry): the empty list
             let msg: Vec<QAtom> = if let Some(QExtSel::Const(s)) = &sel {
-                shape_message(s, nfloats, param)
+                shape_message(s, nfloats, &syms, param)
             } else if sel.is_some() {
                 // the given selector, its id bound to `param`: a run-time selector of no atom (`anything foo`)
                 vec![QAtom::Id(QV::L(param))]
@@ -1604,6 +1686,7 @@ impl<'a> QSim<'a> {
                 nfloats: nfloats as u32,
                 param,
                 sel,
+                syms,
                 body,
             });
         }
@@ -1635,7 +1718,7 @@ impl<'a> QSim<'a> {
                 }
                 self.nloc = 0;
                 let mut body = Vec::new();
-                let arms = self.ext_arms(n.index, n, cls, None, 0, false)?;
+                let arms = self.ext_arms(n.index, n, cls, None, 0, None)?;
                 self.push(
                     &mut body,
                     QStmt::ExtCall {
@@ -1675,7 +1758,7 @@ impl<'a> QSim<'a> {
                 }
                 self.nloc = 0;
                 let mut body = Vec::new();
-                let arms = self.ext_arms(n.index, n, cls, None, 0, false)?;
+                let arms = self.ext_arms(n.index, n, cls, None, 0, None)?;
                 self.push(
                     &mut body,
                     QStmt::ExtCall {

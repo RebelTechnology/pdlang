@@ -7,8 +7,8 @@
 use super::super::*;
 use super::{
     else_lb_refusal, ext_boxes, is_ext_call_inlet, is_pd_ext_target, resolve_ext_msg,
-    EXT_CALL_MAX_FLOATS, PD_EXT_LIST_REFUSAL, PD_EXT_MSG_REFUSAL, PD_EXT_OUTLET_MADE_REFUSAL,
-    PD_EXT_OUTLET_REFUSAL, PD_EXT_REENTER_REFUSAL,
+    EXT_CALL_MAX_FLOATS, EXT_ECHO_ARMS_MAX, PD_EXT_ECHO_REFUSAL, PD_EXT_LIST_REFUSAL,
+    PD_EXT_MSG_REFUSAL, PD_EXT_OUTLET_MADE_REFUSAL, PD_EXT_OUTLET_REFUSAL, PD_EXT_REENTER_REFUSAL,
 };
 use crate::pdparse::CompatMode;
 use pdlang_front::diag::Diag;
@@ -3804,4 +3804,232 @@ fn a_listspread_3_box_has_its_rows_arms_on_outlets_0_to_2() {
             mode
         );
     }
+}
+
+/// cyclone's `listfunnel` descriptor (pdlang-cyclone's `descriptors/listfunnel.desc`: format 18, a name at every
+/// atom of its `list` and `anything` slots, and its outlet's `list <index> <float>` and `list <index> <name>`),
+/// registered from a directory of its own (once per process).
+fn listfunnel_class() {
+    static DONE: std::sync::Once = std::sync::Once::new();
+    DONE.call_once(|| {
+        let d = std::env::temp_dir().join(format!("pdlang_ext_q_lf_{}", std::process::id()));
+        std::fs::create_dir_all(&d).expect("temp dir");
+        let text = "format             18\nclass              listfunnel\nsetup              listfunnel_setup\n\
+                    library            test\npd                 0.56-5 f009fd8d  extrt 1\n\
+                    creation           A_DEFFLOAT\ninlets             c\noutlets            c:list2\n\
+                    methods            float symbol list anything offset(f)\nsize               64\n\
+                    heap_ctor          const 0\nheap_msg           0\nclocks             0\n\
+                    alloc_in_perform   no\nemits_from_perform no\nvariadic           none\n\
+                    sends              float=0:1 symbol=0:1 list=0:unbounded anything=0:unbounded offset=none\n\
+                    symatoms           symbol=0 list=* anything=*\noutshapes          0=list:f2,list:f1+s1\n";
+        std::fs::write(d.join("listfunnel.desc"), text).expect("write");
+        ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], &["listfunnel"])
+            .expect("loads");
+    });
+}
+
+/// listfunnel run as its C runs (cyclone's `listfunnel.c`, offset 0): per atom of the call (an `anything`'s
+/// selector its atom 0, as the runtime passes it), `list <index> <atom>`, the atom a float or its name.
+struct Lf;
+
+impl ExtHost for Lf {
+    fn call(&mut self, _inst: u32, _method: u32, _args: &[f32]) -> Vec<(u32, Vec<f32>)> {
+        panic!("a call with an arm of a selector runs on call_msg")
+    }
+
+    fn call_msg(
+        &mut self,
+        _inst: u32,
+        method: u32,
+        args: &[f32],
+        syms: &[Option<String>],
+    ) -> Vec<crate::control::ExtMsg> {
+        assert!(
+            (1..=4).contains(&method),
+            "listfunnel has no call {}",
+            method
+        );
+        args.iter()
+            .enumerate()
+            .map(|(i, f)| {
+                let name = syms.get(i).cloned().flatten();
+                let names = if name.is_some() {
+                    vec![None, name]
+                } else {
+                    Vec::new()
+                };
+                let x = if names.is_empty() { *f } else { 0.0 };
+                (0, Some("list".to_string()), vec![i as f32, x], names)
+            })
+            .collect()
+    }
+}
+
+/// The prints of the reference machine running `q` against listfunnel over one tick.
+fn lf_prints(q: &QueuePlan) -> Vec<String> {
+    q.run_ext(48000.0, 64, &mut Lf)
+        .into_iter()
+        .map(|(_, label, atoms)| {
+            let v: Vec<String> = atoms
+                .iter()
+                .map(|a| match a {
+                    TVal::F(f) => format!("{}", f),
+                    TVal::S(s) => s.clone(),
+                    TVal::Bang => "bang".to_string(),
+                })
+                .collect();
+            format!("{}: {}", label, v.join(" "))
+        })
+        .collect()
+}
+
+/// `[loadbang] -> [msg] -> [listfunnel] -> <downstream>`, the first box of `down` box 3.
+fn lf_patch(msg: &str, down: &str) -> String {
+    format!(
+        "#X obj 0 0 loadbang;\n#X msg 0 0 {};\n#X obj 0 0 listfunnel;\n{}#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+         #X connect 2 0 3 0;\n",
+        msg, down
+    )
+}
+
+/// Each call into listfunnel and its arms: (method, [(selector, atom count, names)]).
+type LfCalls = Vec<(u32, Vec<(Option<String>, u32, Vec<Option<String>>)>)>;
+
+fn lf_calls(q: &QueuePlan) -> LfCalls {
+    q.targets[0]
+        .body
+        .iter()
+        .filter_map(|s| match s {
+            QStmt::ExtCall { method, arms, .. } => Some((
+                *method,
+                arms.iter()
+                    .map(|a| (arm_sel(a).map(str::to_string), a.nfloats, a.syms.clone()))
+                    .collect(),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A name at an atom past 0 (`[1 foo 3(`, the `list` slot's `*`) calls listfunnel's `list` method with the name, and
+/// its outlet, whose `outshapes` entry gives `list:f2` and `list:f1+s1`, has the `list:f2` arm of floats (no names)
+/// and one arm per name of the call for the `s` atom, its name a constant: `[print lf]` prints `lf: 0 1`, `lf: 1
+/// foo`, `lf: 2 3` as Pd does, and `[route 0 1 2]` downstream takes each as a message box's `list 1 foo` (`r1: foo`).
+/// A call of floats only keeps one arm, of floats. `foo 1 2`, `symbol bar` and `list a 7` reach the `anything`,
+/// `symbol` and `list` slots with their names. In both pd modes.
+#[test]
+fn listfunnel_sends_the_names_it_is_given_as_constants() {
+    listfunnel_class();
+    let print = "#X obj 0 0 print lf;\n";
+    let route = "#X obj 0 0 route 0 1 2;\n#X obj 0 0 print r0;\n#X obj 0 0 print r1;\n#X obj 0 0 print r2;\n\
+                 #X connect 3 0 4 0;\n#X connect 3 1 5 0;\n#X connect 3 2 6 0;\n";
+    let list = Some("list".to_string());
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let q = queue(&pt(&lf_patch("1 foo 3 \\, 1 2 3", print), mode))
+            .unwrap_or_else(|e| panic!("{:?}: does not lower: {}", mode, e));
+        let floats = (list.clone(), 2, Vec::new());
+        let foo = (list.clone(), 2, vec![None, Some("foo".to_string())]);
+        assert_eq!(
+            lf_calls(&q),
+            vec![(3, vec![floats.clone(), foo]), (3, vec![floats])],
+            "{:?}",
+            mode
+        );
+        assert_eq!(
+            lf_prints(&q),
+            [
+                "lf: 0 1",
+                "lf: 1 foo",
+                "lf: 2 3",
+                "lf: 0 1",
+                "lf: 1 2",
+                "lf: 2 3"
+            ],
+            "{:?}",
+            mode
+        );
+        let q = queue(&pt(&lf_patch("1 foo 3", route), mode))
+            .unwrap_or_else(|e| panic!("{:?}: route: {}", mode, e));
+        assert_eq!(lf_prints(&q), ["r0: 1", "r1: foo", "r2: 3"], "{:?}", mode);
+        let q = queue(&pt(
+            &lf_patch("foo 1 2 \\, symbol bar \\, list a 7", print),
+            mode,
+        ))
+        .unwrap_or_else(|e| panic!("{:?}: slots: {}", mode, e));
+        assert_eq!(
+            lf_calls(&q).iter().map(|(m, _)| *m).collect::<Vec<_>>(),
+            [4, 2, 3],
+            "{:?}",
+            mode
+        );
+        assert_eq!(
+            lf_prints(&q),
+            [
+                "lf: 0 foo",
+                "lf: 1 1",
+                "lf: 2 2",
+                "lf: 0 bar",
+                "lf: 0 a",
+                "lf: 1 7"
+            ],
+            "{:?}",
+            mode
+        );
+    }
+}
+
+/// The names of a call are its arms' on an outlet with `s` atoms: a list of 63 distinct names gives 64 arms (its
+/// `list:f2` and one per name) and builds; one of 64 needs 65 and is refused naming the box with
+/// [`PD_EXT_ECHO_REFUSAL`]. In both pd modes.
+#[test]
+fn more_than_64_name_arms_on_an_outlet_are_refused_by_name() {
+    listfunnel_class();
+    let names = |k: usize| {
+        (0..k)
+            .map(|i| format!("n{}", i))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let q = queue(&pt(
+            &lf_patch(&format!("list {}", names(63)), "#X obj 0 0 print lf;\n"),
+            mode,
+        ))
+        .unwrap_or_else(|e| panic!("{:?}: 63 names: {}", mode, e));
+        assert_eq!(lf_calls(&q)[0].1.len(), 64, "{:?}", mode);
+        let e = refusal(&pt(
+            &lf_patch(&format!("list {}", names(64)), "#X obj 0 0 print lf;\n"),
+            mode,
+        ));
+        assert!(
+            e.contains("`listfunnel`") && e.contains(PD_EXT_ECHO_REFUSAL),
+            "{:?}: {}",
+            mode,
+            e
+        );
+    }
+    assert!(PD_EXT_ECHO_REFUSAL.contains(&EXT_ECHO_ARMS_MAX.to_string()));
+}
+
+/// An arm takes a message by its names: an arm of floats one of no name, an arm of names one whose names are its
+/// own, at each atom ([`QExtArm::takes`]).
+#[test]
+fn an_arm_takes_a_message_by_its_names() {
+    let arm = |syms: Vec<Option<String>>| QExtArm {
+        outlet: OutletIdx::new(0),
+        nfloats: 2,
+        param: 0,
+        sel: Some(QExtSel::Const("list".to_string())),
+        syms,
+        body: Vec::new(),
+    };
+    let foo = vec![None, Some("foo".to_string())];
+    let o = OutletIdx::new(0);
+    assert!(arm(Vec::new()).takes(o, Some("list"), 2, &[]));
+    assert!(arm(Vec::new()).takes(o, Some("list"), 2, &[None, None]));
+    assert!(!arm(Vec::new()).takes(o, Some("list"), 2, &foo));
+    assert!(arm(foo.clone()).takes(o, Some("list"), 2, &foo));
+    assert!(!arm(foo.clone()).takes(o, Some("list"), 2, &[]));
+    assert!(!arm(foo.clone()).takes(o, Some("list"), 2, &[None, Some("bar".to_string())]));
+    assert!(!arm(foo).takes(o, Some("float"), 2, &[None, Some("foo".to_string())]));
 }

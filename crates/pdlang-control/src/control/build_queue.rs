@@ -309,6 +309,7 @@ fn map_stmt(s: &QStmt, f: &dyn Fn(u32) -> QV, def: &dyn Fn(u32) -> u32) -> QStmt
                     nfloats: a.nfloats,
                     param: def(a.param),
                     sel: a.sel.clone(),
+                    syms: a.syms.clone(),
                     body: a.body.iter().map(|x| map_stmt(x, f, def)).collect(),
                 })
                 .collect(),
