@@ -32,6 +32,8 @@
 //! A region inside a canvas below one tick (a nested region, [`Shape::owner`], `nest.rs`) is the same unit at its
 //! place in its owner's tick: its rings and slot are a root region's, but each tick's input is stored in two parts
 //! around the run (step 1 split at the owner's first run of the tick), as Pd's `inlet~` stores each run of the owner.
+//! One with an overlap whose hop is below one tick runs several times a tick: the tick is stored, run and read in
+//! groups of one hop each ([`emit`]).
 
 use super::super::eval::sigmeth_md;
 use super::super::eval::tabsig::{self, TABRECV_TICK_KEY};
