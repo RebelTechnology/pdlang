@@ -721,12 +721,7 @@ fn params(b: &pdparse::Node) -> Result<(usize, usize, usize, usize), Diag> {
             return Err(err(b, "a `block~` with an offset argument is not built"));
         }
         // Pd's `period = calcsize * downsample / (64 * overlap * upsample)`, at least 1 (`src/d_ugen.c:1138-1144`).
-        return Ok((
-            n as usize,
-            (n as usize * down / 64).max(1),
-            up,
-            down,
-        ));
+        return Ok((n as usize, (n as usize * down / 64).max(1), up, down));
     }
     if n < 64 || n % 64 != 0 {
         return Err(err(
@@ -2843,7 +2838,14 @@ fn resample_ins<'ctx>(
                             .build_select(at0, state, older, "reg.up.a")
                             .unwrap()
                             .into_float_value();
-                        lin_point(builder, (f32t, f64t, i32t), (a, x), (k, whole), up, "reg.up")
+                        lin_point(
+                            builder,
+                            (f32t, f64t, i32t),
+                            (a, x),
+                            (k, whole),
+                            up,
+                            "reg.up",
+                        )
                     }
                 };
                 let w = match at {
@@ -2969,7 +2971,9 @@ fn upsample_outs<'ctx>(
             i32t.const_zero(),
             i32t.const_int(TICK, false),
             &mut |j| {
-                let i = builder.build_right_shift(j, shift, false, "reg.ups.i").unwrap();
+                let i = builder
+                    .build_right_shift(j, shift, false, "reg.ups.i")
+                    .unwrap();
                 let k = builder.build_and(j, mask, "reg.ups.k").unwrap();
                 let x = load_f(
                     builder,
@@ -3011,14 +3015,27 @@ fn upsample_outs<'ctx>(
                         let state = load_f(
                             builder,
                             f32t,
-                            elem(builder, f32t, ring, i32t.const_int(len, false), "reg.ups.sp"),
+                            elem(
+                                builder,
+                                f32t,
+                                ring,
+                                i32t.const_int(len, false),
+                                "reg.ups.sp",
+                            ),
                             "reg.ups.s",
                         );
                         let a = builder
                             .build_select(at0, state, older, "reg.ups.a")
                             .unwrap()
                             .into_float_value();
-                        lin_point(builder, (f32t, f64t, i32t), (a, x), (k, whole), down, "reg.ups")
+                        lin_point(
+                            builder,
+                            (f32t, f64t, i32t),
+                            (a, x),
+                            (k, whole),
+                            down,
+                            "reg.ups",
+                        )
                     }
                 };
                 store_f(builder, elem(builder, f32t, *o, j, "reg.ups.op"), v);
@@ -3039,7 +3056,13 @@ fn upsample_outs<'ctx>(
             );
             store_f(
                 builder,
-                elem(builder, f32t, ring, i32t.const_int(len, false), "reg.ups.sp"),
+                elem(
+                    builder,
+                    f32t,
+                    ring,
+                    i32t.const_int(len, false),
+                    "reg.ups.sp",
+                ),
                 last,
             );
         }

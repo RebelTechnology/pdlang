@@ -1674,7 +1674,11 @@ fn a_down_sampling_block_decimates_in_and_up_samples_out() {
                 let (l, _) = render(&counter_out(block, method), mode, 640);
                 for (s, v) in l.iter().enumerate() {
                     let held = (s / d * d + 1) as f32;
-                    let want = if method == "pad" && s % d != 0 { 0.0 } else { held };
+                    let want = if method == "pad" && s % d != 0 {
+                        0.0
+                    } else {
+                        held
+                    };
                     assert_eq!(*v, want, "{mode:?} {block} {method} sample {s}");
                 }
             }
