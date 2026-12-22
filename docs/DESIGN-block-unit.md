@@ -2107,7 +2107,7 @@ FascinationMachine none of the three (`census3.out`). The three close three rows
 
 ## 9. Reblocking `switch~` and resampling `block~` (design)
 
-Status: design and measurement; of the build steps, SW1, SW2, SW3, RS1, RS2 and RS3 are built (9.3); down-sampling is not. A new section, not a subsection of 2.4: 2.4 is the cut of a
+Status: design and measurement; of the build steps, SW1, SW2, SW3, RS1, RS2 and RS3 are built (9.3); down-sampling is designed in 9.6 (steps DS1-DS3) and not built. A new section, not a subsection of 2.4: 2.4 is the cut of a
 region, and both shapes below reuse that cut unchanged; what they add is a gate around the run (9.3, SW1-SW3) and a rate
 change at the region's edges (RS1-RS3). pdlang files are as the tree stood when this section was written; Pd files are cited
 as `src/<file>.c` of Pd 0.56-5 (`f009fd8d`, `sh harness/pd_src.sh`), every cited line opened. Measured against libpd
@@ -2333,8 +2333,8 @@ RS1's code otherwise unchanged), the same probes measured 3.01 dB (`prsm_64x16` 
 **RS3. Latency ring, up-sampling (`N > R`).** RS1 with the period `N / R` above 1 at the inner rate: the inlet ring holds `N`
 resampled samples, the latency is `N / U - 64` parent samples (the rule `N * down / up - 64` of `prs_128`). Files:
 `lower/unit/region.rs`. Rows: `prsm_256u2*`, `prsm_1024x2`, `prsm_512x4`. Down-sampling (`prs_dn2`, `prs_dn2b`, the
-`block~ 256 1 0.5` of `prs_128`) is not this step: its inner rate `sr / D` would make `rate_factor` (a `usize`, 9.5) a
-fraction for every caller, so it stays refused.
+`block~ 256 1 0.5` of `prs_128`) is not this step: its inner rate `sr / D` makes `rate_factor` (a `usize`, 9.5) a
+fraction for every caller; 9.6 designs it.
 
 *Built.* `resampling` takes every `block~ N 1 U` with `U` a power of two above 1 and `N` a power of two of at least 64;
 with `N > R` the period is `N / R` (Pd's `calcsize / (64 overlap upsample)`, `src/d_ugen.c:1139-1140`), `Shape::runs` is
@@ -2357,6 +2357,128 @@ in libpd mode, the transform's near-zero results of the window's zero half one b
 dB in pdlang mode, the binary32 transform, DESIGN-compat.md `fft-float`; the `rpole~` side exact in both). With the
 refusal lifted alone (the slot kept at 0), the same probes measured 3.97 to 52.74 dB in both pd modes.
 
+### 9.6 Down-sampling (design)
+
+A sub-patch `block~ N 1 f` with `0 < f < 1` down-samples by `D = (int)(1.0 / f)` (`block_set`, `src/d_ugen.c:190`: the
+binary32 argument widened, divided in binary64, truncated, so `0.4` is `D = 2`); a `D` that is no power of two posts
+"block~: downsampling not a power of 2" and runs the canvas with `D = 1` (`:198-202`), and at DSP time a `D` above the
+parent's 64 is clamped to 64 (`:1137-1138`). `U` and `D` are never both above 1. With `R = 64 / D` inner samples a parent
+tick (Pd's `re_parentvecsize`), Pd's period is `N D / 64` and its frequency `64 / (N D)`, each at least 1, and the inner
+rate `sr / D` (`:1139-1144`); `N` must divide 64 or be a multiple of it (`:1217-1225`), so `N < 64` is the usual
+shape: `N == R` is one run a tick (`inlet-outlet-help.pd`'s `32 1 0.5`, 9.1), `N < R` several runs a tick, `N > R`
+one run every `N D / 64` ticks (`samplerate~-help.pd`'s `64 1 0.5`).
+
+**Pd's edges.** The `inlet~` always decimates, `in[0], in[D], ...` of the tick (`resamplefrom_dsp` into
+`resample_dsp`'s down-sampling branch, which takes no method, `src/d_resample.c:135-143`): an `inlet~ lin` decimates as
+any. Its ring is `max(R, N)` words, hop `period R` (`src/g_io.c:258`, `:273`). The `outlet~` ring is `max(R, N)` words
+(`:553`); each tick `voutlet_doepilog_resample` (`:498-512`) reads the tick's `R` words and zeroes them, and
+`resampleto_dsp` (`src/d_resample.c:192-213`) up-samples them to the parent's 64 by the outlet's method
+(`symbol2resamplemethod`, `src/g_io.c:697`; none is `hold`, `:651-653`): `pad`, `hold` or `lin`, RS1's three kernels
+run the other way.
+
+**Measured.** As 9.2 (`harness/plibpd.py --mode libpd`, 48 kHz, 94 host blocks of 512), 15 probes kept outside this
+tree, the counter `[sig~ 1] -> [rpole~ 1]` (sample `n` holds `n + 1`) into the canvas unless said. Each render was
+compared, both channels over all 48128 frames, with a model: the inlet's decimation, the canvas's objects run on the
+inner samples (Pd's loops written out in binary32, or a reference render), the outlet's up-sampling with RS1's `lin`
+arithmetic, and the latency below. "Exact" is that compare.
+
+| Probe | Shape | Output |
+|---|---|---|
+| `pds_32h` | `block~ 32 1 0.5`, `N == R = 32` | exact, no latency; `outlet~ hold` `1 1 3 3 5 5 ...`, `outlet~ lin` `0.5 1 2 3 4 5 ...` |
+| `pds_32p` | same, `inlet~ lin` into `outlet~ pad`; `inlet~` into `outlet~` | exact; `pad` `1 0 3 0 5 0 ...`; no method is `hold`; the `inlet~ lin` decimates |
+| `pds_q16` | `block~ 16 1 0.25`, `N == R = 16` | exact; `hold` `1 1 1 1 5 5 5 5 ...`, `lin` `0.25 0.5 0.75 1 2 3 ...` |
+| `pds_16h` | `block~ 16 1 0.5`, `N < R`, two runs a tick | exact, no latency; a `rpole~ 0.5` carries its state across the runs (`1 1 3.5 3.5 6.75 6.75 ...`) |
+| `pds_64h` | `block~ 64 1 0.5`, `N > R`, period 2 | exact, latency 64, then as `pds_32h` |
+| `pds_q32` | `block~ 32 1 0.25`, period 2 | exact, latency 64 |
+| `pds_d128` | `block~ 64 1 0.0078125`: `D = 128`, clamped to 64, `R = 1`, period 64 | exact, latency 4032; `lin` steps `1/64` |
+| `pds_osc`, `pds_osc64` | `osc~ 1000`, `phasor~ 1000` in `block~ 32 1 0.5` / `64 1 0.5`, `outlet~ hold` | inner sample `k` is sample `k` of the root's `osc~ 2000` / `phasor~ 2000` (`pds_oscref`) bit for bit, the step `1000 / 24000`; at period 2 heard from tick 0 |
+| `pds_lop` | `lop~ 2000` (left), `hip~ 2000` (right) in `block~ 32 1 0.5` | exact with the coefficients from 24000 (`siglop_dsp`, `sighip_dsp` read `s_sr`); from 48000 every sample differs (`0.5236` against `0.2618` at sample 0) |
+| `pds_bp` | `bp~ 2000 5` in `block~ 32 1 0.5`; a `samplerate~` | `samplerate~` prints 24000; `bp~` (no model) `0.120110743 0.546584487 1.35185456 2.49895477 ...`, each held twice |
+| `pds_lin4` | `osc~ 1000`, `phasor~ 700` in `block~ 16 1 0.25` into `outlet~ lin` | exact against the root's `osc~ 4000` / `phasor~ 2800` (`pds_linref`) up-sampled with RS1's `lin` arithmetic; all in binary32 2201 and 3104 samples differ, all in binary64 2212 and 3178 (one binary32 ulp each) |
+| `pds_np3` | `block~ 64 1 0.3` (`D = 3`) | Pd posts the power-of-two error; the counter passes unchanged and `osc~ 1000` runs at 48 kHz |
+
+So: an input is heard `N D - 64` parent samples late where `N D > 64` (`prs_dn2`'s 64 and `prs_128`'s 448 in 9.2 agree),
+on time otherwise; an inner generator is heard from tick 0 at any period (its run's `N` samples fill the outlet ring that
+the period's ticks read `R` at a time), as RS3's. The `lin` outlet is the routine RS1 read from the image's
+`upsampling_perform_linear` (the `-ffast-math` object code: `1 / U` by `divss`, `frac * b` by `mulss` widened by
+`cvtss2sd`, `(double) a * (1.0 - frac)` by `mulsd`, `addsd`, one `cvtsd2ss`), with `U = D`; its one sample of state is 0
+at load and the tick's last inner sample after (`pds_lin4`'s first output, `0.25`, is a quarter of the first sample).
+
+**The rate as a ratio.** `Shape` gains `down` (`D`, 1 for none) and `R = 64 U / D`; `Shape::rate` (`region.rs:1258`)
+returns a `Rate { num, den }` (`O U` and `D`, powers of two, at most one of `U`, `D` above 1 and `O = 1` where either
+is), with `factor() -> f64` (`num / den`, exact) and `is_one()`, and `rate_factor` (`:1267`) returns it. Each caller:
+
+1. `build.rs:2688-2760`, the `osc~` / `phasor~` slots: `rate[i] > 1` (`:2703`) and `rate[i] != 1` (`:2750`, the
+   sub-tick rounding's skip) become `!is_one()`; `slot_sr` multiplies `sr` by `factor()` (a power of two, so `sr / D`
+   is exact, as Pd's `s_sr`); the pdlang-mode 1-word bound's `max_sr.saturating_mul(rate[i])` (`:2732`) becomes
+   `max_sr * num / den`, the bound at the inner rate.
+2. `build.rs:3634-3647`, `bgm_filt_pd`: the same for `lop~`, `hip~`, `bp~`, `vcf~`, `slop~` (`samphold~` keeps `sr`).
+3. `region.rs:2785-2800`, the step scale of a signal-driven `osc~` / `phasor~` in `emit`: `1 / (O U)` becomes
+   `den / num`.
+4. `Shape::overlap` (`:1242`) returns 1 for any resampling canvas (`N / (64 period)` is below 1 there) and
+   `Shape::runs` (`:1252`) is `(64 U / (N D)).max(1)`.
+5. `control/samplerate.rs` needs no change: `block_factors` (`:83-115`) already truncates `1 / f` in binary64 and its
+   rows `p238l_down` (`0.5`, `0.25`, `0.4`) and `p238m_nested` pin `samplerate~` under it.
+
+The `line~` refusal (`region.rs:1339-1353`) keys on `up > 1`: it keys on any resampling, or a `line~` there would be
+built with its ramp counted at the overlap's rate alone (`control::line_block`).
+
+**pdlang's edges.** `params` (`:687`) refuses every `N` below 64 or no multiple of 64 (`:711-721`) and a hop below 64
+(`:732-742`); for `D > 1` both take any power of two `N`. The rings stay `reg<R>_in<E>` / `reg<R>_out<P>` of
+`max(R, N)` words (docs/STATE-ABI.md). `resample_ins` (`:2587`) writes, for `D > 1`, word `j` of the tick's `R` from
+the parent's sample `D j`, with no method and no extra word. `decimate_outs` (`:2723`) becomes the outlet edge both
+ways: for `D > 1` it up-samples the tick's `R` words to the parent's 64 by the outlet's `Resample` (`:2082`, read from
+each `outlet~`'s kept arguments as `:2330-2332` reads the inlets'), then zeroes them; a `lin` outlet keeps its state
+in one more word of its ring (`max(R, N) + 1`). The addressing is the up-sampling one with `R` words a tick in place of
+`64 U`: `N == R` keeps the slot at 0 (RS1), `N < R` loops `R / N` runs, run `k` at words `k N` (RS2), `N > R` takes
+the tick's slot modulo the period, `R` words at `R t` (RS3's `ring_up`, `:2841-2852`, whose `TICK * up` is `R`).
+
+**Kept refused**, each by its own text: a `D` that is no power of two (Pd runs it unresampled after its error post,
+`pds_np3`; today's "resamples down" text then gives way to the power-of-two one, a change of diagnostic each step
+names); a `D` above 64 (the DSP clamps it to 64, but `canvas_getsr`, `src/d_ugen.c:222-240`, divides by the unclamped
+`D`, so `samplerate~` and the kernels disagree; no corpus row); an overlap above 1, an offset, a resampling `switch~`
+(`SWITCH_ARGS_REFUSAL`), a reblocked canvas inside the region (`region.rs` `check`), a `line~` (above), a `N` that is a
+multiple of 64 and no power of two (as RS3), a transform below `N = 64` (the cut is measured at `N >= 64` only), and
+up-sampling below `N = 64` as today.
+
+**Build steps.** Each one task with its rows (new family `tests/cases/dsblock.mk`, patches `tests/patches/dsblock/`,
+prefix `pdsm_`, free; each row exact and trace-exact vs libpd in both pd modes unless said). Each step's checks: its
+rows; `bash ci/test.sh region samplerate`; the irdiffs of libpd and pdlang mode with `--base-tree <base> --allow-lift`
+at `differing-outside-new=0`, every lifted row read; hvcc mode's at `differing=0`; `docs/STATUS.md`'s
+`block~ N 1 U` row and its pd-mode `block~` refusal row ("resample down") and `docs/OBJECTS.md` moved together. The
+files that raise, pin or test the refusal (`git grep 'resamples down'`) are `lower/unit/region.rs`,
+`lower/unit/region_tests.rs` (1654-1656) and `lower/switch/blocksafe_tests.rs` (103).
+
+**DS1. The ratio, one run a tick (`N == R`).** `params` sends a `D > 1` to `resampling` before its block-size and hop
+checks; `resampling` takes `D` a power of two up to 64 with `N D == 64`, and gives the power-of-two text for any other
+`D`; every other down-sampling keeps "resamples down". The ratio and its
+callers (above), `down`, `R`, the inlet's decimation, the outlet's up-sampling with the `outlet~` methods and the `lin`
+word, the `line~` refusal. Files: `lower/unit/region.rs`, `lower/unit/region_tests.rs` (a test of the `lin` outlet's
+bits as `an_up_sampling_lin_inlet_takes_pds_arithmetic`; `the_resampling_shapes_not_built_keep_their_refusals` keeps
+its three down-sampling rows and adds `block~ 16 1 0.5`, `64 1 0.3`, `64 1 0.0078125` and `128 2 0.5`),
+`lower/build.rs`, `docs/STATE-ABI.md`, this document, `docs/STATUS.md`, `docs/OBJECTS.md`, the new family. Rows:
+`pdsm_32d2h` (`pds_32h`), `pdsm_32d2p` (`pds_32p`), `pdsm_16d4h` (`pds_q16`), `pdsm_16d4l` (`pds_lin4`), `pdsm_32d2r`
+(`pds_lop`), `pdsm_32d2s` (`pds_bp`, the `samplerate~` printed). The up-sampling rows' IR stays unchanged (the
+irdiffs).
+
+**DS2. Several runs a tick (`N < R`).** `resampling` takes `N < R`; the runs loop is RS2's. Files:
+`lower/unit/region.rs`, `lower/unit/region_tests.rs` (the `block~ 16 1 0.5` refusal becomes a built shape), this
+document, `docs/STATUS.md`, `docs/OBJECTS.md`, the family. Rows: `pdsm_16d2h` (`pds_16h`), `pdsm_8d4o` (`block~ 8 1
+0.25`, two runs, `osc~ 1000` and `phasor~ 1000`), `pdsm_16d2b` (a `bang~` into a `print`: one `bang` a tick, as RS2's),
+`pdsm_1d2` (`block~ 1 1 0.5`, 32 runs of one sample, a `rpole~ 0.5` and a pass-through); each measured against libpd
+before it is pinned.
+
+**DS3. The latency ring (`N > R`).** `resampling` takes every power-of-two `N` with `N D > 64`, addressed as RS3's
+`ring_up` with `R` words a tick; "resamples down" then has no site. Files: `lower/unit/region.rs`,
+`lower/unit/region_tests.rs` (1654-1656 become built shapes), `lower/switch/blocksafe_tests.rs` (103: its
+`block~ 256 1 0.5` lowers, so its fixture takes a shape still refused, `block~ 256 1 0.3`, its assertion the
+power-of-two text, and `block~ 256 1 0.5` joins the shapes that lower), this document, `docs/STATUS.md`, `docs/OBJECTS.md`, the family. Rows: `pdsm_64d2h` (`pds_64h`,
+latency 64), `pdsm_32d4h` (`pds_q32`), `pdsm_64d2o` (`pds_osc64`, the generators from tick 0), `pdsm_256d2`
+(`block~ 256 1 0.5`, latency 448), `pdsm_64d64` (`block~ 64 1 0.015625`, `R = 1`, period 64, latency 4032),
+`pdsm_64d2b` (a `bang~` every 2 ticks) and `pdsm_64d2f` (`rfft~ -> rifft~ -> *~ 0.015625` at `N = 64`, its check as
+measured: RS3's `prsm_256u2f` was exact in neither pd mode, each with its `tests/deviations.tsv` line; in pdlang
+mode DESIGN-compat.md `fft-float`).
+
 ### 9.4 Shapes that stay refused
 
 | Shape | Why |
@@ -2364,7 +2486,7 @@ refusal lifted alone (the slot kept at 0), the same probes measured 3.97 to 52.7
 | A bang into any `switch~` | `block_bang` runs outside the tick grid, reads the inlet buffer in storage order and, below one tick, rotates the positions (`psw_bang24`, `psw_n16`). A patch source of a bang is refused at compile time (`SWITCH_BANG_REFUSAL`); a host bang into the host-only receive of a region `switch~` or of one below one tick is refused at the call (`pdlang_send` answers 0; SW2, SW1). Below one tick the compile-time refusal holds also on a canvas with no state |
 | A run-time `set` | resizes the rings and the period at run time (`d_ugen.c:1130-1158` runs at DSP start only) |
 | A `switch~` period not a power of two | `u_phase & (period - 1)` is no tick phase (`psw_p3`) |
-| Down-sampling (`block~ N 1 1/D`) | its inner rate `sr / D` makes `rate_factor` a fraction (9.5), which no caller takes |
+| Down-sampling (`block~ N 1 1/D`) | designed in 9.6, not built: `rate_factor` becomes a ratio and the edges decimate in and up-sample out, step by step (DS1 `N == R`, DS2 `N < R`, DS3 `N > R`), each shape keeping its refusal until its step; a `D` that is no power of two or above 64, and every refusal of 9.6 "Kept refused", stay |
 | Up-sampling at a block size that is no power of two | Pd's `max(R, N)` rings with a rounded-down period are not modelled; `block~ 192 1 4` crashes the libpd render |
 | Resampling with overlap above 1, or inside a `switch~` | no corpus row; the ring heads of 9.2 and the resampler state interact untested |
 | An offset argument (`region.rs:698-699`) | no corpus row; shifts the phase of the bash (`d_ugen.c:1130-1158`) |
@@ -2381,7 +2503,9 @@ refusal lifted alone (the slot kept at 0), the same probes measured 3.97 to 52.7
   (`switch_new`, `d_ugen.c:258-259`; a `block~` starts on, `:163-164`), so under BT5b4c's dead-source rule such a canvas is
   silent for good while its rings still run; SW2 must build it so (the flag constant 0), not drop the `switch~`.
 - **`rate_factor`.** A `usize`, `O U` since RS1 (`U` alone for an up-sampling canvas, whose overlap is 1 at every
-  `N`, RS2, RS3); its callers assume an integer factor, which down-sampling would break: it stays refused until the
-  factor is a ratio.
+  `N`, RS2, RS3); its callers assume an integer factor, which down-sampling breaks. 9.6 makes it a ratio of two powers
+  of two (`Rate { num, den }`, DS1) and names each caller's change (the `osc~` / `phasor~` slots and the filter
+  coefficients of `build.rs`, the step scale of `emit`, `Shape::overlap` and `Shape::runs`); a caller added later that
+  compares the factor with 1 or multiplies by it as an integer is the risk left.
 - **Phase origin.** The bash equals `slot mod period` only while `u_phase` and the region's slot both start at 0 at DSP
   start; a DSP restart that resets one and not the other breaks SW2.
