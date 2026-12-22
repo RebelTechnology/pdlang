@@ -63,13 +63,13 @@
 //! what the method changed. A unit's signal outlets are never an arm of the call.
 
 use super::ext::{
-    ext_class, is_ext_control, is_ext_unit, AtomValue, ExtClass, Let, ListKind, ListRule,
-    LIST_OUTLET_MAX,
+    ext_class, is_ext_control, is_ext_unit, AtomValue, ExtClass, Let, ListKind, ListRule, OutSel,
+    OutShape, LIST_OUTLET_MAX,
 };
 use super::host::QUEUE_TARGETS_REFUSAL;
 use super::{
-    cerr, Arg, Node, NodeKind, QAtom, QExtArm, QExtClock, QSim, QStmt, QTarget, EXT_CLOCK_METHOD,
-    EXT_INLET_METHOD, QV,
+    cerr, Arg, Node, NodeKind, QAtom, QExtArm, QExtClock, QExtSel, QSim, QStmt, QTarget,
+    EXT_CLOCK_METHOD, EXT_INLET_METHOD, QV,
 };
 use crate::control::CellId;
 use pdlang_front::compat::ClassModel;
@@ -732,6 +732,15 @@ fn msg_calls<'a>(consts: &'a [(&'a str, Vec<f32>, bool)]) -> Vec<super::ext::Msg
 }
 
 impl ExtClass {
+    /// Whether an outlet of a box of the class with the creation atoms `args` sends a name it was given as its
+    /// selector: an `(s)` shape of the box's `outshapes` ([`ExtClass::box_lets`], [`OutSel::Given`]).
+    pub(crate) fn echoes_selector(&self, args: &[Arg]) -> bool {
+        self.box_lets(args)
+            .outshapes
+            .iter()
+            .any(|(_, ss)| ss.iter().any(OutShape::given_sel))
+    }
+
     /// The least heap, in bytes (a multiple of 16), the external boxes `boxes` ([`ext_boxes`]) of one ctx need from the
     /// one heap they share (docs/DESIGN-extrt-host.md 5.4): each box's [`box_heaps`] entry rounded up to the heap's
     /// 16-byte unit, added; and, when more than one box has a heap, the constructor's blocks (`heap_ctor` for its
@@ -903,6 +912,7 @@ pub(crate) fn resolve_ext_atoms(
         cls.sends_the_list_it_got(args) && cls.list_sends(args, "list").is_none(),
         msg,
         &|m| method_selector(cls, m).map_or_else(Vec::new, |s| cls.symbol_atoms(s)),
+        cls.echoes_selector(args).then_some(cls.heap_msg),
     )
 }
 
@@ -1020,8 +1030,9 @@ fn resolve_in(
     long_list: bool,
     msg: &[QAtom],
     sym_atoms: &dyn Fn(u32) -> Vec<usize>,
+    echo: Option<u32>,
 ) -> Result<Option<ResolvedCall>, &'static str> {
-    if let Some(call) = slot_symbol_call(methods, msg, sym_atoms) {
+    if let Some(call) = slot_symbol_call(methods, msg, sym_atoms, echo)? {
         return Ok(Some(call));
     }
     let first = usize::from(matches!(msg.first(), Some(QAtom::Sym(_))));
@@ -1056,33 +1067,50 @@ fn resolve_in(
 
 /// The call of the `symbol` (2) or `anything` (4) slot by a message holding a constant name where `sym_atoms` of that
 /// slot admits one, with the atoms the runtime's `call_index` reads (`S_SYMBOL`, `S_ANY`): `symbol <name>` calls the
-/// `symbol` method with the name as atom 0; a message whose selector is no method of a class with an `anything`
-/// method calls that method with the selector as atom 0 and the floats after it (a name only at an admitted atom), as
-/// Pd's `pd_typedmess` does. `None` for every other message, which keeps the float-only rules: a `symbol` of no name
-/// or of a run-time one, and a run-time symbol anywhere ([`QAtom::Id`]), stay [`PD_EXT_MSG_REFUSAL`] there.
+/// `symbol` method with the name as atom 0 (`symbol` of no atom with the empty symbol); a message whose selector is
+/// no method of a class with an `anything` method calls that method with the selector as atom 0 and the floats after
+/// it (a name only at an admitted atom), as Pd's `pd_typedmess` does. `None` for every other message, which keeps the
+/// float-only rules: a `symbol` of a run-time name, and a run-time symbol anywhere ([`QAtom::Id`]), stay
+/// [`PD_EXT_MSG_REFUSAL`] there. With `echo` (the `heap_msg` of a class that sends a name it was given as its
+/// selector, [`ExtClass::echoes_selector`]) the name at atom 0 must be [`echo_name_admitted`], else the call is
+/// [`PD_EXT_OUTLET_MADE_REFUSAL`].
 fn slot_symbol_call(
     methods: &[String],
     msg: &[QAtom],
     sym_atoms: &dyn Fn(u32) -> Vec<usize>,
-) -> Option<ResolvedCall> {
+    echo: Option<u32>,
+) -> Result<Option<ResolvedCall>, &'static str> {
     let [QAtom::Sym(sel), rest @ ..] = msg else {
-        return None;
+        return Ok(None);
     };
     let has = |s: &str| methods.iter().any(|m| m == s);
+    // a name the class may send on as its selector: only a plain one ([`echo_name_admitted`])
+    let plain = |name: &str| {
+        if echo.is_some_and(|heap| !echo_name_admitted(name, heap)) {
+            Err(PD_EXT_OUTLET_MADE_REFUSAL)
+        } else {
+            Ok(())
+        }
+    };
     if sel == "symbol" {
-        return match rest {
-            [QAtom::Sym(name)] if has("symbol") && sym_atoms(2).contains(&0) => {
-                Some((2, vec![QV::K(0.0)], vec![Some(name.clone())]))
-            }
-            _ => None,
+        // `symbol` of no atom is the empty symbol (Pd's `pd_typedmess` calls the slot with `&s_`)
+        let name = match rest {
+            [QAtom::Sym(name)] => name.as_str(),
+            [] => "",
+            _ => return Ok(None),
         };
+        if !(has("symbol") && sym_atoms(2).contains(&0)) {
+            return Ok(None);
+        }
+        plain(name)?;
+        return Ok(Some((2, vec![QV::K(0.0)], vec![Some(name.to_string())])));
     }
     if SLOTS.contains(&sel.as_str()) || index_in(methods, sel).is_some() || !has("anything") {
-        return None;
+        return Ok(None);
     }
     let admitted = sym_atoms(4);
     if !admitted.contains(&0) {
-        return None;
+        return Ok(None);
     }
     let mut args = vec![QV::K(0.0)];
     let mut syms = vec![Some(sel.clone())];
@@ -1096,10 +1124,32 @@ fn slot_symbol_call(
                 args.push(QV::K(0.0));
                 syms.push(Some(s.clone()));
             }
-            _ => return None,
+            _ => return Ok(None),
         }
     }
-    Some((4, args, syms))
+    plain(sel)?;
+    Ok(Some((4, args, syms)))
+}
+
+/// Whether a constant `name` may be given to a box of a class that sends a name it was given as its selector
+/// (docs/DESIGN-externals.md 2.13, "Names refused at build time"), the class's `heap_msg` `heap`: the empty symbol
+/// (the class's bang), or a name its first byte an ASCII letter or `_`, the others letters, digits, `_`, `-` or `.`,
+/// that is none of Pd's selectors the queue would take as an ordinary one (`bang`, `float`, `symbol`, `list`,
+/// `pointer`) nor, in any case, a word `strtod` reads whole (`inf`, `infinity`, `nan`), and whose copy (its bytes and
+/// a NUL, in the heap's 16-byte units) fits the class's `heap_msg`. Any other name the class's output is made from:
+/// `symbol2any` splits it at a space or makes a float of it.
+fn echo_name_admitted(name: &str, heap: u32) -> bool {
+    let b = name.as_bytes();
+    if b.is_empty() {
+        return true;
+    }
+    let lower = name.to_ascii_lowercase();
+    (b[0].is_ascii_alphabetic() || b[0] == b'_')
+        && b.iter()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.'))
+        && !matches!(name, "bang" | "float" | "symbol" | "list" | "pointer")
+        && !matches!(lower.as_str(), "inf" | "infinity" | "nan")
+        && (b.len() as u64 + 1).div_ceil(16) * 16 <= u64::from(heap)
 }
 
 /// [`resolve_in`] of a message whose arguments are floats.
@@ -1266,16 +1316,17 @@ impl<'a> QSim<'a> {
                 && cls
                     .list_sends(&n.args, "list")
                     .is_some_and(|r| matches!(r.kind, ListKind::Widest(_)));
-            let (m, args, syms) = match resolve_in(&px.methods, None, long, msg, &|_| Vec::new())
-                .map_err(|why| match why {
-                    PD_EXT_LONG_LIST_REFUSAL if widest => PD_EXT_LIST_RUNTIME_REFUSAL,
-                    _ => why,
-                })
-                .map_err(|why| cerr::<Diag>(n, why))?
-            {
-                Some(m) => m,
-                None => return self.push(out, no_method_qpost(&px.class, msg)),
-            };
+            let (m, args, syms) =
+                match resolve_in(&px.methods, None, long, msg, &|_| Vec::new(), None)
+                    .map_err(|why| match why {
+                        PD_EXT_LONG_LIST_REFUSAL if widest => PD_EXT_LIST_RUNTIME_REFUSAL,
+                        _ => why,
+                    })
+                    .map_err(|why| cerr::<Diag>(n, why))?
+                {
+                    Some(m) => m,
+                    None => return self.push(out, no_method_qpost(&px.class, msg)),
+                };
             if args.len() > EXT_CALL_MAX_FLOATS {
                 return Err(cerr(n, PD_EXT_LIST_REFUSAL));
             }
@@ -1360,6 +1411,7 @@ impl<'a> QSim<'a> {
             Some(m) => m,
             None => return Ok(()),
         };
+        self.intern_call_names(cls, &n.args, &syms);
         if args.len() > EXT_CALL_MAX_FLOATS {
             return Err(cerr(n, PD_EXT_LIST_REFUSAL));
         }
@@ -1406,6 +1458,28 @@ impl<'a> QSim<'a> {
         )
     }
 
+    /// Put in the plan's symbol table the creation symbols of the C external box `n`, a box with a given-selector arm
+    /// ([`QExtSel::Given`]): with the constant names of the calls into it ([`Self::intern_call_names`]) they are every
+    /// name the box can be given (a run-time symbol into it is [`PD_EXT_MSG_REFUSAL`]), so the module's search finds
+    /// each echo. A patch with no such arm interns nothing here, and its table is unchanged.
+    fn intern_box_names(&mut self, n: &Node) {
+        for a in &n.args {
+            if let Arg::Sym(s) = a {
+                self.syms.intern(s);
+            }
+        }
+    }
+
+    /// The constant names `syms` of a call into a box of `cls` with the creation atoms `args`, put in the plan's symbol
+    /// table when one of the box's outlets sends the name it was given as its selector ([`Self::intern_box_names`]).
+    fn intern_call_names(&mut self, cls: &ExtClass, args: &[Arg], syms: &[Option<String>]) {
+        if cls.echoes_selector(args) {
+            for s in syms.iter().flatten() {
+                self.syms.intern(s);
+            }
+        }
+    }
+
     /// The arms of a call of the external box `node`: the downstream of each connected outlet, with the sent floats bound
     /// to the arm's consecutive locals (one for a `float` outlet, N for a `list<N>` one, none for a `bang` one) and sent
     /// on as one message. A call of a method of a `listsends` entry (`list`: the rule and the call's float count,
@@ -1415,7 +1489,9 @@ impl<'a> QSim<'a> {
     /// connected outlet with an `outshapes` entry (the box's: its `letshapes` row's or the class's,
     /// [`ExtClass::box_lets`]) has an arm per shape, whatever its token
     /// ([`shape_message`]); a shape holding a symbol is refused ([`PD_EXT_OUTLET_MADE_REFUSAL`] for one the class
-    /// makes, [`PD_EXT_OUTLET_REFUSAL`] for any other).
+    /// makes, [`PD_EXT_OUTLET_REFUSAL`] for any other), but the given selector of no atom (`(s):-`), whose arm sends
+    /// its id on as a run-time selector ([`QExtSel::Given`]) and puts the box's names in the plan's symbol table
+    /// ([`Self::intern_box_names`]).
     fn ext_arms(
         &mut self,
         node: NodeId,
@@ -1428,7 +1504,7 @@ impl<'a> QSim<'a> {
         let wired =
             |q: &Self, outlet: OutletIdx| q.out.get(&(node, outlet)).is_some_and(|d| !d.is_empty());
         // (outlet, floats bound, the selector a shape arm matches)
-        let mut shapes: Vec<(usize, usize, Option<String>)> = Vec::new();
+        let mut shapes: Vec<(usize, usize, Option<QExtSel>)> = Vec::new();
         if let Some((rule, l)) = list {
             let p = self.p;
             let connected = |i: InletIdx| {
@@ -1467,7 +1543,16 @@ impl<'a> QSim<'a> {
                     let nfloats = s
                         .floats()
                         .ok_or_else(|| cerr::<Diag>(n, PD_EXT_OUTLET_REFUSAL))?;
-                    shapes.push((outlet, nfloats, Some(s.sel.clone())));
+                    let sel = match &s.sel {
+                        // the given selector alone, an `anything` of no atom: one with atoms after it is not built
+                        OutSel::Given if nfloats == 0 => {
+                            self.intern_box_names(n);
+                            QExtSel::Given
+                        }
+                        OutSel::Const(c) => QExtSel::Const(c.clone()),
+                        _ => return Err(cerr(n, PD_EXT_OUTLET_REFUSAL)),
+                    };
+                    shapes.push((outlet, nfloats, Some(sel)));
                 }
                 continue;
             }
@@ -1491,8 +1576,11 @@ impl<'a> QSim<'a> {
             let param = self.nloc;
             self.nloc += nfloats.max(1) as u32;
             // a rule's message of no float is `outlet_list` of no atom (an `@0=<o>:0` entry): the empty list
-            let msg: Vec<QAtom> = if let Some(s) = &sel {
+            let msg: Vec<QAtom> = if let Some(QExtSel::Const(s)) = &sel {
                 shape_message(s, nfloats, param)
+            } else if sel.is_some() {
+                // the given selector, its id bound to `param`: a run-time selector of no atom (`anything foo`)
+                vec![QAtom::Id(QV::L(param))]
             } else if nfloats == 0 && list.is_some() {
                 vec![QAtom::Sym("list".to_string())]
             } else if nfloats == 0 {

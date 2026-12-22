@@ -522,7 +522,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | That list into `unmerge` or `slice` with its group-size or count inlet connected, or past the outlet hook's 64 floats | refused |
 | A C external's messages under selectors of its own C, of an `outshapes` entry (ELSE's `float2bits`: `list` of 32 bits; `mantissa`, `exponent`, `sign` after `split`): an arm per shape matching its selector, through `pdlang_ext_call_a` (pd modes) | PASS |
 | ELSE's `factor` (float or list of 1 to 24) and `listspread` (bang / float per outlet, each `letshapes` row's own): shape arms (pd modes) | PASS |
-| A shape with a symbol atom or one the class makes at run time (`outshapes` `s` / `c` / `n`), or reached from a clock or perform routine | refused |
+| ELSE's `symbol2any` of a plain constant name: the name sent on as its selector (`outshapes` `(s)`), found in the sorted symbol index (pd modes) | PASS |
+| A shape with a symbol atom or a name made at run time (`s` / `c` / `n` / `(n)`), an echo of a non-plain name, or from a clock or perform | refused |
 | A C external's inlet or outlet on another object than the one its constructor returns (ELSE's `op` `pack2` `selector`) | refused |
 | A message into a C external other than a bang, floats or a float method, or a feedback path to the same instance, is refused by name | refused |
 | A C external's `c:bang` outlet on the queue (libpd / pdlang): a bang downstream (ELSE's `chance` `tempo`), exact + trace vs libpd | PASS |

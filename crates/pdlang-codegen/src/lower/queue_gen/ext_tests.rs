@@ -307,6 +307,94 @@ fn a_shape_arm_call_is_one_call_a_with_inline_selector_compares() {
     }
 }
 
+/// ELSE's `symbol2any` (format 17: its `symatoms` line and its `outshapes` line of a bang and the given selector),
+/// registered from a directory of its own.
+fn symbol2any_class() {
+    let d = std::env::temp_dir().join(format!("pdlang_qgen_s2a_{}", std::process::id()));
+    std::fs::create_dir_all(&d).expect("temp dir");
+    let text = "format             17\nclass              symbol2any\nsetup              symbol2any_setup\n\
+                library            test\npd                 0.56-5 f009fd8d  extrt 1\n\
+                creation           (none)\ninlets             c\noutlets            c:anything\n\
+                methods            bang symbol\nsize               80\nheap_ctor          const 256\n\
+                heap_msg           256\nclocks             0\nalloc_in_perform   no\nemits_from_perform no\n\
+                variadic           none\nsends              bang=0:1 symbol=0:1\nsymatoms           symbol=0\n\
+                outshapes          0=bang:-,(s):-\n";
+    std::fs::write(d.join("symbol2any.desc"), text).expect("write");
+    ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], &["symbol2any"]).expect("loads");
+}
+
+/// `symbol foo` then a bang from a loadbang into symbol2any, its outlet into a `print`.
+const S2A: &str = "#N canvas 0 0 450 300 12;\n#X obj 0 0 loadbang;\n#X msg 0 30 symbol foo \\, bang;\n\
+#X obj 0 60 symbol2any;\n#X obj 0 90 print s2a;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
+
+/// An arm of the given selector (symbol2any's `(s):-`) compares no selector byte: the hook calls the module's one
+/// `pdlang_q_symfind` on the message's selector (`%4`), a binary search of `pdlang_qsymsort` (the symbol table's ids
+/// sorted by their bytes, a private constant), and runs the arm when the id is found (`%xo.hit`, a signed compare
+/// with 0), else falls to the drop post; the `bang` arm keeps its byte compares, and the arm of the given selector
+/// is and-ed with the null test of the symbol array as every shape arm is. A module with no such arm (float2bits',
+/// pfxsplit's) holds neither the search nor the index.
+#[test]
+fn a_given_selector_arm_searches_the_sorted_symbol_index() {
+    symbol2any_class();
+    float2bits_class();
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let ir = ir(S2A, mode);
+        assert_eq!(
+            ir.matches("define internal i32 @pdlang_q_symfind(ptr")
+                .count(),
+            1,
+            "{:?}\n{}",
+            mode,
+            ir
+        );
+        assert!(
+            ir.contains("@pdlang_qsymsort = private constant ["),
+            "{:?}\n{}",
+            mode,
+            ir
+        );
+        assert!(
+            !ir.contains("strcmp") && !ir.contains("memcmp") && !ir.contains("bcmp"),
+            "{:?}",
+            mode
+        );
+        for k in 0..2 {
+            let f = body(&ir, &format!("pdlang_q_xo{}", k));
+            assert_eq!(
+                f.matches("call i32 @pdlang_q_symfind(ptr %4)").count(),
+                1,
+                "{:?}\n{}",
+                mode,
+                f
+            );
+            assert!(
+                f.lines()
+                    .any(|l| l.contains("%xo.hit = icmp sge i32 %xo.id, 0")),
+                "{:?}\n{}",
+                mode,
+                f
+            );
+            assert_eq!(selector_bytes(f), "bang\0", "{:?}\n{}", mode, f);
+            assert_eq!(
+                f.lines()
+                    .filter(|l| l.contains("%xo.mn") && l.ends_with(", %xo.ns"))
+                    .count(),
+                2,
+                "{:?}\n{}",
+                mode,
+                f
+            );
+        }
+        for other in [self::ir(F2B, mode), self::ir(&patch(&[0, 1]), mode)] {
+            assert!(
+                !other.contains("pdlang_q_symfind") && !other.contains("pdlang_qsymsort"),
+                "{:?}",
+                mode
+            );
+        }
+    }
+}
+
 /// A patch whose external sends floats only (`pfxsplit`) keeps the float hook: `pdlang_ext_call_f`, a hook of six
 /// parameters, no selector compare, and no import of `pdlang_ext_call_a`.
 #[test]

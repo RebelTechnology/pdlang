@@ -398,19 +398,35 @@ pub struct QExtArm {
     pub outlet: OutletIdx,
     pub nfloats: u32,
     pub param: u32,
-    /// The selector the message must have (a shape of the descriptor's `outshapes` line: `mantissa`), or `None` for an
-    /// arm matched by outlet and count alone, whatever the selector (docs/DESIGN-externals.md 2.13).
-    pub sel: Option<String>,
+    /// The selector the message must have (a shape of the descriptor's `outshapes` line: [`QExtSel`]), or `None` for
+    /// an arm matched by outlet and count alone, whatever the selector (docs/DESIGN-externals.md 2.13).
+    pub sel: Option<QExtSel>,
     pub body: Vec<QStmt>,
+}
+
+/// The selector a shape arm ([`QExtArm::sel`]) matches.
+#[derive(Clone, Debug, PartialEq)]
+pub enum QExtSel {
+    /// This constant (`mantissa`): the arm sends the constant message on.
+    Const(String),
+    /// Any selector, the one the class was given (an `(s)` shape, `symbol2any`'s echo): the arm binds its id of the
+    /// plan's symbol table ([`QueuePlan::syms`]) to the local `param` and sends it on as a run-time selector; a
+    /// selector the table lacks matches no arm.
+    Given,
 }
 
 impl QExtArm {
     /// Whether the arm takes a message of `nfloats` floats under the selector `sel` out of `outlet` (`sel` `None`: a
-    /// host that reports no selector, which only an arm of no selector takes).
+    /// host that reports no selector, which only an arm of no selector takes); a [`QExtSel::Given`] arm takes any
+    /// selector (its id is looked up apart).
     pub fn takes(&self, outlet: OutletIdx, sel: Option<&str>, nfloats: usize) -> bool {
         self.outlet == outlet
             && self.nfloats as usize == nfloats
-            && self.sel.as_ref().is_none_or(|s| Some(s.as_str()) == sel)
+            && match &self.sel {
+                None => true,
+                Some(QExtSel::Const(s)) => Some(s.as_str()) == sel,
+                Some(QExtSel::Given) => sel.is_some(),
+            }
     }
 }
 
@@ -3163,10 +3179,21 @@ impl<'a> QMachine<'a> {
         self.ext_clock_ops(*inst, self.pcur);
         for (outlet, sel, fl) in sent {
             let outlet = OutletIdx::new(outlet as usize);
-            if let Some(arm) = arms
+            // a given selector's id (the module's search of its sorted index): a name the table lacks takes no arm
+            let id = |m: &QExtArm| match m.sel {
+                Some(QExtSel::Given) => sel
+                    .as_deref()
+                    .and_then(|s| self.p.syms.iter().position(|t| t == s)),
+                _ => Some(0),
+            };
+            if let Some((arm, k)) = arms
                 .iter()
-                .find(|m| m.takes(outlet, sel.as_deref(), fl.len()))
+                .filter(|m| m.takes(outlet, sel.as_deref(), fl.len()))
+                .find_map(|m| id(m).map(|k| (m, k)))
             {
+                if arm.sel == Some(QExtSel::Given) {
+                    loc[arm.param as usize] = k as f32;
+                }
                 for (i, v) in fl.iter().enumerate() {
                     loc[arm.param as usize + i] = *v;
                 }
