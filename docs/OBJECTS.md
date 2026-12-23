@@ -199,6 +199,9 @@ Message-rate objects. Names in one row are variants of one object.
 | `break` | a message cut before each name its creation symbol starts, each part sent on, ELSE's C via --ext-path | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
 | `hot` | the last message of each inlet, all sent on any later message, ELSE's C via --ext-path | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
 | `limit` | a message at most every n ms, the last held one sent from its clock, ELSE's C via --ext-path | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
+| `robin` | each message out of the next outlet in turn, whole, names too, ELSE's C via --ext-path | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
+| `router` | each message out of the outlet the right inlet names, whole, names too, ELSE's C via --ext-path | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
+| `changed` | a message out of outlet 0 when it differs from the last, else 1; a bang sends the last, ELSE's C via --ext-path | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
 | `bang`/`b` | bang | `full` | prints and sends exactly what hvcc does (native and wasm) |
 | `timer` | elapsed time | `subset` | prints and sends exactly what hvcc does (native and wasm) |
 | `metro` | periodic bang | `subset` | prints and sends exactly what hvcc does (native and wasm) |
@@ -255,9 +258,9 @@ Object names counted in the tables above (a row with several names counts each n
 | | Signal | Control | Together |
 |---|---|---|---|
 | `full` | 25 | 25 | 50 |
-| `subset` | 121 | 142 | 263 |
+| `subset` | 121 | 145 | 266 |
 | `static` | 0 | 17 | 17 |
 | `none` | 1 | 1 | 2 |
-| all | 147 | 185 | 332 |
+| all | 147 | 188 | 335 |
 
 The project's wider test counts (hvcc's own test patches, the OWL patch library, FascinationMachine) are in the *Rollup* of `docs/STATUS.md`.

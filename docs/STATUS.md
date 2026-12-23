@@ -184,6 +184,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `break` | a message cut before each name its creation symbol starts, each part sent on, ELSE's C via --ext-path | subset | pd only | pd only |
 | `hot` | the last message of each inlet, all sent on any later message, ELSE's C via --ext-path | subset | pd only | pd only |
 | `limit` | a message at most every n ms, the last held one sent from its clock, ELSE's C via --ext-path | subset | pd only | pd only |
+| `robin` | each message out of the next outlet in turn, whole, names too, ELSE's C via --ext-path | subset | pd only | pd only |
+| `router` | each message out of the outlet the right inlet names, whole, names too, ELSE's C via --ext-path | subset | pd only | pd only |
+| `changed` | a message out of outlet 0 when it differs from the last, else 1; a bang sends the last, ELSE's C via --ext-path | subset | pd only | pd only |
 | `bang`/`b` | bang | full | trace | trace |
 | `timer` | elapsed time | subset | trace | trace |
 | `metro` | periodic bang | subset | trace | trace |
@@ -533,6 +536,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | ELSE's `symbol2any` of a plain constant name: the name sent on as its selector (`outshapes` `(s)`), found in the sorted symbol index (pd modes) | PASS |
 | A message a C external keeps and sends later (`stored`: ELSE's `hot`, `limit`): an arm per message the box can get (pd modes) | PASS |
 | A message into such a box whose name is made from a number (`tone$1`), or more than 64 distinct messages into one inlet | refused |
+| A message a C external sends on whole from any outlet (`echoparts ... whole`: ELSE's `robin`, `router`, `changed`; pd modes) | PASS |
+| A bang into ELSE's `changed` (`stored bang`): the last message either inlet kept (pd modes) | PASS |
 | A shape with a symbol atom or a name made at run time (`s` / `c` / `n` / `(n)`), an echo of a non-plain name, or from a clock or perform | refused |
 | A C external's inlet or outlet on another object than the one its constructor returns (ELSE's `op` `pack2` `selector`) | refused |
 | A message into a C external other than a bang, floats or a float method, or a feedback path to the same instance, is refused by name | refused |
