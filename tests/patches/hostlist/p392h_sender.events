@@ -1,0 +1,7 @@
+6400 list h 300 0.25
+12800 float h 200
+16000 float g 220
+19200 list h 150 0.5 7
+25600 float h 90
+28800 float g 55
+32000 list h 300 0.75

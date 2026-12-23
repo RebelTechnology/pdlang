@@ -1,0 +1,10 @@
+6400 float h0 300
+6400 list h1 300 0.25
+12800 float h0 200
+12800 float h1 200
+19200 float h0 150
+19200 list h1 150 0.5 7
+25600 float h0 90
+25600 float h1 90
+32000 float h0 300
+32000 list h1 300 0.75
