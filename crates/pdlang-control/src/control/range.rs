@@ -280,11 +280,11 @@ fn store_at_cells(body: &[QStmt], out: &mut HashSet<CellId>) {
 pub(super) fn range_walk(
     body: &[QStmt],
     loc: &mut HashMap<u32, Iv>,
-    t0: &mut Option<HashMap<u32, Iv>>,
-    global: &HashMap<u32, Iv>,
+    t0: &mut Option<HashMap<CellId, Iv>>,
+    global: &HashMap<CellId, Iv>,
     wild: &HashSet<CellId>,
     pay: &[Iv],
-    stores: &mut HashMap<u32, Iv>,
+    stores: &mut HashMap<CellId, Iv>,
     pays: &mut HashMap<u32, Vec<Iv>>,
     tw: &mut Option<TWalk>,
 ) -> Result<(), ()> {
@@ -309,9 +309,9 @@ pub(super) fn range_walk(
                         if wild.contains(c) {
                             Iv::TOP
                         } else if let Some(st) = t0.as_ref() {
-                            st.get(&c.untyped()).cloned().unwrap_or(Iv::TOP)
+                            st.get(c).cloned().unwrap_or(Iv::TOP)
                         } else {
-                            global.get(&c.untyped()).cloned().unwrap_or(Iv::TOP)
+                            global.get(c).cloned().unwrap_or(Iv::TOP)
                         }
                     }
                     QE::Bin(op, a, b) => Iv::bin(*op, &val(a, loc), &val(b, loc)),
@@ -372,9 +372,9 @@ pub(super) fn range_walk(
                 }
                 let v = val(v, loc);
                 if let Some(st) = t0.as_mut() {
-                    st.insert((*c).untyped(), v);
+                    st.insert(*c, v);
                 } else {
-                    let e = stores.entry((*c).untyped()).or_insert(Iv::EMPTY);
+                    let e = stores.entry(*c).or_insert(Iv::EMPTY);
                     *e = e.join(&v);
                 }
             }
@@ -402,9 +402,9 @@ pub(super) fn range_walk(
                 };
                 let saved = tw.as_ref().map(|w| (w.any.clone(), w.all.clone()));
                 let arm = |body: &[QStmt],
-                           st: &mut Option<HashMap<u32, Iv>>,
+                           st: &mut Option<HashMap<CellId, Iv>>,
                            loc: &mut HashMap<u32, Iv>,
-                           stores: &mut HashMap<u32, Iv>,
+                           stores: &mut HashMap<CellId, Iv>,
                            pays: &mut HashMap<u32, Vec<Iv>>,
                            tw: &mut Option<TWalk>|
                  -> Result<Option<PathSets>, ()> {

@@ -190,11 +190,11 @@ fn wild_cells_are_ext_plus_non_store_writes() {
 
 struct Walk {
     loc: HashMap<u32, Iv>,
-    stores: HashMap<u32, Iv>,
+    stores: HashMap<CellId, Iv>,
     pays: HashMap<u32, Vec<Iv>>,
 }
 
-fn walk(body: &[QStmt], t0: &mut Option<HashMap<u32, Iv>>) -> (Result<(), ()>, Walk) {
+fn walk(body: &[QStmt], t0: &mut Option<HashMap<CellId, Iv>>) -> (Result<(), ()>, Walk) {
     let mut w = Walk {
         loc: HashMap::new(),
         stores: HashMap::new(),
@@ -245,7 +245,7 @@ fn flush_gives_up_only_in_target_0() {
     assert_eq!(r, Err(()));
     let (r, w) = walk(&body, &mut None);
     assert_eq!(r, Ok(()));
-    assert_eq!(w.stores[&4], Iv::k(1.0));
+    assert_eq!(w.stores[&CellId::new(4)], Iv::k(1.0));
 }
 
 /// Target 0 walks only the arm of an `If` its exact cell state decides (a cell that is 0 at load: the else arm),
@@ -269,23 +269,28 @@ fn target_0_walks_only_the_decided_arm_of_an_if() {
             ),
         ]
     };
-    let st = |c3: Iv| -> HashMap<u32, Iv> { [(3, c3), (7, Iv::k(0.0))].into_iter().collect() };
+    let c7 = CellId::new(7);
+    let st = |c3: Iv| -> HashMap<CellId, Iv> {
+        [(CellId::new(3), c3), (c7, Iv::k(0.0))]
+            .into_iter()
+            .collect()
+    };
     let mut t0 = Some(st(Iv::k(0.0)));
     let (r, w) = walk(&body(3), &mut t0);
     assert_eq!(r, Ok(()));
-    assert_eq!(t0.as_ref().unwrap()[&7], Iv::k(1.0));
+    assert_eq!(t0.as_ref().unwrap()[&c7], Iv::k(1.0));
     assert_eq!(w.loc.get(&1), None);
     assert_eq!(w.loc[&2], Iv::k(4.0));
     // an operand the load does not know (cell 3 in [0, 1]): both arms, their stores joined
     let mut t0 = Some(st(iv(0.0, 1.0)));
     let (r, w) = walk(&body(3), &mut t0);
     assert_eq!(r, Ok(()));
-    assert_eq!(t0.as_ref().unwrap()[&7], iv(1.0, 5.0));
+    assert_eq!(t0.as_ref().unwrap()[&c7], iv(1.0, 5.0));
     assert_eq!((w.loc[&1], w.loc[&2]), (Iv::k(2.0), Iv::k(4.0)));
     // not target 0: the load reads `global` (empty here: TOP), both arms are walked
     let (r, w) = walk(&body(3), &mut None);
     assert_eq!(r, Ok(()));
-    assert_eq!(w.stores[&7], iv(1.0, 5.0));
+    assert_eq!(w.stores[&c7], iv(1.0, 5.0));
 }
 
 /// `%` (`ModBi`) and Pd's `mod` (`PdModUni`) over intervals: below the largest `|(int) k|` in magnitude, `%`
