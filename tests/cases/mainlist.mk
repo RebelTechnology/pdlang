@@ -194,6 +194,15 @@ p387_e_txtget-libpd p387_e_txtget-pdlang: golden/libpd/p387_e_txtget.out
 	exact $@ $^
 	trace $@ $^
 
+# A `listbox` with a receive and a send name, and `text sequence`'s line (`line 0, step` over the text `300 0.25`).
+p387_e_listbox-libpd p387_e_listbox-pdlang: golden/libpd/p387_e_listbox.out
+	exact $@ $^
+	trace $@ $^
+
+p387_e_textseq-libpd p387_e_textseq-pdlang: golden/libpd/p387_e_textseq.out
+	exact $@ $^
+	trace $@ $^
+
 # The object, and the message box, in a sub-patch; a list that enters a cycle of `spigot` and `t l l`.
 p387_e_sub-libpd p387_e_sub-pdlang: golden/libpd/p387_e_sub.out
 	exact $@ $^

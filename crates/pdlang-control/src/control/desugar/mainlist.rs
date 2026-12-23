@@ -127,6 +127,8 @@ struct Walk<'a> {
     remote: HashMap<String, Sent>,
     any_feeds: Vec<NodeId>,
     any_remote: Sent,
+    /// Each `listbox` with its receive and send name.
+    lists: Vec<(NodeId, Option<String>, Option<String>)>,
     sent: BTreeMap<(NodeId, OutletIdx), Sent>,
 }
 
@@ -139,6 +141,7 @@ impl<'a> Walk<'a> {
             remote: HashMap::new(),
             any_feeds: Vec::new(),
             any_remote: Sent::default(),
+            lists: fed_pd_atom_boxes(patch, "listbox"),
             sent: BTreeMap::new(),
         };
         for e in &patch.edges {
@@ -198,6 +201,49 @@ impl<'a> Walk<'a> {
         all
     }
 
+    /// The messages sent to the receive name `name`: a float (the host's), and what the patch sends.
+    fn named(&mut self, name: &str) -> Sent {
+        let mut all = Sent::of([Shape::numbers(1)]);
+        let mut feeds = self.feeds.get(name).cloned().unwrap_or_default();
+        feeds.extend(&self.any_feeds);
+        for f in feeds {
+            let s = self.arrive(f, 0);
+            all.join(&s);
+        }
+        let boxes = self.lists.iter();
+        let boxes: Vec<NodeId> = boxes
+            .filter(|(_, _, send)| send.as_deref() == Some(name))
+            .map(|(i, ..)| *i)
+            .collect();
+        for b in boxes {
+            all.join(self.sent.entry((b, OutletIdx::new(0))).or_default());
+        }
+        if let Some(s) = self.remote.get(name) {
+            all.join(s);
+        }
+        all.join(&self.any_remote);
+        all
+    }
+
+    /// A `listbox`: the list it stores, which each message replaces and all but `set` send (src/g_text.c `gatom_list`).
+    fn listbox_sends(&mut self, i: NodeId) -> Sent {
+        let mut took = self.arrive(i, 0);
+        let name = self.lists.iter().find(|(b, ..)| *b == i);
+        if let Some(name) = name.and_then(|(_, recv, _)| recv.clone()) {
+            took.join(&self.named(&name));
+        }
+        // The atoms a `set` stores are not known here.
+        let set = took.words().iter().any(|w| *w != "symbol");
+        let mut all = took.map(|s| {
+            let kept = matches!(s.word.as_deref(), None | Some("symbol"));
+            kept.then(|| Shape::list(s.as_list()))
+        });
+        if set {
+            all.shapes.insert(Shape::numbers(MAX_ATOMS));
+        }
+        all
+    }
+
     fn eval(&mut self, src: NodeId, o: OutletIdx) -> Sent {
         let patch = self.patch;
         let Some(n) = patch.node(src) else {
@@ -210,6 +256,7 @@ impl<'a> Walk<'a> {
                     .map(|(local, _)| Sent::of(local.iter().map(|m| msg_shape(patch, m))))
                     .unwrap_or_else(Sent::unknown),
                 "floatatom" => float(),
+                "listbox" => self.listbox_sends(src),
                 _ => Sent::unknown(),
             };
         }
@@ -237,23 +284,10 @@ impl<'a> Walk<'a> {
                 _ => float(),
             },
             "spigot" => self.arrive(src, 0),
-            "r" | "receive" => {
-                let mut all = float();
-                let Some(name) = first else {
-                    return Sent::unknown();
-                };
-                let mut feeds = self.feeds.get(name).cloned().unwrap_or_default();
-                feeds.extend(&self.any_feeds);
-                for f in feeds {
-                    let s = self.arrive(f, 0);
-                    all.join(&s);
-                }
-                if let Some(s) = self.remote.get(name) {
-                    all.join(s);
-                }
-                all.join(&self.any_remote);
-                all
-            }
+            "r" | "receive" => match first {
+                Some(name) => self.named(name),
+                None => Sent::unknown(),
+            },
             "route" => {
                 let took = self.arrive(src, 0);
                 route_sends(n, o.index(), &took)
@@ -262,6 +296,18 @@ impl<'a> Walk<'a> {
             "array" if first == Some("get") => Sent::of([Shape::numbers(MAX_ATOMS)]),
             "text" if first == Some("get") && o.index() == 0 => {
                 Sent::of([Shape::numbers(MAX_ATOMS)])
+            }
+            // A line of the text, which may start with any word, then with `-g` or `-w` the wait times; the last outlet
+            // is the end's bang (src/x_text.c:1572-1575).
+            "text" if first == Some("sequence") => {
+                let has = |w: &str| n.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == w));
+                let last = 1 + usize::from(has("-w") && !has("-g"));
+                if o.index() == last {
+                    return Sent::of([Shape::numbers(0)]);
+                }
+                let mut line = Sent::of([Shape::numbers(MAX_ATOMS)]);
+                line.unknown = o.index() == 0 && !has("-g");
+                line
             }
             "symbol" | "makefilename" => Sent::of([Shape::word("symbol")]),
             "sel" | "select" => float(),

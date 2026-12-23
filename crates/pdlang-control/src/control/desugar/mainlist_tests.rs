@@ -155,7 +155,15 @@ fn into_osc(mode: CompatMode, (boxes, wires, (s, o)): Source) -> Patch {
 #[test]
 fn a_list_is_followed_through_the_boxes_that_pass_it_on() {
     const L: &str = "msg 300 0.25";
-    let sources: [Source; 24] = [
+    let sources: [Source; 27] = [
+        (&[L, "listbox 20 0 0 0 - - - 0"], &[(0, 0, 1, 0)], (1, 0)),
+        (
+            &[L, "obj s lr", "listbox 20 0 0 0 - lr ls 0", "obj r ls"],
+            &[(0, 0, 1, 0)],
+            (3, 0),
+        ),
+        // The wait times of `-w 2`.
+        (&["obj text sequence t -w 2"], &[], (0, 1)),
         (&["obj pack f 0.25"], &[], (0, 0)),
         (&["obj pack"], &[], (0, 0)),
         (&["msg list 300 0.25"], &[], (0, 0)),
@@ -215,7 +223,13 @@ fn a_list_is_followed_through_the_boxes_that_pass_it_on() {
 #[test]
 fn a_source_of_single_floats_is_left_alone() {
     const L: &str = "msg 300 0.25";
-    let sources: [Source; 16] = [
+    let sources: [Source; 18] = [
+        (
+            &["msg 300", "listbox 20 0 0 0 - - - 0"],
+            &[(0, 0, 1, 0)],
+            (1, 0),
+        ),
+        (&["obj text sequence t -w 2"], &[], (0, 2)),
         (&["msg 300"], &[], (0, 0)),
         (&["msg 300 \\, 200"], &[], (0, 0)),
         (&["msg bang"], &[], (0, 0)),
