@@ -32,7 +32,7 @@ fn bus(p: &Patch, name: &str) -> Vec<usize> {
                 && n.body.first().map(String::as_str) == Some(GUI_GEN_TAG)
         })
         .collect();
-    r.sort_by_key(|n| std::cmp::Reverse(pd_bind_serial(p, n.index.untyped())));
+    r.sort_by_key(|n| std::cmp::Reverse(pd_bind_serial(p, n.index)));
     r.iter().map(|n| n.body[2].parse().unwrap()).collect()
 }
 

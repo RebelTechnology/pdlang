@@ -21,7 +21,7 @@ fn gui_opts(boxes: &[(usize, &'static str, u32)]) -> HostOpts {
         ..HostOpts::default()
     };
     for (i, (n, cls, flags)) in boxes.iter().enumerate() {
-        o.add_gui_box(i as u32, Some(*n), cls, *flags);
+        o.add_gui_box(i as u32, Some(NodeId::new(*n)), cls, *flags);
     }
     o
 }
@@ -461,7 +461,7 @@ fn a_listed_init_guis_value_node_is_the_float_the_init_lowering_keeps() {
             let mut seen = HashSet::new();
             for b in super::listed_gui_boxes().iter() {
                 let node = b.node.expect("a node");
-                let n = d.node(NodeId::new(node)).expect("the box's node");
+                let n = d.node(node).expect("the box's node");
                 assert!(
                     n.name == "loadbang",
                     "{:?} {}: the init lowering's loadbang",
@@ -471,16 +471,15 @@ fn a_listed_init_guis_value_node_is_the_float_the_init_lowering_keeps() {
                 let v = super::gui_value_node(&d, b)
                     .unwrap_or_else(|| panic!("{:?} {}: a value node", mode, b.cls));
                 let vn = d.node(v).expect("the value node");
-                let want = crate::control::desugar::iemgui_init_value(
-                    p.node(NodeId::new(node)).expect("record"),
-                )
-                .expect("an init value");
+                let want =
+                    crate::control::desugar::iemgui_init_value(p.node(node).expect("record"))
+                        .expect("an init value");
                 assert_eq!(vn.name, "float", "{:?} {}", mode, b.cls);
                 assert_eq!(vn.args, vec![Arg::Num(want as f64)], "{:?} {}", mode, b.cls);
                 assert!(
                     d.edges
                         .iter()
-                        .any(|e| e.src_node == v && e.dst_node == NodeId::new(node + 1)),
+                        .any(|e| e.src_node == v && e.dst_node == NodeId::new(node.index() + 1)),
                     "{:?} {}: the value node feeds the box's print",
                     mode,
                     b.cls
@@ -522,7 +521,7 @@ fn a_listed_init_gui_takes_the_host_input_at_its_value_node() {
                 let v = super::gui_value_node(&d, b).expect("a value node");
                 assert_ne!(
                     Some(v),
-                    b.node_id(),
+                    b.node,
                     "{:?} {}: moved off the box's node",
                     mode,
                     b.cls

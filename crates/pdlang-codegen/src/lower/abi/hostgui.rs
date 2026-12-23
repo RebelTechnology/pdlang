@@ -111,7 +111,7 @@ pub(crate) fn gui_host_opts(
         .filter_map(|b| listed_class(&b.selector, b.class.as_deref()).map(|l| (b, l)));
     for (i, (b, (cls, flags))) in listed.enumerate() {
         let node = b.node(patch);
-        o.add_gui_box(i as u32, node.map(|n| n.untyped()), cls, flags);
+        o.add_gui_box(i as u32, node, cls, flags);
         if let Some(n) = node.and_then(|n| patch.node(n)) {
             o.set_gui_record(i as u32, n);
         }
@@ -172,7 +172,7 @@ pub(crate) fn dead_box_warnings(
     t: &[HostBox],
     ins: &[u32],
     outs: &[u32],
-    node: impl Fn(u32) -> Option<usize>,
+    node: impl Fn(u32) -> Option<NodeId>,
 ) -> Vec<pdlang_control::control::warn::Warning> {
     use pdlang_control::control::warn::{Warning, HOST_GUI_BOX};
     let mut v = Vec::new();
@@ -199,7 +199,7 @@ pub(crate) fn dead_box_warnings(
         };
         v.push(Warning::new(
             HOST_GUI_BOX,
-            n.map(NodeId::from_untyped),
+            n,
             format!(
                 "control: {}: listed box {} (id `{}`) {}: pdlang does not lower this form of the box in this \
                  build",

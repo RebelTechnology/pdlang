@@ -576,7 +576,7 @@ impl<'a> QSim<'a> {
     /// The cell of slot `k >= 1` of box `node` (the box's cells one per slot past the first, made together, each
     /// holding the id of its slot's creation string).
     fn fmt_cell(&mut self, node: NodeId, n: &Node, fb: &FmtBox, k: usize) -> Result<CellId, Diag> {
-        if let Some(c) = self.cell_of.get(&node.untyped()) {
+        if let Some(c) = self.cell_of.get(&node) {
             return Ok(CellId::new((*c).get() + k as u32 - 1));
         }
         let mut init = Vec::with_capacity(fb.nslots() - 1);

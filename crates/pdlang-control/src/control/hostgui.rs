@@ -31,7 +31,7 @@ pub struct GuiBox {
     /// The entry's index in the table (`pdlang_box_info`).
     pub index: u32,
     /// The box's node in the loaded patch (the indices `desugar_gui` keeps); `None` when the lowering has none.
-    pub node: Option<usize>,
+    pub node: Option<NodeId>,
     /// The class's canonical name (`tgl` for a `toggle`).
     pub cls: &'static str,
     /// `PDLANG_BOX_IN` (1) | `PDLANG_BOX_OUT` (2).
@@ -47,13 +47,6 @@ pub struct GuiBox {
 
 /// A clip's bounds are finite ([`gui_input_clip`] makes them from finite record values), never NaN.
 impl Eq for GuiBox {}
-
-impl GuiBox {
-    /// [`GuiBox::node`] as a node of the patch. The field stays a number: the lowering's box table reads it.
-    pub(crate) fn node_id(&self) -> Option<NodeId> {
-        self.node.map(NodeId::from_untyped)
-    }
-}
 
 /// The listed boxes of the build on this thread: [`super::HostOpts::gui_boxes`] under `-fhost-gui`, none otherwise.
 pub(crate) fn listed_gui_boxes() -> std::sync::Arc<Vec<GuiBox>> {
@@ -210,7 +203,7 @@ pub(crate) fn lower_listed_atom_boxes(patch: Patch) -> Patch {
     let atoms: Vec<(NodeId, &'static str)> = boxes
         .iter()
         .filter(|b| matches!(b.cls, "symbolatom" | "listbox"))
-        .filter_map(|b| b.node_id().map(|n| (n, b.cls)))
+        .filter_map(|b| b.node.map(|n| (n, b.cls)))
         .filter(|&(n, cls)| {
             patch
                 .node(n)
@@ -298,7 +291,7 @@ fn dial_parts(p: &Patch, node: NodeId) -> Option<(NodeId, NodeId)> {
 /// new `loadbang` whose one connection bangs the box's body, a `float` moved to a new node). Every other box: its own
 /// node. `None` when `p` holds no such node.
 pub(crate) fn gui_value_node(p: &Patch, b: &GuiBox) -> Option<NodeId> {
-    let node = b.node_id()?;
+    let node = b.node?;
     let n = p.node(node)?;
     match b.cls {
         "bng" => is_obj(n, "t", &["b", "b"])
@@ -333,7 +326,7 @@ pub(crate) fn displayed_gui_nodes() -> HashSet<NodeId> {
     listed_gui_boxes()
         .iter()
         .filter(|b| b.flags & BOX_OUT != 0 && DISPLAYED.contains(&b.cls))
-        .filter_map(|b| b.node_id())
+        .filter_map(|b| b.node)
         .collect()
 }
 
@@ -351,14 +344,12 @@ pub(crate) fn gui_keep_set(p: &Patch) -> HashSet<NodeId> {
         .filter(|b| !matches!(b.cls, "bng" | "hdl" | "vdl") || gui_value_node(p, b).is_some())
         .filter(|b| {
             !matches!(b.cls, "symbolatom" | "listbox")
-                || b.node
-                    .and_then(|n| p.node(NodeId::from_untyped(n)))
-                    .is_some_and(|n| {
-                        n.kind == crate::control::NodeKind::Object
-                            && (n.name == "symbol" || is_tagged_listbox(n))
-                    })
+                || b.node.and_then(|n| p.node(n)).is_some_and(|n| {
+                    n.kind == crate::control::NodeKind::Object
+                        && (n.name == "symbol" || is_tagged_listbox(n))
+                })
         })
-        .filter_map(|b| b.node_id())
+        .filter_map(|b| b.node)
         .filter(|n| p.node(*n).is_some())
         .collect();
     while let Some(n) = todo.pop() {
@@ -411,7 +402,7 @@ pub(crate) fn lower_listed_tgls(patch: Patch) -> Patch {
     let tgls: Vec<NodeId> = boxes
         .iter()
         .filter(|b| b.cls == "tgl")
-        .filter_map(|b| b.node_id())
+        .filter_map(|b| b.node)
         .filter(|&i| {
             patch.node(i).is_some_and(|n| {
                 n.kind == NodeKind::Object
@@ -680,7 +671,7 @@ fn with_listed_gui_sources(p: &Patch) -> Option<Patch> {
     use crate::control::{Arg, Edge, Node, NodeKind};
     let boxes: Vec<GuiBox> = input_gui_boxes()
         .into_iter()
-        .filter(|b| b.node_id().is_some_and(|n| p.node(n).is_some()))
+        .filter(|b| b.node.is_some_and(|n| p.node(n).is_some()))
         .collect();
     if boxes.is_empty() {
         return None;
@@ -688,7 +679,7 @@ fn with_listed_gui_sources(p: &Patch) -> Option<Patch> {
     let mut out = p.clone();
     let mut next = p.next_id();
     for b in boxes {
-        let node = b.node_id().expect("a node");
+        let node = b.node.expect("a node");
         // A listed `tgl` lowered as Pd's toggle takes its inlet's messages at the generated `[route bang set]` that
         // feeds its `[f]` ([`lower_listed_tgls`]); every other box at its own inlet, while its node is the box's
         // value object (`desugar_gui`: `float` for an IEM GUI or `knob`, `f` for a `floatatom`, `[symbol]` for a
@@ -859,7 +850,7 @@ pub(crate) fn start_listed_sliders(patch: Patch) -> Patch {
     }
     let mut p = patch;
     for b in listed_gui_boxes().iter() {
-        let (Some(node), Some(v)) = (b.node_id(), b.start) else {
+        let (Some(node), Some(v)) = (b.node, b.start) else {
             continue;
         };
         if let Some(n) = p.nodes.iter_mut().find(|n| {
@@ -891,7 +882,7 @@ pub(crate) fn lower_listed_bngs(patch: Patch) -> Patch {
     let bngs: Vec<NodeId> = listed_gui_boxes()
         .iter()
         .filter(|b| b.cls == "bng")
-        .filter_map(|b| b.node_id())
+        .filter_map(|b| b.node)
         .filter(|&i| {
             patch.node(i).is_some_and(|n| {
                 n.kind == NodeKind::Object
@@ -1117,7 +1108,7 @@ impl<'a> QSim<'a> {
     /// `f`) or that the queue expanded it into (`__var`, whose origin is the box), allocated at the object's creation
     /// value when nothing reached it; `None` when the patch holds no such object.
     fn gui_value_cell(&mut self, node: NodeId) -> Option<CellId> {
-        if let Some(c) = self.cell_of.get(&node.untyped()) {
+        if let Some(c) = self.cell_of.get(&node) {
             return Some(*c);
         }
         let init = |n: &crate::control::Node| {
@@ -1137,7 +1128,7 @@ impl<'a> QSim<'a> {
         ks.sort_unstable();
         ks.insert(0, node);
         for k in ks {
-            if let Some(c) = self.cell_of.get(&k.untyped()) {
+            if let Some(c) = self.cell_of.get(&k) {
                 return Some(*c);
             }
             if let Some(v) = self.p.node(k).and_then(init) {
@@ -1158,7 +1149,7 @@ impl<'a> QSim<'a> {
         let boxes = listed_gui_boxes();
         let mut out = Vec::new();
         for b in boxes.iter().filter(|b| b.flags & BOX_OUT != 0) {
-            let Some(node) = b.node_id() else {
+            let Some(node) = b.node else {
                 continue;
             };
             let (cell, nv) = match b.cls {

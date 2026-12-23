@@ -1665,7 +1665,7 @@ fn spread_receive_inlet_wrong(patch: &Patch) -> Vec<(Edge, Vec<WrongOut>)> {
                     && matches!(n.args.as_slice(), [Arg::Sym(s)] if s == name)
             })
             .collect();
-        receives.sort_by_key(|n| std::cmp::Reverse(pd_bind_serial(patch, n.index.untyped())));
+        receives.sort_by_key(|n| std::cmp::Reverse(pd_bind_serial(patch, n.index)));
         let Some(srcs) = receive_send_edges(patch, receives[0].index) else {
             continue;
         };
@@ -4420,13 +4420,13 @@ fn lower_pd_list_atoms(patch: Patch) -> Patch {
 /// The `cls` boxes (`symbolatom` or `listbox`) of `patch` that [`lower_pd_symbol_atoms`] / [`lower_pd_list_atoms`]
 /// lower, each with its receive and send name.
 fn fed_pd_atom_boxes(patch: &Patch, cls: &str) -> Vec<(NodeId, Option<String>, Option<String>)> {
-    let listed: HashSet<usize> = super::host::listed_gui_boxes()
+    let listed: HashSet<NodeId> = super::host::listed_gui_boxes()
         .iter()
         .filter_map(|b| b.node)
         .collect();
     let mut todo: Vec<(NodeId, Option<String>, Option<String>)> = Vec::new();
     for n in &patch.nodes {
-        if n.kind != NodeKind::Placeholder || n.name != cls || listed.contains(&n.index.untyped()) {
+        if n.kind != NodeKind::Placeholder || n.name != cls || listed.contains(&n.index) {
             continue;
         }
         let tok = |i: usize| n.body.get(i).map(|s| s.as_str());
@@ -4589,7 +4589,7 @@ pub(crate) fn pd_value_cell_node(patch: &Patch, name: &str, fallback: NodeId) ->
         .nodes
         .iter()
         .filter(|n| pd_value_name(n).as_deref() == Some(name))
-        .min_by_key(|n| pd_bind_serial(patch, n.index.untyped()))
+        .min_by_key(|n| pd_bind_serial(patch, n.index))
         .map_or(fallback, |n| n.index)
 }
 
@@ -4815,16 +4815,14 @@ pub(crate) fn iemgui_init_value(n: &Node) -> Option<f32> {
 /// refusal, with its diagnostics unchanged.
 pub(crate) fn lower_iemgui_init(patch: &Patch, p: &Patch) -> Patch {
     // `-fhost-gui`: a listed `tgl` is lowered with its init flag by `host::lower_listed_tgls` (none without the flag).
-    let listed_tgls: HashSet<usize> = super::host::listed_gui_boxes()
+    let listed_tgls: HashSet<NodeId> = super::host::listed_gui_boxes()
         .iter()
         .filter(|b| b.cls == "tgl")
         .filter_map(|b| b.node)
         .collect();
     let mut todo: Vec<(NodeId, f32)> = Vec::new();
     for n in &patch.nodes {
-        if !IEMGUI_INIT_CLASSES.contains(&n.name.as_str())
-            || listed_tgls.contains(&n.index.untyped())
-        {
+        if !IEMGUI_INIT_CLASSES.contains(&n.name.as_str()) || listed_tgls.contains(&n.index) {
             continue;
         }
         let v = match iemgui_init_value(n) {

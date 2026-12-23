@@ -3696,7 +3696,7 @@ impl<'a> Sim<'a> {
                 let split = if rs.is_empty() {
                     Some(0)
                 } else {
-                    let key = |i: NodeId| super::plan::pd_bind_serial(self.patch, i.untyped());
+                    let key = |i: NodeId| super::plan::pd_bind_serial(self.patch, i);
                     super::plan::pd_table_bind_split(self.patch, &nm, &rs, key)
                 };
                 let unordered = split.is_none();

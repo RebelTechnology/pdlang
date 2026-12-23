@@ -324,7 +324,7 @@ pub(super) fn pd_value_maybe_gui(p: &Patch, origin: &SynOrigin, node: NodeId, in
     let org = o.to_string();
     super::host::listed_gui_boxes()
         .iter()
-        .any(|b| b.node == Some((*o).untyped()))
+        .any(|b| b.node == Some(*o))
         || p.nodes
             .iter()
             .any(|m| m.body.len() == 3 && m.body[0] == super::GUI_GEN_TAG && m.body[2] == org)
@@ -444,7 +444,7 @@ pub(super) fn pd_gui_cell_nomethod(
     let org = o.to_string();
     let named = super::host::listed_gui_boxes()
         .iter()
-        .any(|b| b.node == Some((*o).untyped()))
+        .any(|b| b.node == Some(*o))
         || p.nodes
             .iter()
             .any(|m| m.body.len() == 3 && m.body[0] == super::GUI_GEN_TAG && m.body[2] == org);
@@ -846,7 +846,9 @@ pub(super) struct QSim<'a> {
     pub(super) er_in_ping: bool,
     pub(super) origin: SynOrigin,
     pub(super) cells: Vec<f32>,
-    pub(super) cell_of: HashMap<usize, CellId>,
+    pub(super) cell_of: HashMap<NodeId, CellId>,
+    /// The pd modes' `overflow` cell once made: 1.0 while Pd's flag is set.
+    pub(super) ovf: Option<CellId>,
     /// `__pack`'s element cells, per (node, element).
     pub(super) pack_cells: HashMap<(NodeId, usize), CellId>,
     /// A pd-mode `list prepend` / `append`'s stored list, or a `list split`'s point (one float), as of the code
@@ -1202,10 +1204,6 @@ pub fn with_max_message_depth<R>(n: u32, f: impl FnOnce() -> R) -> R {
     let _restore = Restore(STACKITER.with(|c| c.replace(n)));
     f()
 }
-
-/// The [`QSim::cell_of`] key of the pd modes' `overflow` cell (no node has it): 1.0 while Pd's flag is set. The
-/// largest [`NodeId`] value, so lookups of it find no node.
-const STK_OVF_NODE: usize = u32::MAX as usize;
 
 /// Pd's outlet-call count as the pd modes' generation follows it (docs/DESIGN-control-runtime.md 100.3 "Pd's depth
 /// limit, exactly"), kept per thread as the interval fold's frames are ([`qrange`]): the simulator's constructor is
@@ -1712,18 +1710,15 @@ impl<'a> QSim<'a> {
             if *x != CellId::new(c) && (c == 0 || *x != CellId::new(c - 1)) {
                 continue;
             }
-            let Ok(n) = self.node(NodeId::from_untyped(*node)) else {
+            let Ok(n) = self.node(*node) else {
                 continue;
             };
             if c > 0 && *x == CellId::new(c - 1) && n.name == PD_RANDOM {
-                return into0(NodeId::from_untyped(*node), &|s, o| self.bang_only(s, o))
-                    .then(|| qrange::R::k(v));
+                return into0(*node, &|s, o| self.bang_only(s, o)).then(|| qrange::R::k(v));
             }
             if *x == CellId::new(c) && binop_of(&n.name).is_some() {
-                return into0(NodeId::from_untyped(*node), &|s, o| {
-                    self.float_only_deep(s, o, 8)
-                })
-                .then(|| qrange::R::k(v));
+                return into0(*node, &|s, o| self.float_only_deep(s, o, 8))
+                    .then(|| qrange::R::k(v));
             }
         }
         None
@@ -1751,19 +1746,21 @@ impl<'a> QSim<'a> {
     }
 
     pub(super) fn cell(&mut self, node: NodeId, init: f32) -> CellId {
-        self.cell_at(node.untyped(), init)
-    }
-
-    /// The cell of [`QSim::cell_of`] key `key` (a node's index, or [`STK_OVF_NODE`], which no node has), made with
-    /// `init` the first time.
-    fn cell_at(&mut self, key: usize, init: f32) -> CellId {
-        if let Some(c) = self.cell_of.get(&key) {
+        if let Some(c) = self.cell_of.get(&node) {
             return *c;
         }
         let c = CellId::new(self.cells.len() as u32);
         self.cells.push(init);
-        self.cell_of.insert(key, c);
+        self.cell_of.insert(node, c);
         c
+    }
+
+    /// The `overflow` cell ([`QSim::ovf`]), made clear the first time.
+    fn ovf_cell(&mut self) -> CellId {
+        *self.ovf.get_or_insert_with(|| {
+            self.cells.push(0.0);
+            CellId::new(self.cells.len() as u32 - 1)
+        })
     }
 
     /// A pd-mode binop's `x_f1` cell (0 at creation, Pd's `binop_new`).
@@ -2360,7 +2357,7 @@ impl<'a> QSim<'a> {
         };
         r?;
         if depth == 0 && stk(|s| std::mem::take(&mut s.live)) {
-            let ovf = self.cell_at(STK_OVF_NODE, 0.0);
+            let ovf = self.ovf_cell();
             self.push(out, QStmt::Store(ovf, QV::K(0.0)))?;
         }
         Ok(())
@@ -2416,7 +2413,7 @@ impl<'a> QSim<'a> {
         if sd.is_none() && !stk(|s| s.live) {
             return deliver(self, out);
         }
-        let ovf = self.cell_at(STK_OVF_NODE, 0.0);
+        let ovf = self.ovf_cell();
         let o = self.let_(out, QE::Load(ovf))?;
         let mut fail = Vec::new();
         let cond = match sd {
@@ -4420,7 +4417,7 @@ impl<'a> QSim<'a> {
         // `-fhost-gui`: a listed box of that class is told apart by the box table, named or not.
         if super::host::listed_gui_boxes()
             .iter()
-            .any(|b| b.node == Some(o.untyped()) && b.cls == gui)
+            .any(|b| b.node == Some(o) && b.cls == gui)
         {
             return true;
         }
@@ -4442,7 +4439,7 @@ impl<'a> QSim<'a> {
     fn is_pd_listed_slider_var(&self, node: NodeId) -> bool {
         let listed = |gui: &str| {
             matches!(self.origin.get(&node), Some((o, on)) if on == "float"
-                && super::host::listed_gui_boxes().iter().any(|b| b.node == Some((*o).untyped()) && b.cls == gui))
+                && super::host::listed_gui_boxes().iter().any(|b| b.node == Some(*o) && b.cls == gui))
         };
         self.p.compat.rules().host_rules() == HostRules::Pd && (listed("hsl") || listed("vsl"))
     }
@@ -4959,7 +4956,7 @@ impl<'a> QSim<'a> {
                         .code(Code::QueueClass))
                 }
             };
-            let c = match self.cell_of.get(&node.untyped()) {
+            let c = match self.cell_of.get(&node) {
                 Some(c) => *c,
                 None => {
                     let c = self.cell(node, f32::from_bits(init));
@@ -5584,7 +5581,7 @@ impl<'a> QSim<'a> {
         // method there is bang) is `timer_bang`, inlet 1 `timer_bang2`; the start is an f64 in two cells (0 =
         // `timer_new`'s logical time 0).
         if nm == PD_TIMER {
-            let c = match self.cell_of.get(&node.untyped()) {
+            let c = match self.cell_of.get(&node) {
                 Some(c) => *c,
                 None => {
                     let c = self.cell(node, 0.0);
@@ -5616,7 +5613,7 @@ impl<'a> QSim<'a> {
         // Pd's control `line` (`pdctlline.rs`) on the queue: [`PD_LINE_CELLS`] cells
         // from `line_new`'s arguments (the primitive's own two), its clock the `__delay` its outlets 1 / 2 feed.
         if nm == PD_LINE {
-            let c = match self.cell_of.get(&node.untyped()) {
+            let c = match self.cell_of.get(&node) {
                 Some(c) => *c,
                 None => {
                     let a = |i: usize| n.args.get(i).and_then(|a| a.as_num()).unwrap_or(0.0) as f32;
@@ -5639,7 +5636,7 @@ impl<'a> QSim<'a> {
                         .code(Code::QueueClass))
                 }
             };
-            let c = match self.cell_of.get(&node.untyped()) {
+            let c = match self.cell_of.get(&node) {
                 Some(c) => *c,
                 None => {
                     let f0 = n.args.first().and_then(|a| a.as_num()).unwrap_or(0.0) as f32;
@@ -7172,7 +7169,7 @@ impl<'a> QSim<'a> {
                 let key = |i: NodeId| {
                     super::plan::pd_bind_serial(
                         self.p,
-                        (self.origin.get(&i).map(|o| o.0).unwrap_or(i)).untyped(),
+                        self.origin.get(&i).map(|o| o.0).unwrap_or(i),
                     )
                 };
                 super::plan::pd_table_bind_split(self.p, nm, &rs, key)
