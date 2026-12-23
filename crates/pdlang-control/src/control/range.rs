@@ -367,8 +367,8 @@ pub(super) fn range_walk(
             }
             QStmt::Store(c, v) => {
                 if let Some(w) = tw.as_mut() {
-                    w.any.insert((*c).untyped());
-                    w.all.insert((*c).untyped());
+                    w.any.insert(*c);
+                    w.all.insert(*c);
                 }
                 let v = val(v, loc);
                 if let Some(st) = t0.as_mut() {

@@ -3770,7 +3770,7 @@ fn bq_delay_bounds(
     // delay the count cannot bound may get a TIMING bound (`timing_bound`: a delay fed
     // only by one constant-period self-rearming delay); it then holds that value.
     let mut timed: HashMap<usize, u32> = HashMap::new();
-    let gates: HashSet<u32> = sim
+    let gates: HashSet<CellId> = sim
         .cell_of
         .iter()
         .filter(|(n, c)| {
@@ -3781,7 +3781,7 @@ fn bq_delay_bounds(
                     .map(|x| x.name == HV_IF)
                     .unwrap_or(false)
         })
-        .map(|(_, c)| (*c).untyped())
+        .map(|(_, c)| *c)
         .collect();
     let pairs = exclusive_pairs(targets, &sim.cells, &gates);
     // The timing rules run on a copy of the plan in which the cells the loops write are unknown (bounds.rs
@@ -4022,7 +4022,7 @@ fn bq_delay_bounds(
 struct BqUnknown {
     targets: Vec<QTarget>,
     ext: HashSet<CellId>,
-    pairs: HashMap<u32, Vec<u32>>,
+    pairs: HashMap<CellId, Vec<CellId>>,
 }
 
 impl BqUnknown {
@@ -4031,7 +4031,7 @@ impl BqUnknown {
         targets: &[QTarget],
         cells: &[f32],
         ext: &HashSet<CellId>,
-        gates: &HashSet<u32>,
+        gates: &HashSet<CellId>,
         w: &HashSet<CellId>,
     ) -> Option<BqUnknown> {
         if w.is_empty() {
@@ -4123,7 +4123,7 @@ fn bq_timing_bound(
     cells: &[f32],
     delays: &[QDelay],
     d: usize,
-    pairs: &HashMap<u32, Vec<u32>>,
+    pairs: &HashMap<CellId, Vec<CellId>>,
     ext: &HashSet<CellId>,
     ranges: &Option<HashMap<u32, (f32, f32)>>,
     pdc: Option<bool>,
@@ -4155,7 +4155,7 @@ fn bq_timing_rule(
     cells: &[f32],
     delays: &[QDelay],
     d: usize,
-    pairs: &HashMap<u32, Vec<u32>>,
+    pairs: &HashMap<CellId, Vec<CellId>>,
     ext: &HashSet<CellId>,
     ranges: &Option<HashMap<u32, (f32, f32)>>,
     pdc: Option<bool>,
@@ -4188,7 +4188,7 @@ fn bq_split_feed_bound(
     cells: &[f32],
     delays: &[QDelay],
     d: usize,
-    pairs: &HashMap<u32, Vec<u32>>,
+    pairs: &HashMap<CellId, Vec<CellId>>,
     ext: &HashSet<CellId>,
     ranges: &Option<HashMap<u32, (f32, f32)>>,
     pdc: Option<bool>,
