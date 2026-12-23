@@ -1870,8 +1870,8 @@ pub(super) fn c64_queue_entry(patch: &Patch) -> bool {
 
 /// The user `random` boxes in FILE order (record order across canvases, hvcc's
 /// `cRandom_init` order, quotes): a flattened sub-patch node by its file position, else its index.
-pub(crate) fn random_boxes(patch: &Patch) -> Vec<usize> {
-    let mut v: Vec<(usize, usize)> = patch
+pub(crate) fn random_boxes(patch: &Patch) -> Vec<NodeId> {
+    let mut v: Vec<(usize, NodeId)> = patch
         .nodes
         .iter()
         .filter(|n| n.kind == NodeKind::Object && n.name == "random")
@@ -1881,8 +1881,8 @@ pub(crate) fn random_boxes(patch: &Patch) -> Vec<usize> {
                     .nesting
                     .get(&n.index)
                     .map(|x| x.1)
-                    .unwrap_or(n.index.untyped()),
-                n.index.untyped(),
+                    .unwrap_or(n.index.index()),
+                n.index,
             )
         })
         .collect();
@@ -1934,7 +1934,7 @@ pub(crate) fn random_seed_map(patch: &Patch) -> Result<HashMap<NodeId, u32>, Dia
             // Two's complement of the u32; the default is below 2^31, so this is its value.
             None => hv_random_init(pd_random_init_state(k) as i32),
         };
-        m.insert(NodeId::from_untyped(*b), state);
+        m.insert(*b, state);
     }
     Ok(m)
 }

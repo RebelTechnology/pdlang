@@ -1350,7 +1350,7 @@ impl ControlPlan {
         // Splice in every lowered value object's expansion; the others
         // (and every fed `bng` not observed through `print`) stay as they are, so
         // their diagnostics fire below unchanged.
-        let skip: HashSet<usize> = aug
+        let skip: HashSet<NodeId> = aug
             .nodes
             .iter()
             .filter(|n| {
@@ -1359,7 +1359,7 @@ impl ControlPlan {
                     || (n.kind == NodeKind::Object && (n.name == "bng" || n.name == "tgl")))
                     && !observable.contains(&n.index)
             })
-            .map(|n| n.index.untyped())
+            .map(|n| n.index)
             .collect();
         // The receive-instance bound of the patch as pd2hv sees it (before the expansion).
         let init_bound0 = recv_bound(patch);
@@ -2251,15 +2251,12 @@ impl ControlPlan {
             } else {
                 out
             };
-            let mut seqs: Vec<(usize, usize)> = seq_origin
-                .iter()
-                .map(|(a, b)| ((*b).untyped(), (*a).untyped()))
-                .collect();
+            let mut seqs: Vec<(NodeId, NodeId)> =
+                seq_origin.iter().map(|(a, b)| (*b, *a)).collect();
             seqs.sort_unstable();
             for (org, start) in seqs {
-                if reaches_signal(patch, out_seq, send_name, bus, NodeId::from_untyped(start)) {
-                    return Err(cerr::<Diag>(node(NodeId::from_untyped(org))?, SEQ_REFUSAL)
-                        .code(Code::StaticSchedule));
+                if reaches_signal(patch, out_seq, send_name, bus, start) {
+                    return Err(cerr::<Diag>(node(org)?, SEQ_REFUSAL).code(Code::StaticSchedule));
                 }
             }
         }

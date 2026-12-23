@@ -10037,7 +10037,7 @@ impl<'a> QSim<'a> {
                 None => {
                     let rank = pd_array_random_boxes(self.p)
                         .iter()
-                        .position(|b| *b == node.untyped())
+                        .position(|b| *b == node)
                         .ok_or_else(|| {
                             cerr::<Diag>(n, "an `array random` not in the patch (internal)")
                         })?;

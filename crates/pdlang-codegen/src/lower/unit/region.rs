@@ -372,8 +372,7 @@ pub(in crate::lower) fn tab_stores(patch: &Patch, c: usize) -> Vec<TabStore> {
         })
         .filter_map(|n| match n.args.as_slice() {
             [Arg::Sym(t)]
-                if pdlang_control::control::pd_sendtab_sender(patch, t)
-                    == Some(n.index.untyped()) =>
+                if pdlang_control::control::pd_sendtab_sender(patch, t) == Some(n.index) =>
             {
                 Some((n.index, t.clone()))
             }
@@ -1301,7 +1300,7 @@ pub(in crate::lower) fn shape_of(patch: &Patch, b: &pdparse::Node) -> Option<Sha
         lets: n_lets,
         fed,
         bangs,
-        flag: region_switch_flag(b).map(NodeId::from_untyped),
+        flag: region_switch_flag(b),
     })
 }
 

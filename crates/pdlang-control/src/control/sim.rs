@@ -180,7 +180,7 @@ pub(super) struct Sim<'a> {
     /// of its `TAtom::Snap` / `TAct::SnapArm` cell); empty everywhere else.
     pub(super) snap_k: HashMap<NodeId, usize>,
     /// Each control `expr`'s `args` (`ControlExpr::args`, 0.0f at init).
-    pub(super) expr_args: HashMap<usize, Vec<f32>>,
+    pub(super) expr_args: HashMap<NodeId, Vec<f32>>,
     /// libpd / pdlang mode: each filter method's generation carrier's count (`desugar::SigMethRole`; absent: 0).
     pub(super) meth_gen: HashMap<NodeId, f32>,
     /// In the pd modes, each message box whose contents a `set` message replaced (`message_set`, src/g_text.c):
@@ -191,7 +191,7 @@ pub(super) struct Sim<'a> {
     /// the value computation a dispatch reaches ([`Self::folds_at`]); `false` everywhere else, where all three are refused.
     pub(super) line_static: bool,
     /// Each modelled `line`'s state, from the first message into it.
-    pub(super) pd_lines: HashMap<usize, super::pdctlline::PdLineSt>,
+    pub(super) pd_lines: HashMap<NodeId, super::pdctlline::PdLineSt>,
     /// In the pd modes, each `line~`'s `x_inletvalue` (its right inlet's ramp time) once a float set it (absent: 0).
     pub(super) pd_line_in: HashMap<NodeId, f32>,
     /// The Pd time of each dispatch of `disp` (Pd units, `pd_time_u` over its parents), filled in as

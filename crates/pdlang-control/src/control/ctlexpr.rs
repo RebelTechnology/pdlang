@@ -425,7 +425,7 @@ impl<'a> Sim<'a> {
         let node = n.index;
         let args = self
             .expr_args
-            .entry(node.untyped())
+            .entry(node)
             .or_insert_with(|| vec![0.0; expr::MAX_EXPR_ARGS]);
         if inlet > InletIdx::new(0) {
             if let Some(MAtom::F(v)) = msg.first() {
@@ -476,7 +476,7 @@ impl<'a> Sim<'a> {
                         }
                     })
                     .collect();
-                let snap = self.expr_args[&node.untyped()].clone();
+                let snap = self.expr_args[&node].clone();
                 let mut cx = pdfold::PdCtx::default();
                 cx.names = names;
                 let v = pdfold::eval(&b.exprs[o], &snap, &mut cx)
@@ -501,7 +501,7 @@ impl<'a> Sim<'a> {
             // equals any NaN, whatever its sign or payload); `copysign` whose sign source is a NaN
             // stays refused by the fold (cfold), since its result is not a NaN.
             for j in 0..k {
-                let snap = self.expr_args[&node.untyped()].clone();
+                let snap = self.expr_args[&node].clone();
                 let v = cfold::eval_f32(&b.exprs[k - 1 - j], &snap).map_err(|e| xerr(n, &e))?;
                 self.emit(n.index, OutletIdx::new(j), &[MAtom::F(v)], None, ops, depth)?;
             }
