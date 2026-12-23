@@ -1978,7 +1978,12 @@ impl<'a> QSim<'a> {
         let arms = if write {
             Vec::new()
         } else {
-            let list = list_rule_of(cls, &n.args, method, args.len()).map(|r| (r, args.len()));
+            // a class that also sends its message on whole: the rule counts floats, so it gives neither a name's arm
+            // nor the `list` of one atom that a box after it tells from the atom
+            let echoed = cls.echowhole && (args.len() < 2 || syms.iter().any(Option::is_some));
+            let list = list_rule_of(cls, &n.args, method, args.len())
+                .filter(|_| !echoed)
+                .map(|r| (r, args.len()));
             let kept = self.kept_by(node, n, cls, inlet, msg)?;
             let call = ExtCallMsg {
                 method: Some(method),
@@ -2240,7 +2245,8 @@ impl<'a> QSim<'a> {
     /// ([`Self::intern_box_names`]); a given selector with atoms is [`PD_EXT_OUTLET_REFUSAL`]. A connected outlet of
     /// the `echoparts` line has an arm per part of the call's message ([`echo_parts`]; which of them the class sends
     /// depends on its state, and an arm it never sends to never runs), or for a `whole` line the message's one or two
-    /// forms ([`echo_whole`]), [`PD_EXT_ECHO_REFUSAL`] past its bounds; a
+    /// forms ([`echo_whole`]; beside a `listsends` entry for every call but a list of two or more floats, whose arms
+    /// are the entry's), [`PD_EXT_ECHO_REFUSAL`] past its bounds; a
     /// float call, whose one part is that float, keeps the outlet token's arm. A connected outlet of the `stored` line
     /// ([`Stored`]) has the arms of the messages its inlet can keep ([`Self::kept_messages`], [`stored_shapes`]), or on
     /// a method call of a class that sends them from its clock the arm of the call's own message; of a `stored bang`
