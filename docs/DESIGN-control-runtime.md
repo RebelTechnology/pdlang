@@ -2052,6 +2052,8 @@ As built and measured:
 
    **A word made in the patch** is such a message under its name: the `bar 3` a `route a` makes of `a bar 3`, `list foo 3`
    through `list trim`, `[$1 3(` given `symbol foo`. `bang`, `float`, `symbol` and `list` made so are Pd's own selectors.
+   A `$k` inside a longer name (`[st$1(`) makes a name known in the patch when atom `k` is a known symbol (`$0` is 0), and
+   one made at run time when it is a number (`[x$1 3(` given `5`) or a name not known.
    Where the name is made at run time, the `route` names the class's methods (each led to the box by an arm of its own,
    `Checked::method`) and Pd's own selectors, and its last outlet leads to `[symbol]` -> `[makefilename <class>: no method
    for '%s']` -> the post, so the line carries the name. Into a signal object of `main_list_inlets` such a word, from any
@@ -2087,14 +2089,16 @@ As built and measured:
    |---|---|
    | `symbol`, `makefilename`, `list store`, `list split`, `list prepend foo`, `text get`, `s` / `r`, a `route`'s last outlet | exact |
    | `[$1 3 4(` given `symbol list`, `[$1 3(` given `symbol float`, `[$1 9(` given a number | exact |
+   | a `$k` inside the name (`x$1 3`, `st$1`, `$1-a 3`, `p$1-$2 3`, `x$0 3`), out of the box or a `;` part; also into `change`, `line` | exact |
    | a line of `text sequence` | exact; into `metro`'s right inlet the console line differs |
    | `bang~` through a `spigot` | exact into inlet 0; into inlet 1 no post |
    | `pack s 3` or `list prepend`'s right inlet, through `list trim` | not built, by the `list` box's text |
 
    Not exact:
-   - A selector with a `$1` inside its name (`[x$1 3(`, `[st$1(`, `[$1-a 3(`): the walk reads the text of the box as the
-     name, so the class takes the message's atoms (`metro` starts on the 3, `stripnote` and `swap` send values) and
-     nothing is posted.
+   - A selector with a `$1` inside its name from a message without that atom (a bang into `[x$1 3(`, so a host receive
+     straight into the box too, as the host may send a bang): refused at the message box, "`$1` beyond the incoming
+     0-atom message"; Pd posts `x$1: argument number out of range` and sends the name as written. A made name that keeps
+     a `$` (`a$b$1`) is refused by name.
    - A symbol `pack` stores, or a word into `list prepend`'s right inlet, through `list trim`: the run-time queue does not
      lower the `list` box ("a run-time symbol ... into this object", "a run-time right inlet is not lowered"). An error for
      a patch with a `metro`; else the `unsent-receive` warning carries the text and the receive never fires. So is a list
@@ -2111,7 +2115,7 @@ As built and measured:
      'metro'`, where a list led by a symbol posts `unpack: type mismatch`. A lone float into `timer`'s main inlet: no post,
      where Pd has `timer: no method for 'float'`.
 
-   Rows: tests/cases/mainlist.mk (`p387_*`, `p388_*`), tests/cases/ctlwords.mk (`p389_*`, `p390_*`) and
+   Rows: tests/cases/mainlist.mk (`p387_*`, `p388_*`), tests/cases/ctlwords.mk (`p389_*`, `p390_*`, `p391w_*`) and
    tests/cases/mainsig.mk `pms_k_list` .. `pms_r_pack`; unit tests: `desugar/mainlist_tests.rs` and `lower/sigexpr/inlets_tests.rs`.
 
 ## 28. Run-time control into the signal graph without a host parameter; every control binop / unop on the run-time queue

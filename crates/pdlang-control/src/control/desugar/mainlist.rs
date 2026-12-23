@@ -11,8 +11,11 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use super::super::dollsym::{pd_dollsym, pd_dollsym_refs, pd_realize_dollsym};
 use super::super::ext::{ExtClass, Let, OutAtom, OutSel};
+use super::super::MAtom;
 use super::*;
+use pdlang_front::pdlex::{restore_raw, Restored};
 
 /// The atoms of a [`Shape`] kept: more than the inlets of any class of [`main_list_inlets`] but a wide `dac~`, whose
 /// inlets past it take the atoms of a longer list as numbers.
@@ -225,6 +228,8 @@ struct Walk<'a> {
     remote: HashMap<String, Sent>,
     any_feeds: Vec<NodeId>,
     any_remote: Sent,
+    /// The messages of `;` parts that hold a `$k`: the box, the name where it is known, and the messages.
+    made_remote: Vec<(NodeId, Option<String>, Vec<Vec<String>>)>,
     /// Each `listbox` with its receive and send name.
     lists: Vec<(NodeId, Option<String>, Option<String>)>,
     sent: BTreeMap<(NodeId, OutletIdx), Sent>,
@@ -253,6 +258,7 @@ impl<'a> Walk<'a> {
             remote: HashMap::new(),
             any_feeds: Vec::new(),
             any_remote: Sent::default(),
+            made_remote: Vec::new(),
             lists: fed_pd_atom_boxes(patch, "listbox"),
             sent: BTreeMap::new(),
         };
@@ -265,6 +271,13 @@ impl<'a> Walk<'a> {
         for n in &patch.nodes {
             if n.kind == NodeKind::Placeholder && n.name == "msg" {
                 for (name, ms) in box_parts(patch, n).map(|b| b.1).unwrap_or_default() {
+                    let (made, ms): (Vec<_>, Vec<_>) = ms
+                        .into_iter()
+                        .partition(|m| m.iter().any(|t| takes_argument(t)));
+                    if !made.is_empty() {
+                        let to = (!name.contains('$')).then(|| name.clone());
+                        w.made_remote.push((n.index, to, made));
+                    }
                     let to = if name.contains('$') {
                         &mut w.any_remote
                     } else {
@@ -344,6 +357,15 @@ impl<'a> Walk<'a> {
             all.join(s);
         }
         all.join(&self.any_remote);
+        let made: Vec<_> = self
+            .made_remote
+            .iter()
+            .filter(|(_, to, _)| to.as_deref().is_none_or(|t| t == name))
+            .map(|(i, _, ms)| (*i, ms.clone()))
+            .collect();
+        for (i, ms) in made {
+            all.join(&self.msg_sends(i, &ms));
+        }
         all
     }
 
@@ -534,14 +556,13 @@ impl<'a> Walk<'a> {
         all
     }
 
-    /// What message box `i` sends for the messages `local` out of its outlet, a `$k` the atom `k` of each message that
-    /// reaches it (a number where that message has none).
+    /// What message box `i` sends for the messages `local`, a `$k` the atom `k` of each message that reaches it
+    /// ([`msg_atom`]).
     fn msg_sends(&mut self, i: NodeId, local: &[Vec<String>]) -> Sent {
         let patch = self.patch;
         let mut all = Sent::default();
         for m in local {
-            let arg = |t: &String| t.strip_prefix('$').and_then(|k| k.parse::<usize>().ok());
-            if !m.iter().any(|t| arg(t).is_some()) {
+            if !m.iter().any(|t| takes_argument(t)) {
                 all.shapes.insert(msg_shape(patch, m));
                 continue;
             }
@@ -556,13 +577,7 @@ impl<'a> Walk<'a> {
                     Some("symbol") => s.as_list(),
                     _ => s.syms.clone(),
                 };
-                let atoms: Vec<Atom> = m
-                    .iter()
-                    .map(|t| match arg(t) {
-                        Some(k) => given.get(k.wrapping_sub(1)).cloned().flatten(),
-                        None => atom_float(patch.compat, t).is_none().then(|| t.clone()),
-                    })
-                    .collect();
+                let atoms: Vec<Atom> = m.iter().map(|t| msg_atom(patch, t, &given)).collect();
                 all.shapes.insert(Shape::led(&atoms));
             }
         }
@@ -773,22 +788,54 @@ fn box_parts(patch: &Patch, n: &Node) -> Option<BoxParts> {
     Some((sp.local, remote))
 }
 
-/// The shape of one message of a message box, its tokens `m`.
+/// The shape of one message of a message box, its tokens `m`, where the message that fires the box is not known.
 fn msg_shape(patch: &Patch, m: &[String]) -> Shape {
-    let sym = |t: &String| {
-        atom_float(patch.compat, t).is_none()
-            && !(t.starts_with('$') && t[1..].parse::<usize>().is_ok())
-    };
-    let atoms = |a: &[String]| Shape::list(a.iter().map(|t| sym(t).then(|| t.clone())).collect());
+    let atoms = |a: &[String]| Shape::list(a.iter().map(|t| msg_atom(patch, t, &[])).collect());
     match m.first().map(String::as_str) {
         None | Some("bang") => Shape::numbers(0),
         Some("list" | "float") => atoms(&m[1..]),
-        Some(w) if sym(&m[0]) => Shape {
-            word: Some(w.to_string()),
-            syms: atoms(&m[1..]).syms,
+        Some(t) => match msg_atom(patch, t, &[]) {
+            Some(w) => Shape {
+                word: Some(w),
+                syms: atoms(&m[1..]).syms,
+            },
+            None => atoms(m),
         },
-        Some(_) => atoms(m),
     }
+}
+
+/// Whether message-box token `t` is a `$k` or a name that holds one (`x$1`).
+fn takes_argument(t: &str) -> bool {
+    matches!(
+        restore_raw(t),
+        Some(Restored::Dollar(_) | Restored::DollSym(_))
+    )
+}
+
+/// What message-box token `t` is in the message the box makes of the atoms `given`: a `$k` past them is a number.
+fn msg_atom(patch: &Patch, t: &str, given: &[Atom]) -> Atom {
+    match restore_raw(t) {
+        Some(Restored::Dollar(k)) => given.get((k as usize).wrapping_sub(1)).cloned().flatten(),
+        Some(Restored::DollSym(_)) => Some(built_name(t, given).unwrap_or_default()),
+        _ => atom_float(patch.compat, t).is_none().then(|| t.to_string()),
+    }
+}
+
+/// The name a message box makes of the dollar symbol `t`; `None` where a `$k` of it is a number or not known.
+fn built_name(t: &str, given: &[Atom]) -> Option<String> {
+    let s = pd_dollsym(t)?;
+    let known = |k: i64| {
+        let at = usize::try_from(k).ok()?.checked_sub(1)?;
+        given.get(at)?.as_deref().filter(|w| !w.is_empty())
+    };
+    if !pd_dollsym_refs(&s).into_iter().all(|k| known(k).is_some()) {
+        return None;
+    }
+    let args: Vec<MAtom> = given
+        .iter()
+        .map(|a| MAtom::Sym(a.clone().unwrap_or_default()))
+        .collect();
+    pd_realize_dollsym(&s, &args).ok()
 }
 
 /// What outlet `o` of a `route` sends of the messages `took` (src/x_connective.c `route_list`, `route_anything`): a
