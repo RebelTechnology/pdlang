@@ -264,6 +264,27 @@ fn echo_parts(words: &[Option<String>]) -> Option<Vec<EchoPart>> {
     Some(parts)
 }
 
+/// The forms in which a class whose `echoparts` line says `whole` ([`ExtClass::echowhole`]) may send the message `words`
+/// ([`ExtCallMsg::words`]) on: as it is, and a `list` of one atom or none as the float, the symbol or the bang it
+/// stands for too (ELSE's `router` sends `list 5`, its `robin` the float 5). `None` for one of more than
+/// [`LIST_OUTLET_MAX`] atoms, which the outlet hook clips.
+fn echo_whole(words: &[Option<String>]) -> Option<Vec<EchoPart>> {
+    let (sel, atoms) = words.split_first()?;
+    let sel = sel.clone()?;
+    if atoms.len() > LIST_OUTLET_MAX {
+        return None;
+    }
+    let other = match atoms {
+        [] => Some("bang"),
+        [None] => Some("float"),
+        [Some(_)] => Some("symbol"),
+        _ => None,
+    };
+    let other = other.filter(|_| sel == "list").map(str::to_string);
+    let forms = std::iter::once(sel).chain(other);
+    Some(forms.map(|s| (s, atoms.to_vec())).collect())
+}
+
 /// One arm `ext_arms` builds: (outlet, atoms bound, the selector a shape arm matches, the names it holds).
 type ArmShape = (usize, usize, Option<QExtSel>, Vec<Option<String>>);
 
@@ -1424,11 +1445,13 @@ fn slot_symbol_call(
     Ok(Some((4, args, syms)))
 }
 
-/// The call Pd's defaults make of a bang or a list into a class with an `anything` method and no `list` one
-/// (`pd_defaultbang`, `pd_defaultlist`, `src/m_class.c` 303-308 and 374-415), where `sym_atoms` admits a name as that
-/// slot's selector: with no `bang` method a bang calls it under `bang`; a list of one name calls the `symbol` method
-/// where there is one; any other list calls it under `list`, its names each at an admitted atom. `None` for every
-/// other message, a list of no atom of a class with a `bang` method and one of one float among them.
+/// The call Pd's defaults make of a bang, a float, a symbol or a list into a class with an `anything` method and no
+/// `list` one (`pd_defaultbang`, `pd_defaultfloat`, `pd_defaultsymbol`, `pd_defaultlist`, `src/m_class.c` 303-308 and
+/// 338-415), where `sym_atoms` admits a name as that slot's selector: with no method of its own a bang calls it under
+/// `bang`, a float under `float`, `symbol <name>` under `symbol` (of no atom the empty symbol); a list of one name
+/// calls the `symbol` method where there is one, one of one float the `float` method; any other list calls it under
+/// `list`, its names each at an admitted atom. `None` for every other message, a list of no atom of a class with a
+/// `bang` method and one of one float of a class with a `float` one among them.
 fn default_any_call(
     methods: &[String],
     msg: &[QAtom],
@@ -1442,16 +1465,21 @@ fn default_any_call(
     if !admitted.contains(&0) {
         return None;
     }
+    let empty = [QAtom::Sym(String::new())];
     let (sel, atoms) = match msg {
         [QAtom::Bang] => ("bang", &[][..]),
         [QAtom::Sym(s)] if s == "bang" => ("bang", &[][..]),
         [QAtom::Sym(s), rest @ ..] if s == "list" => ("list", rest),
+        [QAtom::F(_)] => ("float", msg),
+        [QAtom::Sym(s), QAtom::F(_)] if s == "float" => ("float", &msg[1..]),
+        [QAtom::Sym(s)] if s == "symbol" && !has("symbol") => ("symbol", &empty[..]),
+        [QAtom::Sym(s), QAtom::Sym(_)] if s == "symbol" && !has("symbol") => ("symbol", &msg[1..]),
         [QAtom::F(_), _, ..] => ("list", msg),
         _ => return None,
     };
     match atoms {
         [] if has("bang") => return None,
-        [QAtom::F(_)] => return None,
+        [QAtom::F(_)] if has("float") => return None,
         [QAtom::Sym(name)] if has("symbol") => {
             return sym_atoms(2)
                 .contains(&0)
@@ -2050,7 +2078,8 @@ impl<'a> QSim<'a> {
     /// selector ([`QExtSel::Given`]) and puts the box's names in the plan's symbol table
     /// ([`Self::intern_box_names`]); a given selector with atoms is [`PD_EXT_OUTLET_REFUSAL`]. A connected outlet of
     /// the `echoparts` line has an arm per part of the call's message ([`echo_parts`]; which of them the class sends
-    /// depends on its state, and an arm it never sends to never runs), [`PD_EXT_ECHO_REFUSAL`] past its bounds; a
+    /// depends on its state, and an arm it never sends to never runs), or for a `whole` line the message's one or two
+    /// forms ([`echo_whole`]), [`PD_EXT_ECHO_REFUSAL`] past its bounds; a
     /// float call, whose one part is that float, keeps the outlet token's arm. A connected outlet of the `stored` line
     /// ([`Stored`]) has the arms of the messages its inlet can keep ([`Self::kept_messages`], [`stored_shapes`]), or on
     /// a method call of a class that sends them from its clock the arm of the call's own message.
@@ -2175,9 +2204,12 @@ impl<'a> QSim<'a> {
                 continue;
             }
             if let Some(words) = words.as_ref().filter(|_| cls.echoparts.contains(&outlet)) {
-                for (sel, atoms) in
-                    echo_parts(words).ok_or_else(|| cerr::<Diag>(n, PD_EXT_ECHO_REFUSAL))?
-                {
+                let msgs = if cls.echowhole {
+                    echo_whole(words)
+                } else {
+                    echo_parts(words)
+                };
+                for (sel, atoms) in msgs.ok_or_else(|| cerr::<Diag>(n, PD_EXT_ECHO_REFUSAL))? {
                     let nfloats = atoms.len();
                     // an arm of floats alone holds no names: it matches a message with none
                     let syms = if atoms.iter().any(Option::is_some) {

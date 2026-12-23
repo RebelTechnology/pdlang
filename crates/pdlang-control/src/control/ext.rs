@@ -142,8 +142,11 @@ const KEYS: [(&str, u32); 40] = [
 /// selector, which no message matches; format 18 a `symatoms` entry `<slot>=*`: a reader of format 17 would refuse
 /// it as malformed; format 19 `echoparts`: a reader of format 18 would drop the messages of an outlet that sends a
 /// call's names on; format 20 `stored`: a reader of format 19 would drop the messages of an outlet that sends one an
-/// earlier call kept.
-const FORMAT_MAX: u32 = 20;
+/// earlier call kept; format 21 an `echoparts` line with `*` or `whole`: a reader of format 20 would refuse either as
+/// malformed.
+const FORMAT_MAX: u32 = 21;
+/// The format of an `echoparts` line with `*` or `whole`.
+const ECHOPARTS_WHOLE_FORMAT: u32 = 21;
 /// The format of an `outshapes` shape whose selector is `(s)` or `(n)`.
 const OUTSHAPES_SEL_FORMAT: u32 = 17;
 /// The format of a `symatoms` entry `<slot>=*` (every atom of the slot's messages).
@@ -1329,8 +1332,12 @@ pub struct ExtClass {
     /// The `echoparts` line (format 19): the outlets, ascending, each of whose messages on a method call is a part of
     /// the message the call got. That message is its atoms with the selector first (`list 1 2 -b 3`), a part a run of
     /// them that starts at the selector or a symbol atom and ends before a symbol atom or at the end, sent under its
-    /// first atom as the selector (ELSE's `break`). Empty when the descriptor has no such line.
+    /// first atom as the selector (ELSE's `break`). `*` (format 21) is every outlet of every box, those of the
+    /// `letshapes` rows too (`robin`). Empty when the descriptor has no such line.
     pub echoparts: Vec<usize>,
+    /// The `echoparts` line's `whole` (format 21): each of those messages is the call's message whole, a `list` of one
+    /// atom or none as it is or as the float, symbol or bang it stands for (`router`, `robin`).
+    pub echowhole: bool,
     /// The `stored` line (format 20): the outlets that send a message an earlier call kept ([`Stored`]); `None` when
     /// the descriptor has no such line.
     pub stored: Option<Stored>,
@@ -3852,6 +3859,7 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
         symatoms: Vec::new(),
         outshapes: Vec::new(),
         echoparts: Vec::new(),
+        echowhole: false,
         stored: None,
         msgheap,
         flags,
@@ -3904,8 +3912,19 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
         }
     }
     if vals.iter().any(|(k, _)| *k == "echoparts") {
-        cls.echoparts =
-            parse_echoparts(get("echoparts")?, &cls).map_err(|e| refuse("echoparts", e.text()))?;
+        let v = get("echoparts")?;
+        (cls.echoparts, cls.echowhole) =
+            parse_echoparts(v, &cls).map_err(|e| refuse("echoparts", e.text()))?;
+        let new = |w: &str| w == "*" || w == "whole";
+        if desc_format < ECHOPARTS_WHOLE_FORMAT && v.split_whitespace().any(new) {
+            return Err(refuse(
+                "echoparts",
+                &format!(
+                    "`*` and `whole` are of format {}, and the descriptor declares format {}",
+                    ECHOPARTS_WHOLE_FORMAT, desc_format
+                ),
+            ));
+        }
     }
     if vals.iter().any(|(k, _)| *k == "stored") {
         cls.stored =
@@ -4111,11 +4130,26 @@ fn parse_outshapes(v: &str, outlets: usize) -> Result<Vec<(usize, Vec<OutShape>)
 }
 
 /// Parse the `echoparts` value ([`ExtClass::echoparts`]) of the class `cls`, its `outshapes` and `letshapes` read:
-/// outlets separated by spaces, one or more. The refusals name the entry: one that is no plain index, an outlet past
-/// the class's, one given twice, or one an `outshapes` entry (the class's or a `letshapes` row's) gives too.
-fn parse_echoparts(v: &str, cls: &ExtClass) -> Result<Vec<usize>, Diag> {
+/// outlets separated by spaces, one or more, or `*` for every outlet of the class's line and of each `letshapes` row,
+/// then `whole` ([`ExtClass::echowhole`]) or nothing. The refusals name the entry: one that is no plain index, an
+/// outlet past the class's, one given twice, or one an `outshapes` entry (the class's or a `letshapes` row's) gives
+/// too.
+fn parse_echoparts(v: &str, cls: &ExtClass) -> Result<(Vec<usize>, bool), Diag> {
     let mut out: Vec<usize> = Vec::new();
-    for entry in v.split_whitespace() {
+    let mut words: Vec<&str> = v.split_whitespace().collect();
+    let whole = words.last() == Some(&"whole");
+    if whole {
+        words.pop();
+    }
+    let rows = cls.letshapes.iter().map(|r| r.outlets.len());
+    let most = rows.chain([cls.outlets.len()]).max().unwrap_or(0);
+    if words == ["*"] {
+        if !cls.outshapes.is_empty() {
+            return Err(diag!("`*`: the class has an `outshapes` line too"));
+        }
+        return Ok(((0..most).collect(), whole));
+    }
+    for entry in words {
         let o = plain_index(entry)
             .ok_or_else(|| diag!("`{}`: an entry is an outlet's index", entry))?;
         if o >= cls.outlets.len() {
@@ -4143,7 +4177,7 @@ fn parse_echoparts(v: &str, cls: &ExtClass) -> Result<Vec<usize>, Diag> {
         return Err(diag!("no outlet"));
     }
     out.sort_unstable();
-    Ok(out)
+    Ok((out, whole))
 }
 
 /// The `stored` line of a class that keeps the last message an inlet got and sends it later (docs/DESIGN-externals.md
