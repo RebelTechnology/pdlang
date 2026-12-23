@@ -1910,10 +1910,10 @@ pub(crate) fn pd_load_name_folds(
         tabs: &HashMap<u32, (NodeId, makefilename::MkKind)>,
         ok: bool,
         load: Option<&HashMap<u32, super::Iv>>,
-        out: &mut Vec<(usize, Option<super::QV>)>,
-    ) -> HashMap<usize, usize> {
-        let mut n: HashMap<usize, usize> = HashMap::new();
-        let add = |m: HashMap<usize, usize>, n: &mut HashMap<usize, usize>| {
+        out: &mut Vec<(NodeId, Option<super::QV>)>,
+    ) -> HashMap<NodeId, usize> {
+        let mut n: HashMap<NodeId, usize> = HashMap::new();
+        let add = |m: HashMap<NodeId, usize>, n: &mut HashMap<NodeId, usize>| {
             for (k, c) in m {
                 *n.entry(k).or_default() += c;
             }
@@ -1922,10 +1922,10 @@ pub(crate) fn pd_load_name_folds(
             match s {
                 QStmt::Let(_, QE::TabRead(t, v)) => match tabs.get(t) {
                     Some((b, PD_NAME_SET)) => {
-                        out.push(((*b).untyped(), ok.then(|| v.clone())));
-                        *n.entry((*b).untyped()).or_default() += 1;
+                        out.push((*b, ok.then(|| v.clone())));
+                        *n.entry(*b).or_default() += 1;
                     }
-                    Some((b, ER_NAME_SET2)) => out.push(((*b).untyped(), None)),
+                    Some((b, ER_NAME_SET2)) => out.push((*b, None)),
                     _ => {}
                 },
                 QStmt::If(c, a, b) => {
@@ -1950,8 +1950,8 @@ pub(crate) fn pd_load_name_folds(
         }
         n
     }
-    let mut recs: Vec<(usize, Option<super::QV>)> = Vec::new();
-    let mut once: HashMap<usize, usize> = HashMap::new();
+    let mut recs: Vec<(NodeId, Option<super::QV>)> = Vec::new();
+    let mut once: HashMap<NodeId, usize> = HashMap::new();
     for (ti, t) in targets.iter().enumerate() {
         let load = facts.and_then(|f| f.loc.first()).filter(|_| ti == 0);
         let c = walk(&t.body, tabs, ti == 0, load, &mut recs);
@@ -1959,19 +1959,19 @@ pub(crate) fn pd_load_name_folds(
             once = c;
         }
     }
-    let mut nodes: Vec<NodeId> = recs.iter().map(|r| NodeId::from_untyped(r.0)).collect();
+    let mut nodes: Vec<NodeId> = recs.iter().map(|r| r.0).collect();
     nodes.sort_unstable();
     nodes.dedup();
     let names = syms.names();
     let mut folds = Vec::new();
     for node in nodes {
-        if once.get(&node.untyped()) != Some(&1) {
+        if once.get(&node) != Some(&1) {
             continue;
         }
         let mut iv = super::Iv::EMPTY;
         let mut known = true;
         let mut ok = true;
-        for (_, v) in recs.iter().filter(|r| r.0 == node.untyped()) {
+        for (_, v) in recs.iter().filter(|r| r.0 == node) {
             let x = match (v, facts) {
                 (None, _) => {
                     ok = false;
