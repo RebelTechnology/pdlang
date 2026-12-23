@@ -1301,7 +1301,7 @@ pub(in crate::lower) fn shape_of(patch: &Patch, b: &pdparse::Node) -> Option<Sha
         lets: n_lets,
         fed,
         bangs,
-        flag: region_switch_flag(b).map(NodeId::from_untyped),
+        flag: region_switch_flag(b),
     })
 }
 
