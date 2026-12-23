@@ -787,14 +787,14 @@ fn run_time_mod_and_sin_lower_on_the_queue() {
 /// libpd / pdlang mode: a message box's list into the left inlet of a binop or `dac~` takes a hidden `unpack f f` in
 /// its edge's place (the fan-out order kept), outlet k into inlet k: `unpack` sends right to left, so the inlets 1..
 /// take their atoms before the left inlet, Pd's `obj_list` order. No outlet goes to a signal inlet a signal feeds; a
-/// one-atom box, a box that may send a symbol atom and hvcc mode are left as they are.
+/// one-atom box, a `bang` and hvcc mode are left as they are.
 #[test]
 fn a_list_into_a_main_signal_inlet_is_spread_over_the_inlets() {
     use super::desugar::spread_main_lists;
     // [loadbang] (0) -> [0.25 0.5 7( (1) -> [+~ 3] (2), [dac~ 1 2] (3), [+~] (5) with [osc~ 9] (4) on its right;
-    // [msg 0.25( (6) and [msg 1 foo( (7) -> [*~] (8).
+    // [msg 0.25( (6) and [msg bang( (7) -> [*~] (8).
     let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 0.25 0.5 7;\n#X obj 0 0 +~ 3;\n\
-              #X obj 0 0 dac~ 1 2;\n#X obj 0 0 osc~ 9;\n#X obj 0 0 +~;\n#X msg 0 0 0.25;\n#X msg 0 0 1 foo;\n\
+              #X obj 0 0 dac~ 1 2;\n#X obj 0 0 osc~ 9;\n#X obj 0 0 +~;\n#X msg 0 0 0.25;\n#X msg 0 0 bang;\n\
               #X obj 0 0 *~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 3 0;\n#X connect 4 0 5 1;\n\
               #X connect 1 0 5 0;\n#X connect 0 0 6 0;\n#X connect 6 0 8 0;\n#X connect 0 0 7 0;\n\
               #X connect 7 0 8 0;\n";

@@ -2,7 +2,7 @@
 //! Pd's float rule (src/m_binbuf.c `binbuf_text`), where `inf`, `nan`, `infinity` (any case, optional sign) and a
 //! leading `+` (`+5`) are symbols; in hvcc mode Rust's parse, which reads them as numbers as hvcc's Python `float()`
 //! does. The renders against libpd are the compliance test suite's `atyp_` rows (tests/cases/atomtype.mk).
-use super::super::desugar::numeric_list_msg;
+use super::super::desugar::spread_main_lists;
 use super::super::*;
 use super::parse_msg_tokens_pd;
 use crate::pdparse::CompatMode;
@@ -71,32 +71,34 @@ fn message_atoms_inf_and_plus_are_numbers_in_hvcc_mode() {
 }
 
 #[test]
-fn numeric_list_msg_follows_the_mode() {
-    let patch = |m: CompatMode, body: &str| pt(&format!("#X msg 10 10 {};\n", body), m);
+fn a_list_into_a_signal_inlet_follows_the_mode() {
+    let patch = |m: CompatMode, body: &str| {
+        let boxes = format!("#X msg 10 10 {body};\n#X obj 10 40 osc~ 9;\n#X connect 0 0 1 0;\n");
+        pt(&boxes, m)
+    };
+    // The types of the hidden `unpack` that spreads the list: `s` where the mode reads a symbol.
+    let types = |m: CompatMode, body: &str| -> Option<String> {
+        let q = spread_main_lists(&patch(m, body));
+        let u = q.nodes.iter().find(|n| n.name == "unpack")?;
+        let ty = |a: &Arg| match a {
+            Arg::Sym(s) => s.clone(),
+            Arg::Num(v) => v.to_string(),
+        };
+        Some(u.args.iter().map(ty).collect())
+    };
     for m in PD_MODES {
-        assert!(
-            numeric_list_msg(&patch(m, "2 3"), NodeId::new(0)),
-            "{:?}",
-            m
-        );
-        assert!(
-            !numeric_list_msg(&patch(m, "2 inf"), NodeId::new(0)),
-            "{:?}",
-            m
-        );
-        assert!(
-            !numeric_list_msg(&patch(m, "+5 2"), NodeId::new(0)),
-            "{:?}",
-            m
-        );
-        assert!(
-            !numeric_list_msg(&patch(m, "list 1 nan"), NodeId::new(0)),
-            "{:?}",
-            m
-        );
+        for (body, want) in [
+            ("2 3", "ff"),
+            ("2 inf", "fs"),
+            ("list +5 2", "sf"),
+            ("list 1 nan", "fs"),
+        ] {
+            assert_eq!(types(m, body).as_deref(), Some(want), "{m:?} {body}");
+        }
     }
-    let hv = |body: &str| numeric_list_msg(&patch(CompatMode::Hvcc, body), NodeId::new(0));
-    assert!(hv("2 inf") && hv("+5 2") && hv("2 3"));
+    for body in ["2 inf", "+5 2", "2 3"] {
+        assert_eq!(types(CompatMode::Hvcc, body), None, "{body}");
+    }
 }
 
 /// `body` loaded as the driver loads it in `mode` (the tree's reading of the mode), with the mode set.
