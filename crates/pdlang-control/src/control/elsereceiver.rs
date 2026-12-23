@@ -584,7 +584,7 @@ pub(crate) fn bq_pd_receiver_nodes(
             next = next.succ();
         };
         for name in &b.names {
-            recv(p, name, n.index.untyped(), InletIdx::new(ER_CREATION_INLET));
+            recv(p, name, n.index.index(), InletIdx::new(ER_CREATION_INLET));
         }
         // a tag of the empty name: set once at load by an id the probes have not yet bounded, bound to no name
         if let Some(s) = super::symvals::pd_marked_fold(n).filter(|s| !s.is_empty()) {
@@ -735,7 +735,7 @@ impl QSim<'_> {
                 }
             },
             ER_CREATION_INLET => self.er_deliver(node, n, inlet, msg, out, depth),
-            ER_LEARN_INLET => self.er_ping(node, n, c.untyped(), msg, fold, out, depth),
+            ER_LEARN_INLET => self.er_ping(node, n, c, msg, fold, out, depth),
             j if j == ER_BOUND_INLET || j >= ER_CAND_INLET0 => {
                 let sets = self.er_sets_q()?;
                 match sets.group_of(node, InletIdx::new(j)) {
@@ -781,7 +781,7 @@ impl QSim<'_> {
     /// Slot `slot` of receiver `node`'s rank cell, its place in its set before any bind ([`er_sets`]).
     fn er_rank_cell(&mut self, sets: &ErSets, node: NodeId, slot: usize) -> CellId {
         let init = sets.sets.get(&(node, slot)).map_or(0, |(_, k)| *k);
-        CellId::from_untyped(self.er_cell_init(node, ER_RANK0 + slot as u8, init as f32))
+        self.er_cell_init(node, ER_RANK0 + slot as u8, init as f32)
     }
 
     /// A bind of slot `slot` of receiver `node`, when the slot is in a set ([`er_sets`]): its rank becomes 0 and each
@@ -918,7 +918,7 @@ impl QSim<'_> {
     /// Receiver `node`'s cell of `use_` ([`ER_SLOT2`], [`ER_OUT1`], [`ER_OUT2`], a rank; 0, the empty symbol, at
     /// creation).
     fn er_cell(&mut self, node: NodeId, use_: u8) -> CellId {
-        CellId::from_untyped(self.er_cell_init(node, use_, 0.0))
+        self.er_cell_init(node, use_, 0.0)
     }
 
     /// A `clear` into receiver `node` (first slot's cell `c`): both slots emptied until the next `symbol` or list
@@ -962,8 +962,8 @@ impl QSim<'_> {
             return Err(cerr(n, ELSE_RECEIVER_KNOB_REFUSAL));
         }
         match self.er_learner {
-            Some(o) if o != node.untyped() => return Err(cerr(n, ELSE_RECEIVER_LEARNERS_REFUSAL)),
-            _ => self.er_learner = Some(node.untyped()),
+            Some(o) if o != node => return Err(cerr(n, ELSE_RECEIVER_LEARNERS_REFUSAL)),
+            _ => self.er_learner = Some(node),
         }
         let l = self.er_cell(node, ER_LEARN);
         let v = self.let_(out, QE::Load(l))?;
@@ -990,7 +990,7 @@ impl QSim<'_> {
         &mut self,
         node: NodeId,
         n: &Node,
-        c: u32,
+        c: CellId,
         msg: &[QAtom],
         fold: Option<String>,
         out: &mut Vec<QStmt>,
@@ -1031,7 +1031,7 @@ impl QSim<'_> {
         &mut self,
         node: NodeId,
         n: &Node,
-        c: u32,
+        c: CellId,
         atom: &QAtom,
         l: CellId,
         fold: Option<String>,
@@ -1039,15 +1039,7 @@ impl QSim<'_> {
         depth: usize,
     ) -> Result<(), Diag> {
         if !matches!(atom, QAtom::Sym(s) if s.is_empty()) {
-            self.er_bind(
-                node,
-                n,
-                CellId::new(c),
-                std::slice::from_ref(atom),
-                false,
-                fold,
-                out,
-            )?;
+            self.er_bind(node, n, c, std::slice::from_ref(atom), false, fold, out)?;
         }
         let m = [QAtom::Sym("symbol".into()), atom.clone()];
         self.emit(node, OutletIdx::new(1), &m, out, depth)?;
@@ -1055,14 +1047,14 @@ impl QSim<'_> {
     }
 
     /// Receiver `node`'s cell of `use_`, `init` at creation.
-    fn er_cell_init(&mut self, node: NodeId, use_: u8, init: f32) -> u32 {
-        if let Some(c) = self.er_cells.get(&(node.untyped(), use_)) {
-            return (*c).untyped();
+    fn er_cell_init(&mut self, node: NodeId, use_: u8, init: f32) -> CellId {
+        if let Some(c) = self.er_cells.get(&(node, use_)) {
+            return *c;
         }
         let c = CellId::new(self.cells.len() as u32);
         self.cells.push(init);
-        self.er_cells.insert((node.untyped(), use_), c);
-        c.untyped()
+        self.er_cells.insert((node, use_), c);
+        c
     }
 
     /// A `symbol` (`list` false) or a list of one or two symbols `atoms` into receiver `node` (first slot's cell
