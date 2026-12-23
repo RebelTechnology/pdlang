@@ -40,7 +40,8 @@ use super::super::eval::tabsig::{self, TABRECV_TICK_KEY};
 use super::super::memo::*;
 use super::super::queue_init::qwc;
 use super::super::switch::{
-    args_ok, region_switch_flag, BASE_SIGNAL_OK, BLOCK_REBLOCK_REFUSAL, SWITCH_TWO_REFUSAL,
+    args_ok, region_switch_flag, BASE_SIGNAL_OK, BLOCK_REBLOCK_REFUSAL,
+    SWITCH_SUB_TICK_TABSEND_REFUSAL, SWITCH_TWO_REFUSAL,
 };
 use super::super::{
     emit_pd_line_step, entry_alloca, eval_node, pd_osc_1word_node, pd_osc_word, q_bp_coefs,
@@ -1830,6 +1831,24 @@ fn nested_refusal(s: &pdparse::Node, own: &[&pdparse::Node], n: usize) -> String
     }
 }
 
+/// Does the `switch~` box `o` of a canvas inside a canvas below one tick gate it with no latency: no block size of its
+/// own, or a block `M` that divides its owner's (`M <= N`)? Pd then skips its canvas's runs while it is off and has no
+/// ring to fill. `switch~ 64`, no reblock at the root, is `M > N` here, so a size is compared before [`args_ok`] is
+/// asked.
+fn gated_nest(p: &Patch, o: &pdparse::Node) -> bool {
+    if o.name != "switch~" {
+        return false;
+    }
+    let sized = matches!(o.args.first(), Some(Arg::Num(x)) if *x != 0.0);
+    if !sized {
+        return args_ok(o);
+    }
+    matches!(
+        (sub_tick_switch_n(o), nest::region_owner(p, canvas_of(o.index))),
+        (Some(m), Some(n)) if m <= n
+    )
+}
+
 /// The refusal of signal object `s` in a canvas whose `block~ M O` box `o` (`nest::nest_region_m`, an overlap `O`
 /// above 1) has a hop `M / O` below the block `n` of its owner, a canvas below one tick: Pd runs it `n O / M` times
 /// within one run of its owner (`frequency`, `src/d_ugen.c` 1139-1145), which is not built.
@@ -1966,14 +1985,20 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
     // `N / M` times a run of this one: its objects run sample by sample in the same order, and its own check holds it
     // to the rules of such a canvas. One with `N < M <= 64` Pd runs once every `M / N` runs of its owner, with its
     // `inlet~`s `M - N` samples late (`nest.rs`); one with `M > 64` (a power of two, overlap 1) is a nested region
-    // (`nest::nest_region_m`), its own check holding it to the region's rules. Any other `block~` / `switch~` between
-    // a signal object and this canvas is refused.
+    // (`nest::nest_region_m`), its own check holding it to the region's rules. One with a `switch~` that does not make
+    // its block larger than its owner's ([`gated_nest`]) is a gate over the runs of this canvas, which
+    // `switch::lower_switches` checks and puts on its exits. Any other `block~` / `switch~` between a signal object and
+    // this canvas is refused.
     for s in signal.iter().filter(|n| canvas_of(n.index) != c) {
         let mut k = canvas_of(s.index);
         let mut hops = 0;
         while k != c && k != 0 && hops < 64 {
             let own = blocks_of(p, k);
-            if !own.is_empty() {
+            let gated = matches!(own.as_slice(), [o] if gated_nest(p, o));
+            if gated && s.name == "tabsend~" {
+                return Err(err_naming(b, SWITCH_SUB_TICK_TABSEND_REFUSAL, &[s.index]));
+            }
+            if !own.is_empty() && !gated {
                 let (m, region) = match own.as_slice() {
                     [o] => match nest::nest_block_n(o) {
                         Some(m) => (Some(m), false),

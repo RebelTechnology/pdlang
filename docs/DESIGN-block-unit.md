@@ -2726,6 +2726,23 @@ times-a-tick addressing a `switch~ M` with `M <= 64` needs (`H = M`, groups of `
 moves the due piece within the group, which the group loop does not yet model (a phase cell choosing the piece, and
 the ring read from that piece's word, as `p385_swr`'s rotated window).
 
+**NB3 built.** A `switch~` with no block size, or a block `M` that divides its owner's (`M <= N`, overlap 1, no
+resampling, no offset), in a canvas below one tick is a gate (`region.rs` `gated_nest`, asked by `check_sub_tick`'s nest
+walk): the walk lets its canvas through and `lower_switches` does the rest as at the root, the plain `switch~`'s hidden
+`sig~` or SW1's `block~ M` with a flag, `Signal::Gate` on the canvas's exits. No change in `switch.rs` and no new state.
+A size is compared before `switch::args_ok` is asked: `switch~ 64`, no reblock at the root, is `M > N` here. A
+`tabsend~` in such a canvas is refused by SW1's text (`SWITCH_SUB_TICK_TABSEND_REFUSAL`): its window unit is not modelled
+together with the off state; the walk refuses it itself, because a hand-written `*~ 1` in front of the sender reads as
+the carrier of that window. Other refusals are those of the parts: a `block~` canvas inside the gated one, a sized
+`switch~` nested in another `switch~`, and `check_sub_tick`'s classes (`snapshot~` among them). A bang into a
+`switch~` with no size keeps the root's rule (`bang_safe`), one into a sized one is refused.
+Rows (`tests/cases/nestreg.mk`, both pd modes, `exact` + `trace`, all bit-exact vs libpd): `p385_swle`, `p385_swdl` (a
+delay line inside), `p385_swgen`, `p385_swmsg` (a message while off), `p385_swlag` (inside a lagged canvas),
+`p385_swsw` (a `switch~` in a `switch~`); `swnest.mk` unchanged. Probes kept outside this tree, exact in libpd mode and
+at least 268 dB in pdlang mode: the gate beside a transform of its owner, before and after a lagged canvas and a nested
+region, and on from load. Unit tests (`unit/subtick_tests.rs`): a gated counter in `block~ 16` goes on from its last
+value; the `tabsend~` refusal.
+
 Not designed here, each refused by its own text today and named with what it needs: a delay line beside a lagged
 `inlet~` or a nested region (the cut tick's segments read every line before any is written: each line's ring would be
 written in the segment of its `delwrite~` and read in a later one, by Pd's sort order across the cut); a message into a
