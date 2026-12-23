@@ -472,9 +472,8 @@ fn a_word_not_known_here_does_not_reach_the_unpack() {
 
 #[test]
 fn a_control_class_source_without_a_list_is_left_alone() {
-    let sources: [Source; 5] = [
+    let sources: [Source; 4] = [
         (&["msg 3 \\, bang"], &[], (0, 0)),
-        (&["msg gain 0.5"], &[], (0, 0)),
         (&["obj loadbang"], &[], (0, 0)),
         // `list trim` sends the message `gain 0.5`, no list.
         (
@@ -495,6 +494,206 @@ fn a_control_class_source_without_a_list_is_left_alone() {
                 let p = patch(mode, &b, &w);
                 assert_eq!(spread_main_lists(&p), p, "{mode:?} {class} {boxes:?}");
             }
+        }
+    }
+    // A word is a post, for `int` in its own lowering.
+    for (class, name) in CTL {
+        let boxes = ["msg gain 0.5", &format!("obj {class}")];
+        for mode in PD_MODES {
+            let p = patch(mode, &boxes, &[(0, 0, 1, 0)]);
+            let q = spread_main_lists(&p);
+            if name == "int" {
+                assert_eq!(q, p, "{mode:?} {class}");
+                continue;
+            }
+            let line = format!("{name}: no method for 'gain'");
+            assert_eq!(posts(&q), [("route gain:0".to_string(), line)], "{mode:?}");
+            assert_eq!(feeds(&q, 1, 0), ["route gain:1"], "{mode:?} {class}");
+        }
+        let hv = patch(CompatMode::Hvcc, &boxes, &[(0, 0, 1, 0)]);
+        assert_eq!(spread_main_lists(&hv), hv, "hvcc {class}");
+    }
+}
+
+/// `[msg]` into inlet `k` of `obj`: the posts, what feeds the inlet, and that the rewrite is done once and in the pd
+/// modes alone.
+fn sent_into(mode: CompatMode, msg: &str, obj: &str, k: usize) -> (Vec<String>, Vec<String>) {
+    let boxes = [format!("msg {msg}"), format!("obj {obj}")];
+    let boxes = [boxes[0].as_str(), boxes[1].as_str()];
+    let p = patch(mode, &boxes, &[(0, 0, 1, k)]);
+    let q = spread_main_lists(&p);
+    assert_eq!(spread_main_lists(&q), q, "{mode:?} {msg} {obj}: once");
+    let hv = patch(CompatMode::Hvcc, &boxes, &[(0, 0, 1, k)]);
+    assert_eq!(spread_main_lists(&hv), hv, "hvcc {msg} {obj}");
+    let lines = posts(&q).into_iter().map(|(_, line)| line).collect();
+    (lines, feeds(&q, 1, k))
+}
+
+/// The main inlet: a word and a symbol are posts under Pd's class name, a method goes on.
+#[test]
+fn a_main_inlet_posts_a_selector_its_class_has_no_method_for() {
+    for mode in PD_MODES {
+        for (obj, class) in [
+            ("+ 1", "+"),
+            ("mtof", "mtof"),
+            ("clip 0 1", "clip"),
+            ("change", "change"),
+            ("random 10", "random"),
+            ("line 0 10", "line"),
+            ("timer", "timer"),
+            ("makenote 100 50", "makenote"),
+            ("poly 2 1", "poly"),
+            ("bag", "bag"),
+            ("v x", "value"),
+            ("tgl 15 0 empty empty empty 17 7 0 10 -1 -1 -1 0 1", "tgl"),
+        ] {
+            let (lines, into) = sent_into(mode, "foo 3 \\, symbol a \\, 5", obj, 0);
+            let want = ["foo", "symbol"].map(|w| format!("{class}: no method for '{w}'"));
+            assert_eq!(lines, want, "{mode:?} {obj}");
+            assert_eq!(into, ["route foo symbol:2"], "{mode:?} {obj}");
+        }
+        for (obj, method) in [
+            ("change", "set 3"),
+            ("random 10", "seed 3"),
+            ("del 10", "stop"),
+            ("line 0 10", "set 3"),
+            ("timer", "tempo 1 msec"),
+            ("poly 2 1", "resize 3"),
+            ("bag", "flush"),
+            ("pipe 10", "flush"),
+            ("value x", "symbol2 y"),
+            ("spigot 1", "foo 3"),
+            ("tgl 15 0 empty empty empty 17 7 0 10 -1 -1 -1 0 1", "set 1"),
+        ] {
+            let (lines, into) = sent_into(mode, method, obj, 0);
+            assert!(lines.is_empty(), "{mode:?} {obj} {method}: {lines:?}");
+            assert_eq!(into, [format!("[{method}(")], "{mode:?} {obj}");
+        }
+    }
+}
+
+/// `delay`'s own lowering posts a word without atoms, and a patch with one keeps its schedule.
+#[test]
+fn a_delay_is_guarded_from_a_word_with_atoms_alone() {
+    for mode in PD_MODES {
+        for msg in ["foo", "symbol abc", "symbol"] {
+            let (lines, into) = sent_into(mode, msg, "del 10", 0);
+            assert!(lines.is_empty(), "{mode:?} {msg}");
+            assert_eq!(into, [format!("[{msg}(")], "{mode:?}");
+        }
+        let (lines, _) = sent_into(mode, "foo 3", "del 10", 0);
+        assert_eq!(lines, ["delay: no method for 'foo'"], "{mode:?}");
+    }
+}
+
+/// A list method reads the symbol: `pipe`'s float slot as 0, `expr`'s number variable with a post and an output.
+#[test]
+fn a_symbol_into_pipe_and_expr_runs_their_list_method() {
+    for mode in PD_MODES {
+        let (lines, into) = sent_into(mode, "symbol abc", "pipe 10", 0);
+        assert!(lines.is_empty(), "{mode:?}");
+        assert_eq!(into, ["route symbol:1", "[0("], "{mode:?}");
+        let (_, into) = sent_into(mode, "symbol abc", "pipe s 10", 0);
+        assert_eq!(into, ["[symbol abc("], "{mode:?}");
+        let (lines, into) = sent_into(mode, "symbol abc", "expr \\$f1 + \\$f2", 0);
+        assert_eq!(lines, ["expr: type mismatch for inlet 1"], "{mode:?}");
+        assert_eq!(into, ["route symbol:1", "t b b:0"], "{mode:?}");
+        // No variable reads the inlet: the bang alone.
+        let (lines, into) = sent_into(mode, "symbol abc", "expr \\$f2", 0);
+        assert!(lines.is_empty(), "{mode:?}");
+        assert_eq!(into, ["route symbol:1", "[bang("], "{mode:?}");
+    }
+}
+
+/// The right inlets: a `floatinlet_new` one posts a list, one that calls a method takes its first atom, `timer`'s
+/// takes a bang alone.
+#[test]
+fn a_right_inlet_posts_what_its_type_is_not() {
+    let float = |w: &str| format!("inlet: expected 'float' but got '{w}'");
+    for mode in PD_MODES {
+        for (obj, k) in [
+            ("+ 1", 1),
+            ("swap 1", 1),
+            ("clip 0 1", 2),
+            ("line 0 10", 2),
+            ("makenote 1 2", 2),
+            ("spigot", 1),
+            ("pipe 0 0 10", 1),
+            ("pipe 0 0 10", 2),
+            ("pipe 10", 1),
+        ] {
+            let msg = "2 60 \\, bang \\, foo 3 \\, symbol a";
+            let (lines, into) = sent_into(mode, msg, obj, k);
+            let want = ["list", "bang", "foo", "symbol"].map(float);
+            assert_eq!(lines, want, "{mode:?} {obj} {k}");
+            let route = "route float list bang foo symbol";
+            let want = [format!("{route}:5"), format!("{route}:0")];
+            assert_eq!(into, want, "{mode:?} {obj} {k}");
+        }
+        for obj in ["metro 10", "del 10", "line 0 10"] {
+            let (lines, into) = sent_into(mode, "2 60 \\, foo 3", obj, 1);
+            assert_eq!(lines, ["foo"].map(float), "{mode:?} {obj}");
+            let route = "route float list foo";
+            let want = [
+                format!("{route}:3"),
+                format!("{route}:0"),
+                "unpack f:0".into(),
+            ];
+            assert_eq!(into, want, "{mode:?} {obj}");
+        }
+        // `expr`'s own lowering takes a list's first atom.
+        let (lines, into) = sent_into(mode, "2 60 \\, foo 3", "expr \\$f1 + \\$f2", 1);
+        assert_eq!(lines, ["foo"].map(float), "{mode:?}");
+        assert_eq!(into, ["route foo:1"], "{mode:?}");
+        let (lines, _) = sent_into(mode, "2 60 \\, 3 \\, foo", "timer", 1);
+        let want =
+            ["float", "list", "foo"].map(|w| format!("inlet: expected 'bang' but got '{w}'"));
+        assert_eq!(lines, want, "{mode:?}");
+        // An inlet of another type is left to the box's lowering.
+        for obj in ["pipe s s 10", "expr \\$f1 + \\$s2"] {
+            let (lines, into) = sent_into(mode, "foo 3", obj, 1);
+            assert!(lines.is_empty(), "{mode:?} {obj}");
+            assert_eq!(into, ["[foo 3("], "{mode:?} {obj}");
+        }
+    }
+}
+
+#[test]
+fn a_float_inlet_whose_source_sends_floats_is_left_alone() {
+    let sources: [Source; 7] = [
+        (&["msg 3"], &[], (0, 0)),
+        (&["obj f"], &[], (0, 0)),
+        (&["obj * 2"], &[], (0, 0)),
+        // The host's own bang changes nothing there, so it costs no box.
+        (&["obj r x"], &[], (0, 0)),
+        (&["msg 3", "obj s x", "obj r x"], &[(0, 0, 1, 0)], (2, 0)),
+        (&["msg 3", "obj sel 1"], &[(0, 0, 1, 0)], (1, 1)),
+        (&["msg foo 3", "obj route foo"], &[(0, 0, 1, 0)], (1, 0)),
+    ];
+    for (boxes, wires, (s, o)) in sources {
+        let mut b = boxes.to_vec();
+        b.push("obj + 1");
+        let mut w = wires.to_vec();
+        w.push((s, o, boxes.len(), 1));
+        for mode in PD_MODES {
+            let p = patch(mode, &b, &w);
+            assert_eq!(spread_main_lists(&p), p, "{mode:?} {boxes:?}");
+        }
+    }
+    // The patch's own bang is posted: through the receive, and out of `sel`'s match.
+    let bangs: [Source; 2] = [
+        (&["msg bang", "obj s x", "obj r x"], &[(0, 0, 1, 0)], (2, 0)),
+        (&["msg 3", "obj sel 1"], &[(0, 0, 1, 0)], (1, 0)),
+    ];
+    for (boxes, wires, (s, o)) in bangs {
+        let mut b = boxes.to_vec();
+        b.push("obj + 1");
+        let mut w = wires.to_vec();
+        w.push((s, o, boxes.len(), 1));
+        for mode in PD_MODES {
+            let q = spread_main_lists(&patch(mode, &b, &w));
+            let line = "inlet: expected 'float' but got 'bang'".to_string();
+            assert_eq!(posts(&q), [("route bang:0".to_string(), line)], "{mode:?}");
         }
     }
 }

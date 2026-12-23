@@ -334,6 +334,24 @@ fn a_message_pd_has_no_method_for_is_refused_with_its_own_text_and_the_old_text_
                 }
                 continue;
             }
+            // The pd modes post a bang into a right inlet, a float inlet, and the box runs on.
+            if msgs[0] == ("bang", 1) && mode.follows_pd() {
+                let post = "inlet: expected 'float' but got 'bang'".split(' ');
+                let post = CtlOp::Print {
+                    label: "error".to_string(),
+                    atoms: post.map(|w| MAtom::Sym(w.to_string())).collect(),
+                };
+                for plan in [lifted(&p), ControlPlan::build(&p)] {
+                    let ops = plan.expect("lowers").expect("engaged").root_ops;
+                    assert_eq!(ops[0], post, "{mode:?} {class}");
+                    let set = |o: &CtlOp| matches!(o, CtlOp::SigSet { .. });
+                    assert!(
+                        ops.len() == 3 && ops[1..].iter().all(set),
+                        "{mode:?} {class}"
+                    );
+                }
+                continue;
+            }
             let e = lifted(&p).unwrap_err();
             assert!(
                 e.text().contains(why),

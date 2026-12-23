@@ -255,11 +255,6 @@ fn a_right_inlet_message_pd_refuses_or_a_several_case_box_keeps_the_old_text() {
                 "7 8",
                 "a bang, a list or a symbol into the right inlet of `route`",
             ),
-            (
-                "spigot",
-                "1 2",
-                "a bang, a list or a symbol into the right inlet of `spigot`",
-            ),
         ] {
             let p = pt(&right_then_left(class, right, "3", OutletIdx::new(0)), mode);
             let e = lifted(&p).unwrap_err();
@@ -280,6 +275,17 @@ fn a_right_inlet_message_pd_refuses_or_a_several_case_box_keeps_the_old_text() {
             }
             assert!(base(&p).unwrap_err().text().contains(NOT_MODELLED));
         }
+        // `spigot`'s right inlet is a float inlet: a list is Pd's post, and the gate stays closed.
+        let p = pt(
+            &right_then_left("spigot", "1 2", "3", OutletIdx::new(0)),
+            mode,
+        );
+        let post = "inlet: expected 'float' but got 'list'".split(' ');
+        let post = CtlOp::Print {
+            label: "error".to_string(),
+            atoms: post.map(|w| MAtom::Sym(w.to_string())).collect(),
+        };
+        assert_eq!(static_plan(&p).root_ops, [post], "{mode:?}");
     }
 }
 

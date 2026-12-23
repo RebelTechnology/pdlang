@@ -174,14 +174,21 @@ fn static_schedule_posts_once_per_outlet_other_than_b_or_a() {
     }
 }
 
-/// A `trigger` of a class's expansion is not the user's: `symbol foo` into `stripnote` (Pd's `stripnote` posts its
-/// own "no method for 'symbol'"; `tests/patches/fbat/fbat-f78_sn10.pd`) stays refused on the static schedule.
+/// A `trigger` of a class's expansion is not the user's: `bar 1` out of a `list trim`, whose word the compiler does not
+/// follow, into `stripnote` (Pd's `stripnote` posts its own "no method for 'bar'") stays refused on the static
+/// schedule. `symbol foo` from a message box (`tests/patches/fbat/fbat-f78_sn10.pd`) is Pd's post.
 #[test]
 fn a_class_expansions_trigger_keeps_the_refusal() {
+    let boxed = "#X obj 0 0 stripnote;\n#X obj 0 0 print o0;\n#X obj 0 0 print o1;\n#X obj 0 0 loadbang;\n\
+                 #X msg 0 0 symbol foo;\n#X connect 0 0 1 0;\n#X connect 0 1 2 0;\n#X connect 3 0 4 0;\n\
+                 #X connect 4 0 0 0;\n";
     let body = "#X obj 0 0 stripnote;\n#X obj 0 0 print o0;\n#X obj 0 0 print o1;\n#X obj 0 0 loadbang;\n\
-                #X msg 0 0 symbol foo;\n#X connect 0 0 1 0;\n#X connect 0 1 2 0;\n#X connect 3 0 4 0;\n\
-                #X connect 4 0 0 0;\n";
+                #X msg 0 0 bar 1;\n#X obj 0 0 list;\n#X obj 0 0 list trim;\n#X connect 0 0 1 0;\n\
+                #X connect 0 1 2 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n\
+                #X connect 6 0 0 0;\n";
     for m in PD {
+        let post = "error: stripnote: no method for 'symbol'";
+        assert_eq!(static_prints(boxed, m), [post], "{m:?}");
         let e = match ControlPlan::build(&pt(body, m)) {
             Err(e) => e,
             Ok(_) => panic!("{:?}: compiles", m),
