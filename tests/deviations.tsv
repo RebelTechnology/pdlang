@@ -2315,3 +2315,15 @@ hvl_ndsp-libpd	warned	the `pd @hv_obj __rpole~f` box holding boxes but no let ge
 hvl_ndsp-pdlang	warned	the `pd @hv_obj __rpole~f` box holding boxes but no let gets the hv-obj-subpatch warning: it is compiled as Pd's sub-patch, not as hvcc's IR object	docs/CLI.md (Warnings)
 hvl_ncomment-libpd	refused	a `pd @hv_obj __add` box whose canvas holds a comment only: to Pd an empty sub-patch that does nothing, not the hvcc IR object it names	docs/CLI.md (Positions)
 hvl_ncomment-pdlang	refused	a `pd @hv_obj __add` box whose canvas holds a comment only: to Pd an empty sub-patch that does nothing, not the hvcc IR object it names	docs/CLI.md (Positions)
+p387_x_clrbox-libpd	refused	`[clear, 0 2000(` into `lop~`: the list drives the cutoff inlet, and a `clear` of a `lop~` whose cutoff is driven is not lowered	docs/DESIGN-control-runtime.md 27
+p387_x_clrbox-pdlang	refused	`[clear, 0 2000(` into `lop~`: the list drives the cutoff inlet, and a `clear` of a `lop~` whose cutoff is driven is not lowered	docs/DESIGN-control-runtime.md 27
+p387_x_settab-libpd	refused	`[set tt, 3 2(` into `tabread4~`: the run-time queue does not lower a `set` of the table beside the index	docs/DESIGN-control-runtime.md 27
+p387_x_settab-pdlang	refused	`[set tt, 3 2(` into `tabread4~`: the run-time queue does not lower a `set` of the table beside the index	docs/DESIGN-control-runtime.md 27
+p387_x_setslop-libpd	refused	`[set 0.3, 0 2000 0.1 50 0.1 60(` into `slop~`: its `set` is not lowered from a box that also sends a list	docs/DESIGN-control-runtime.md 27
+p387_x_setslop-pdlang	refused	`[set 0.3, 0 2000 0.1 50 0.1 60(` into `slop~`: its `set` is not lowered from a box that also sends a list	docs/DESIGN-control-runtime.md 27
+p387_x_thresh-libpd	refused	a list into `threshold~`'s signal inlet (Pd sets its inlet 1): the run-time queue drives no message into that inlet	docs/DESIGN-control-runtime.md 27
+p387_x_thresh-pdlang	refused	a list into `threshold~`'s signal inlet (Pd sets its inlet 1): the run-time queue drives no message into that inlet	docs/DESIGN-control-runtime.md 27
+p387_x_apright-libpd	refused	a list from `list append` whose stored list arrives at run time: its length is known only then	docs/DESIGN-control-runtime.md 27
+p387_x_apright-pdlang	refused	a list from `list append` whose stored list arrives at run time: its length is known only then	docs/DESIGN-control-runtime.md 27
+p387_x_packs-libpd	refused	a list from `[pack 0 s 1]` into `bp~`: a symbol stored at run time does not pass the `unpack` that spreads the list	docs/DESIGN-control-runtime.md 27
+p387_x_packs-pdlang	refused	a list from `[pack 0 s 1]` into `bp~`: a symbol stored at run time does not pass the `unpack` that spreads the list	docs/DESIGN-control-runtime.md 27
