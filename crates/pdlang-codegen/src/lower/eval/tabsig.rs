@@ -5414,7 +5414,7 @@ fn non_receive_reader(
 /// Does the queue plan (`mtabs`) hold the table of `tabsend~` node `sender` as cells the sender stores into (a control
 /// `tabread` reads the table: `pdlang_control::control::pd_mtab_send_key`)?
 pub(in crate::lower) fn tabsend_in_cells(mtabs: &[(String, u32, u32)], sender: NodeId) -> bool {
-    let key = pdlang_control::control::pd_mtab_send_key(sender.untyped());
+    let key = pdlang_control::control::pd_mtab_send_key(sender);
     mtabs.iter().any(|(k, _, _)| *k == key)
 }
 
@@ -5427,7 +5427,7 @@ pub(in crate::lower) fn tabsend_cells<'ctx>(
     t: &TabSig,
 ) -> Option<PointerValue<'ctx>> {
     let q = qrt?;
-    let key = pdlang_control::control::pd_mtab_send_key(sender.untyped());
+    let key = pdlang_control::control::pd_mtab_send_key(sender);
     q.mtab_words.iter().find(|(k, _, _)| *k == key)?;
     mtab_buf(builder, Some(q), t)
 }

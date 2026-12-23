@@ -148,7 +148,7 @@ fn pd_modes_unchanged_without_seeds() {
         let m = random_seed_map(&pp(STATIC3, mode, None)).unwrap();
         let boxes = random_boxes(&pp(STATIC3, mode, None));
         for (k, b) in boxes.iter().enumerate() {
-            assert_eq!(m[&NodeId::new(*b)], pd_random_init_state(k), "{:?}", mode);
+            assert_eq!(m[b], pd_random_init_state(k), "{:?}", mode);
         }
         assert_eq!(
             plan(&pp(STATIC3, mode, None)),

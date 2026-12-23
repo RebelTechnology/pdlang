@@ -1481,8 +1481,8 @@ pub fn pd_array_quantile(d: &[f32], o: usize, k: usize, f: f32) -> f32 {
 
 /// The `array random` boxes of `patch` in Pd's creation order (file order, a sub-patch's
 /// contents where its `#N canvas` block is, as `random_boxes`).
-pub(crate) fn pd_array_random_boxes(patch: &Patch) -> Vec<usize> {
-    let mut v: Vec<(usize, usize)> = patch
+pub(crate) fn pd_array_random_boxes(patch: &Patch) -> Vec<NodeId> {
+    let mut v: Vec<(usize, NodeId)> = patch
         .nodes
         .iter()
         .filter(|n| {
@@ -1494,8 +1494,8 @@ pub(crate) fn pd_array_random_boxes(patch: &Patch) -> Vec<usize> {
                     .nesting
                     .get(&n.index)
                     .map(|x| x.1)
-                    .unwrap_or(n.index.untyped()),
-                n.index.untyped(),
+                    .unwrap_or(n.index.index()),
+                n.index,
             )
         })
         .collect();
@@ -2839,13 +2839,13 @@ fn pd_tabread_names(patch: &Patch, name: &str) -> bool {
 /// The node of the one `tabsend~` that writes table `name`, when a control `tabread` reads the table by its own
 /// argument (libpd / pdlang mode): the table is then queue cells the sender stores into ([`pd_sendtab_init`] refused
 /// every other writer). `None` for every other table, and for one that two `tabsend~` boxes name.
-pub fn pd_sendtab_sender(patch: &Patch, name: &str) -> Option<usize> {
+pub fn pd_sendtab_sender(patch: &Patch, name: &str) -> Option<NodeId> {
     if patch.compat.rules().table_model() == TableModel::Hvcc || !pd_tabread_names(patch, name) {
         return None;
     }
     let mut s = pd_tabsends(patch, name);
     match (s.next(), s.next()) {
-        (Some(n), None) => Some(n.index.untyped()),
+        (Some(n), None) => Some(n.index),
         _ => None,
     }
 }
@@ -2853,8 +2853,8 @@ pub fn pd_sendtab_sender(patch: &Patch, name: &str) -> Option<usize> {
 /// The key under which [`QueuePlan::mtabs`] lists `(key, the table's first cell, 0)` for the `tabsend~` `sender` that
 /// stores into the cells of a table a control `tabread` reads ([`pd_sendtab_sender`]): the sender's lowering stores
 /// its samples there. A Pd symbol holds no NUL byte, so the key names no table.
-pub fn pd_mtab_send_key(sender: usize) -> String {
-    format!("\u{0}tabsend~ {}", sender)
+pub fn pd_mtab_send_key(sender: NodeId) -> String {
+    format!("\u{0}tabsend~ {}", sender.index())
 }
 
 /// Every table that one `tabsend~` writes and a control `tabread` reads by its own argument (libpd / pdlang mode),
