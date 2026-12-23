@@ -572,17 +572,19 @@ fn a_main_inlet_posts_a_selector_its_class_has_no_method_for() {
     }
 }
 
-/// `delay`'s own lowering posts a word without atoms, and a patch with one keeps its schedule.
+/// `delay`'s own lowering posts `symbol`, so an edge that brings no other word stays.
 #[test]
-fn a_delay_is_guarded_from_a_word_with_atoms_alone() {
+fn a_delay_is_guarded_from_every_word_but_symbol() {
     for mode in PD_MODES {
-        for msg in ["foo", "symbol abc", "symbol"] {
+        for msg in ["symbol abc", "symbol"] {
             let (lines, into) = sent_into(mode, msg, "del 10", 0);
             assert!(lines.is_empty(), "{mode:?} {msg}");
             assert_eq!(into, [format!("[{msg}(")], "{mode:?}");
         }
-        let (lines, _) = sent_into(mode, "foo 3", "del 10", 0);
-        assert_eq!(lines, ["delay: no method for 'foo'"], "{mode:?}");
+        for msg in ["foo", "foo 3"] {
+            let (lines, _) = sent_into(mode, msg, "del 10", 0);
+            assert_eq!(lines, ["delay: no method for 'foo'"], "{mode:?} {msg}");
+        }
     }
 }
 

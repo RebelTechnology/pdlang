@@ -950,17 +950,16 @@ impl Checked<'_> {
     /// `sent`, and a bang if `bang` says so; none for a source all of whose messages the inlet takes.
     fn routed(&self, k: usize, sent: &Sent, bang: impl FnOnce() -> bool) -> Vec<(String, To)> {
         if k == 0 {
-            // The queue and the timed schedule post `delay`'s line themselves for a word that has no atoms; the first
-            // atom of any other they take as the delay time.
-            let bare = |s: &Shape| s.word.as_deref() == Some("symbol") || s.syms.is_empty();
-            if self.class == "delay" && sent.shapes.iter().all(|s| s.word.is_none() || bare(s)) {
-                return Vec::new();
-            }
             let to = sent.words().into_iter().map(|w| (w, self.main(w)));
-            return to
+            let to: Vec<_> = to
                 .filter(|(_, to)| *to != To::On)
                 .map(|(w, to)| (w.to_string(), to))
                 .collect();
+            // The queue and the timed schedule post `delay`'s line for `symbol` themselves.
+            if self.class == "delay" && to.iter().all(|(w, _)| w == "symbol") {
+                return Vec::new();
+            }
+            return to;
         }
         let Some(takes) = self.more.get(k - 1).filter(|t| **t != Takes::Other) else {
             return Vec::new();
