@@ -166,7 +166,10 @@ fn threshold_set_noop_state_and_sig_actions() {
         acts,
         vec![
             TAct::SchmittState { v: 1.0 },
-            TAct::Sig { node: 6, v: 0.75 }
+            TAct::Sig {
+                node: NodeId::new(6),
+                v: 0.75
+            }
         ],
         "the `set` message leaves no trace"
     );

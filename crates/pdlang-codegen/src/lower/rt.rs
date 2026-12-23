@@ -1019,11 +1019,7 @@ pub(super) fn group_shape(
 ) -> Option<(Vec<GroupOp>, Vec<GroupConst>)> {
     let mut shape = Vec::new();
     let mut c = Vec::new();
-    let line_of = |node: usize| {
-        t.lines
-            .iter()
-            .position(|n| *n == NodeId::from_untyped(node))
-    };
+    let line_of = |node: NodeId| t.lines.iter().position(|n| *n == node);
     for op in ops {
         match *op {
             CtlOp::Print { .. } => return None,
@@ -1047,17 +1043,13 @@ pub(super) fn group_shape(
                 line: line_of(node)?,
             }),
             CtlOp::PhasorFreq { node, f } => {
-                if let Some(i) = t.kph.iter().position(|x| x.0 == NodeId::from_untyped(node)) {
+                if let Some(i) = t.kph.iter().position(|x| x.0 == node) {
                     if !t.kph[i].1 {
                         return None;
                     }
                     shape.push(GroupOp::Freq { kph: i });
                     c.push(GroupConst::F(f));
-                } else if let Some(i) = t
-                    .kosc
-                    .iter()
-                    .position(|x| x.0 == NodeId::from_untyped(node))
-                {
+                } else if let Some(i) = t.kosc.iter().position(|x| x.0 == node) {
                     if !t.kosc[i].1 {
                         return None;
                     }
@@ -1066,17 +1058,13 @@ pub(super) fn group_shape(
                 }
             }
             CtlOp::SigSet { node, v } => {
-                if let Some(sig) = t.sigs.iter().position(|n| *n == NodeId::from_untyped(node)) {
+                if let Some(sig) = t.sigs.iter().position(|n| *n == node) {
                     shape.push(GroupOp::Sig { sig });
                     c.push(GroupConst::F(v));
                 }
             }
             CtlOp::PhasorPhase { node, phase } => {
-                if let Some(slot) = t
-                    .slots
-                    .iter()
-                    .position(|n| *n == NodeId::from_untyped(node))
-                {
+                if let Some(slot) = t.slots.iter().position(|n| *n == node) {
                     shape.push(GroupOp::Phase { slot });
                     c.push(GroupConst::U(phase));
                 }
@@ -3079,7 +3067,7 @@ pub(super) fn emit_timed_delivery<'ctx>(
                         let p = sc
                             .sig_cells
                             .iter()
-                            .find(|(n, _)| *n == NodeId::from_untyped(node))
+                            .find(|(n, _)| *n == node)
                             .map(|(_, p)| *p)
                             .expect("a timed sig~ has a value cell");
                         builder.build_store(p, f32t.const_float(v as f64)).unwrap();
@@ -3786,7 +3774,7 @@ pub(super) fn build_ctl_rt<'ctx>(
                     let line = cp
                         .lines
                         .iter()
-                        .position(|n| *n == NodeId::from_untyped(node))
+                        .position(|n| *n == node)
                         .expect("line~ cell");
                     if pd_line {
                         // Rule L: line_tilde_float (d_ctl.c:164-178): ms <= 0 is a jump; a
@@ -3820,7 +3808,7 @@ pub(super) fn build_ctl_rt<'ctx>(
                     let line = cp
                         .lines
                         .iter()
-                        .position(|n| *n == NodeId::from_untyped(node))
+                        .position(|n| *n == node)
                         .expect("line~ cell");
                     out.push(RtOp::Jump { line, v });
                 }
@@ -3828,13 +3816,13 @@ pub(super) fn build_ctl_rt<'ctx>(
                     let line = cp
                         .lines
                         .iter()
-                        .position(|n| *n == NodeId::from_untyped(node))
+                        .position(|n| *n == node)
                         .expect("line~ cell");
                     out.push(RtOp::Stop { line });
                 }
                 CtlOp::PhasorFreq { node, f } => {
                     // An unreached phasor~ has no cells: its updates are unobservable.
-                    if let Some(i) = kph.iter().position(|x| x.0 == NodeId::from_untyped(node)) {
+                    if let Some(i) = kph.iter().position(|x| x.0 == node) {
                         // A pd-mode phasor~ takes Pd's step.
                         k.push(if oscs[kph[i].1].pd {
                             freq_to_inc_pd(
@@ -3852,9 +3840,7 @@ pub(super) fn build_ctl_rt<'ctx>(
                             kph: i,
                             k: k.len() - 1,
                         });
-                    } else if let Some(i) =
-                        kosc.iter().position(|x| x.0 == NodeId::from_untyped(node))
-                    {
+                    } else if let Some(i) = kosc.iter().position(|x| x.0 == node) {
                         // osc~'s inner `__phasor_k~f`, the same increment.
                         // A pd-mode osc~ takes Pd's (inc, steplo).
                         let lo = if oscs[kosc[i].1].pd {
@@ -3881,12 +3867,12 @@ pub(super) fn build_ctl_rt<'ctx>(
                     }
                 }
                 CtlOp::SigSet { node, v } => {
-                    if let Some(i) = sigs.iter().position(|x| x.0 == NodeId::from_untyped(node)) {
+                    if let Some(i) = sigs.iter().position(|x| x.0 == node) {
                         out.push(RtOp::Sig { sig: i, v });
                     }
                 }
                 CtlOp::PhasorPhase { node, phase } => {
-                    if let Some(slot) = slot_of(NodeId::from_untyped(node)) {
+                    if let Some(slot) = slot_of(node) {
                         out.push(RtOp::Phase { slot, u: phase });
                     }
                 }

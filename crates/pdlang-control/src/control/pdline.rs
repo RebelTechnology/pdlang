@@ -267,38 +267,29 @@ impl super::sim::Sim<'_> {
         use super::{CtlOp, MAtom};
         if inlet == InletIdx::new(1) {
             if let [MAtom::F(ms)] = msg {
-                self.pd_line_in.insert(node.untyped(), *ms);
+                self.pd_line_in.insert(node, *ms);
             }
             return Ok(());
         }
         let v = match msg {
             [MAtom::Stop, ..] => {
-                ops.push(CtlOp::LineStop {
-                    node: node.untyped(),
-                });
+                ops.push(CtlOp::LineStop { node });
                 return Ok(());
             }
             [MAtom::F(v), rest @ ..] => {
                 if let Some(MAtom::F(ms)) = rest.first() {
-                    self.pd_line_in.insert(node.untyped(), *ms);
+                    self.pd_line_in.insert(node, *ms);
                 }
                 *v
             }
             _ => return Ok(()),
         };
-        let ms = self.pd_line_in.get(&node.untyped()).copied().unwrap_or(0.0);
+        let ms = self.pd_line_in.get(&node).copied().unwrap_or(0.0);
         if pd_line_is_ramp(ms) {
-            self.pd_line_in.insert(node.untyped(), 0.0);
-            ops.push(CtlOp::LineRamp {
-                node: node.untyped(),
-                v,
-                ms,
-            });
+            self.pd_line_in.insert(node, 0.0);
+            ops.push(CtlOp::LineRamp { node, v, ms });
         } else {
-            ops.push(CtlOp::LineJump {
-                node: node.untyped(),
-                v,
-            });
+            ops.push(CtlOp::LineJump { node, v });
         }
         Ok(())
     }

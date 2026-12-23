@@ -153,7 +153,7 @@ pub(super) struct Sim<'a> {
     /// The user's value objects of a `SIGNAL_LIFTED_VALUE_CLASSES` class that reach a signal object
     /// (`observable_values`): their expansions model the messages `lifted_input_refusal` admits, with Pd's `int`
     /// zero and, in the pd modes, Pd's `sel` / `route` float compare and one-case right inlet.
-    pub(super) lifted: HashSet<usize>,
+    pub(super) lifted: HashSet<NodeId>,
     /// Messages delivered so far (a fan-out blow-up guard).
     pub(super) sends: usize,
     /// Message boxes whose every path reaches a `print` (symbols allowed).
@@ -178,7 +178,7 @@ pub(super) struct Sim<'a> {
     pub(super) sigctl: bool,
     /// Per `snapshot~` node, its position in hvcc's signal-function order (the index
     /// of its `TAtom::Snap` / `TAct::SnapArm` cell); empty everywhere else.
-    pub(super) snap_k: HashMap<usize, usize>,
+    pub(super) snap_k: HashMap<NodeId, usize>,
     /// Each control `expr`'s `args` (`ControlExpr::args`, 0.0f at init).
     pub(super) expr_args: HashMap<usize, Vec<f32>>,
     /// libpd / pdlang mode: each filter method's generation carrier's count (`desugar::SigMethRole`; absent: 0).
@@ -193,7 +193,7 @@ pub(super) struct Sim<'a> {
     /// Each modelled `line`'s state, from the first message into it.
     pub(super) pd_lines: HashMap<usize, super::pdctlline::PdLineSt>,
     /// In the pd modes, each `line~`'s `x_inletvalue` (its right inlet's ramp time) once a float set it (absent: 0).
-    pub(super) pd_line_in: HashMap<usize, f32>,
+    pub(super) pd_line_in: HashMap<NodeId, f32>,
     /// The Pd time of each dispatch of `disp` (Pd units, `pd_time_u` over its parents), filled in as
     /// `Sim::pd_now` reads them: a long ramp's tick chain is as deep as it has ticks.
     pub(super) disp_now: Vec<f64>,
@@ -1039,7 +1039,7 @@ impl<'a> Sim<'a> {
     fn in_lifted(&self, node: NodeId) -> bool {
         self.syn_origin
             .get(&node)
-            .is_some_and(|(org, _)| self.lifted.contains(&org.untyped()))
+            .is_some_and(|(org, _)| self.lifted.contains(org))
     }
 
     /// Does the instant `cur` fold value computation (a control binop / unop, a value / routing / conversion object,
@@ -1085,7 +1085,7 @@ impl<'a> Sim<'a> {
     ///   where Pd's empty list splits at 0 / counts 0.
     fn lifted_input_refusal(&self, node: NodeId, inlet: InletIdx, msg: &[MAtom]) -> Option<Diag> {
         let (org, class) = self.syn_origin.get(&node)?;
-        if !self.lifted.contains(&org.untyped()) {
+        if !self.lifted.contains(org) {
             return None;
         }
         // Pd's `list fromsymbol` / `list tosymbol` refuse what they do not model themselves (`Sim::prim`).
@@ -3905,17 +3905,12 @@ impl<'a> Sim<'a> {
         // sLine_onMessage ignores letIn (HvSignalLine.c:44-46).
         match (msg.first(), msg.get(1)) {
             (Some(MAtom::F(v)), Some(MAtom::F(ms))) => ops.push(CtlOp::LineRamp {
-                node: node.untyped(),
+                node,
                 v: *v,
                 ms: *ms,
             }),
-            (Some(MAtom::F(v)), _) => ops.push(CtlOp::LineJump {
-                node: node.untyped(),
-                v: *v,
-            }),
-            (Some(MAtom::Stop), _) => ops.push(CtlOp::LineStop {
-                node: node.untyped(),
-            }),
+            (Some(MAtom::F(v)), _) => ops.push(CtlOp::LineJump { node, v: *v }),
+            (Some(MAtom::Stop), _) => ops.push(CtlOp::LineStop { node }),
             _ => {} // a bang: msg_isFloat and compareSymbol(stop) both false
         }
         Ok(())
@@ -3956,15 +3951,9 @@ impl<'a> Sim<'a> {
                     .code(Code::HvccUndefined));
                 }
                 let phase = phasor_phase_bits(v);
-                ops.push(CtlOp::PhasorPhase {
-                    node: node.untyped(),
-                    phase,
-                });
+                ops.push(CtlOp::PhasorPhase { node, phase });
             }
-            (0, PhasorMode::Control) => ops.push(CtlOp::PhasorFreq {
-                node: node.untyped(),
-                f: v,
-            }),
+            (0, PhasorMode::Control) => ops.push(CtlOp::PhasorFreq { node, f: v }),
             (0, PhasorMode::Signal) => unreachable!("rejected by validate"),
             _ => {
                 return Err(cerr::<Diag>(n, &format!("phasor~ has no inlet {}", inlet))
@@ -4013,19 +4002,13 @@ impl<'a> Sim<'a> {
                     *g
                 }
             };
-            ops.push(CtlOp::SigSet {
-                node: node.untyped(),
-                v,
-            });
+            ops.push(CtlOp::SigSet { node, v });
             return Ok(());
         }
         // sVarf_onMessage (HvSignalVar.c:41-45): only a float element 0
         // updates `v` (HV_SIMD_NONE `o->v = k`, :31-32); bang / stop ignored.
         if let Some(MAtom::F(v)) = msg.first() {
-            ops.push(CtlOp::SigSet {
-                node: node.untyped(),
-                v: *v,
-            });
+            ops.push(CtlOp::SigSet { node, v: *v });
         }
         Ok(())
     }
@@ -4047,10 +4030,7 @@ impl<'a> Sim<'a> {
             _ => return Ok(()), // msg_isFloat false: ignored
         };
         match inlet.index() {
-            0 => ops.push(CtlOp::PhasorFreq {
-                node: node.untyped(),
-                f: v,
-            }),
+            0 => ops.push(CtlOp::PhasorFreq { node, f: v }),
             _ => {
                 if self.patch.compat.rules().signal_inlet_rule() == SignalInletRule::Pd
                     && !phasor_phase_defined(v)
@@ -4066,10 +4046,7 @@ impl<'a> Sim<'a> {
                     .code(Code::HvccUndefined));
                 }
                 let phase = phasor_phase_bits(v);
-                ops.push(CtlOp::PhasorPhase {
-                    node: node.untyped(),
-                    phase,
-                });
+                ops.push(CtlOp::PhasorPhase { node, phase });
             }
         }
         Ok(())

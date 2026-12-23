@@ -6181,7 +6181,7 @@ pub(super) fn observable_values(
     defs: &[TableDef],
     sigctl: bool,
     lift: bool,
-) -> (HashSet<NodeId>, HashSet<usize>) {
+) -> (HashSet<NodeId>, HashSet<NodeId>) {
     let pd_value_lift = lift && patch.compat.rules().route_rules() == RouteRules::Pd;
     // On that build, each control `expr`'s bare names and the names it stores into, in a patch with a `value` box.
     let expr_names: Vec<(NodeId, Vec<String>, Vec<String>)> = if pd_value_lift
@@ -6370,7 +6370,7 @@ pub(super) fn observable_values(
     }
     let lifted: HashSet<NodeId> = lifted.keys().copied().collect();
     ok.extend(lifted.iter().copied());
-    (ok, lifted.into_iter().map(NodeId::untyped).collect())
+    (ok, lifted)
 }
 
 #[cfg(test)]
