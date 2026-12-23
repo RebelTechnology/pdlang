@@ -925,7 +925,7 @@ fn a_listed_box_without_its_target_or_display_entry_is_warned() {
         hb("5", "msg", BOX_IN),
         hb("6", "nbx", io),
     ];
-    let node = |i: u32| (i != 4).then_some(10 + i as usize);
+    let node = |i: u32| (i != 4).then_some(NodeId::new(10 + i as usize));
     let w = dead_box_warnings(&t, &[1, 3, 6], &[1, 2, 4], node);
     let got: Vec<(&str, Option<usize>, &str)> = w
         .iter()

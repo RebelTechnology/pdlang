@@ -324,7 +324,7 @@ pub(super) fn pd_value_maybe_gui(p: &Patch, origin: &SynOrigin, node: NodeId, in
     let org = o.to_string();
     super::host::listed_gui_boxes()
         .iter()
-        .any(|b| b.node == Some((*o).untyped()))
+        .any(|b| b.node == Some(*o))
         || p.nodes
             .iter()
             .any(|m| m.body.len() == 3 && m.body[0] == super::GUI_GEN_TAG && m.body[2] == org)
@@ -444,7 +444,7 @@ pub(super) fn pd_gui_cell_nomethod(
     let org = o.to_string();
     let named = super::host::listed_gui_boxes()
         .iter()
-        .any(|b| b.node == Some((*o).untyped()))
+        .any(|b| b.node == Some(*o))
         || p.nodes
             .iter()
             .any(|m| m.body.len() == 3 && m.body[0] == super::GUI_GEN_TAG && m.body[2] == org);
@@ -4417,7 +4417,7 @@ impl<'a> QSim<'a> {
         // `-fhost-gui`: a listed box of that class is told apart by the box table, named or not.
         if super::host::listed_gui_boxes()
             .iter()
-            .any(|b| b.node == Some(o.untyped()) && b.cls == gui)
+            .any(|b| b.node == Some(o) && b.cls == gui)
         {
             return true;
         }
@@ -4439,7 +4439,7 @@ impl<'a> QSim<'a> {
     fn is_pd_listed_slider_var(&self, node: NodeId) -> bool {
         let listed = |gui: &str| {
             matches!(self.origin.get(&node), Some((o, on)) if on == "float"
-                && super::host::listed_gui_boxes().iter().any(|b| b.node == Some((*o).untyped()) && b.cls == gui))
+                && super::host::listed_gui_boxes().iter().any(|b| b.node == Some(*o) && b.cls == gui))
         };
         self.p.compat.rules().host_rules() == HostRules::Pd && (listed("hsl") || listed("vsl"))
     }

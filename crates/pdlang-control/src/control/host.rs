@@ -681,7 +681,7 @@ impl Default for HostOpts {
 impl HostOpts {
     /// Append the box-table entry `index` (class `cls`, flags `flags`: bit 0 IN, bit 1 OUT) whose node in the
     /// loaded patch is `node` (`None`: the lowering has no node of it) to [`HostOpts::gui_boxes`].
-    pub fn add_gui_box(&mut self, index: u32, node: Option<usize>, cls: &'static str, flags: u32) {
+    pub fn add_gui_box(&mut self, index: u32, node: Option<NodeId>, cls: &'static str, flags: u32) {
         std::sync::Arc::make_mut(&mut self.gui_boxes).push(GuiBox {
             index,
             node,
@@ -801,7 +801,7 @@ pub(crate) fn clickable_msg_box(node: NodeId) -> bool {
     host_opts().host_gui
         && listed_gui_boxes()
             .iter()
-            .any(|b| b.cls == "msg" && b.node_id() == Some(node))
+            .any(|b| b.cls == "msg" && b.node == Some(node))
 }
 
 /// The `--host-send` names `names` that no send of `p` uses (a fed plain send, an extern send, a `;` part of a box that
