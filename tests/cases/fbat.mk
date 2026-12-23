@@ -12,8 +12,9 @@
 RECEIVE_ALL.fbat := 1
 
 # f72_sw09: [swap]
-fbat-f72_sw09-libpd fbat-f72_sw09-pdlang:
-	refused $@ $^ '`swap` (object 0): a symbol message into `swap`, which takes numbers (vanilla Pd posts "no method for" the symbol or "inlet: expected '"'"'float'"'"' but got '"'"'symbol'"'"'" and the box does nothing), is not lowered'
+fbat-f72_sw09-libpd fbat-f72_sw09-pdlang: golden/libpd/fbat-f72_sw09.out
+	exact $@ $^
+	trace $@ $^
 
 # f82_rd20: [osc~ 300]
 fbat-f82_rd20-libpd fbat-f82_rd20-pdlang: golden/libpd/fbat-f82_rd20.out
@@ -380,7 +381,7 @@ fbat-f70_lop10-hvcc: golden/hvcc/fbat-f70_lop10.out
 # f71_ln16: [line]
 fbat-f71_ln16-libpd fbat-f71_ln16-pdlang: golden/libpd/fbat-f71_ln16.out
 	exact $@ $^
-	trace-except $@ $^ 'no method for '
+	trace $@ $^
 
 # f72_hp11: [hip~ foo]
 fbat-f72_hp11-libpd fbat-f72_hp11-pdlang:
@@ -398,7 +399,7 @@ fbat-f72_pi04-libpd fbat-f72_pi04-pdlang: golden/libpd/fbat-f72_pi04.out
 # f73_rn14: [random 10]
 fbat-f73_rn14-libpd fbat-f73_rn14-pdlang: golden/libpd/fbat-f73_rn14.out
 	exact $@ $^
-	trace-except $@ $^ 'no method for '
+	trace $@ $^
 
 # f73_sy06: [symbol]
 fbat-f73_sy06-libpd fbat-f73_sy06-pdlang: golden/libpd/fbat-f73_sy06.out
@@ -410,8 +411,9 @@ fbat-f73_sy10-libpd fbat-f73_sy10-pdlang:
 	refused $@ $^ '`symbol` (object 0): a `symbol` creation argument that is a nonzero number: vanilla Pd does not create the object (bad arguments)'
 
 # f78_sn10: [stripnote]
-fbat-f78_sn10-libpd fbat-f78_sn10-pdlang:
-	refused $@ $^ '`stripnote` (object 0): a message whose selector is a run-time symbol into a `trigger` with an outlet other than `a` or `b` (vanilla Pd posts "generic messages can only be converted to '"'"'b'"'"' or '"'"'a'"'"'") is not lowered'
+fbat-f78_sn10-libpd fbat-f78_sn10-pdlang: golden/libpd/fbat-f78_sn10.out
+	exact $@ $^
+	trace $@ $^
 
 # f79_cl12: [clip~ foo 0.5]
 fbat-f79_cl12-libpd fbat-f79_cl12-pdlang:
@@ -502,13 +504,14 @@ fbat-f71_tr06-libpd fbat-f71_tr06-pdlang: golden/libpd/fbat-f71_tr06.out
 	trace $@ $^
 
 # f72_pi05: [pipe 100]
-fbat-f72_pi05-libpd fbat-f72_pi05-pdlang:
-	refused $@ $^ '`pipe` (object 0): under -fcompat=libpd or pdlang, a message into `pipe`'"'"'s left inlet other than a bang, a float, a list of floats, `flush` or `clear` (Pd stores a symbol as 0 and refuses any other selector) is not lowered'
+fbat-f72_pi05-libpd fbat-f72_pi05-pdlang: golden/libpd/fbat-f72_pi05.out
+	exact $@ $^
+	trace $@ $^
 
 # f72_pi15: [pipe 100]
 fbat-f72_pi15-libpd fbat-f72_pi15-pdlang: golden/libpd/fbat-f72_pi15.out
 	exact $@ $^
-	trace-except $@ $^ '^error: inlet: expected '
+	trace $@ $^
 
 # f73_rn01: [random]
 fbat-f73_rn01-libpd fbat-f73_rn01-pdlang: golden/libpd/fbat-f73_rn01.out
@@ -567,8 +570,9 @@ fbat-f77_wr16-hvcc:
 	refused $@ $^ '`wrap` (object 1): the control binop result Sub(inf, inf) is NaN: its sign / payload is target-defined'
 
 # f78_mk19: [makenote 100 500]
-fbat-f78_mk19-libpd fbat-f78_mk19-pdlang:
-	refused $@ $^ '`pipe` (a box the compiler adds): is not a supported control target'
+fbat-f78_mk19-libpd fbat-f78_mk19-pdlang: golden/libpd/fbat-f78_mk19.out
+	exact $@ $^
+	trace $@ $^
 
 # f78_mk33: [loadbang]
 fbat-f78_mk33-libpd fbat-f78_mk33-pdlang: golden/libpd/fbat-f78_mk33.out

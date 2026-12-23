@@ -187,6 +187,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `robin` | each message out of the next outlet in turn, whole, names too, ELSE's C via --ext-path | subset | pd only | pd only |
 | `router` | each message out of the outlet the right inlet names, whole, names too, ELSE's C via --ext-path | subset | pd only | pd only |
 | `changed` | a message out of outlet 0 when it differs from the last, else 1; a bang sends the last, ELSE's C via --ext-path | subset | pd only | pd only |
+| `delace` | a list dealt atom by atom to its outlets, constant names too, ELSE's C via --ext-path | subset | pd only | pd only |
+| `unmerge` | a list cut in groups, one an outlet, the rest out of the last, constant names too, ELSE's C via --ext-path | subset | pd only | pd only |
+| `listspread` | each atom of a list out of its own outlet, a constant name as a symbol, ELSE's C via --ext-path | subset | pd only | pd only |
 | `bang`/`b` | bang | full | trace | trace |
 | `timer` | elapsed time | subset | trace | trace |
 | `metro` | periodic bang | subset | trace | trace |
@@ -535,6 +538,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | That list into `unmerge` or `slice` with its group-size or count inlet connected, or past the outlet hook's 64 floats | refused |
 | A C external's messages under selectors of its own C, of an `outshapes` entry (ELSE's `float2bits`: `list` of 32 bits; `mantissa`, `exponent`, `sign` after `split`): an arm per shape matching its selector, through `pdlang_ext_call_a` (pd modes) | PASS |
 | ELSE's `factor` (float or list of 1 to 24) and `listspread` (bang / float per outlet, each `letshapes` row's own): shape arms (pd modes) | PASS |
+| A constant name in a list into ELSE's `delace`, `unmerge` or `listspread`: it leaves from the outlet that sends its atom (pd modes) | PASS |
+| A constant name into ELSE's `routeall`, or a name made at run time into any of the four | refused |
 | ELSE's `symbol2any` of a plain constant name: the name sent on as its selector (`outshapes` `(s)`), found in the sorted symbol index (pd modes) | PASS |
 | A message a C external keeps and sends later (`stored`: ELSE's `hot`, `limit`): an arm per message the box can get (pd modes) | PASS |
 | A message into such a box whose name is made from a number (`tone$1`), or more than 64 distinct messages into one inlet | refused |
