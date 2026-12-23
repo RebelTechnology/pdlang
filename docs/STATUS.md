@@ -539,7 +539,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | ELSE's `pluck~` with `-in` | refused |
 | A C external's output vector re-inhabits its own freed input's, as Pd's `ugen_doit` hands them out (ELSE's `mix~` `rotate.mc~` `xselect2.mc~`) | PASS |
 | A C external's output made multichannel by a creation or method atom's value (ELSE's `white~` `ch 2`, `group~ 2`, `repeat~ 4`) | refused |
-| A C external's lets set by a creation value or argument count to others, in no row (ELSE's `spread~ 3 2` `select~ 9` `chance~ 50 50`) | refused |
+| A C external's lets set by a creation value or argument count to others, in no row (ELSE's `spread~ 3 2` `select~ 9` `limit 100 1` `match~` of six values) | refused |
+| A C external's argument count in a measured `variadic table` row: the row's lets (ELSE's `chance~ 50 50` `match~ 1 2 3` `chance 1 2` `routeall a b` `pack2 5`), exact + trace vs libpd | PASS |
 | A C external's creation value its constructor clips or truncates to its descriptor's lets (ELSE's `xfade~ 0` `xfade~ 1.5` `rotate~ -1`) | PASS |
 | A C external's creation value in a measured `letshapes` row: the row's lets (ELSE's `shift 2` `unmerge 3` `xfade~ 2.5` `select~ 7`) | PASS |
 | A list or float into a C external of a `listsends` entry (ELSE's `unmerge` `sort` `quantizer` `op` `slice`): an arm per outlet and length (pd modes) | PASS |
@@ -547,8 +548,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A C external's messages under selectors of its own C, of an `outshapes` entry (ELSE's `float2bits`: `list` of 32 bits; `mantissa`, `exponent`, `sign` after `split`): an arm per shape matching its selector, through `pdlang_ext_call_a` (pd modes) | PASS |
 | ELSE's `factor` (float or list of 1 to 24) and `listspread` (bang / float per outlet, each `letshapes` row's own): shape arms (pd modes) | PASS |
 | A constant name in a list into ELSE's `delace`, `unmerge`, `slice` or `listspread`: it leaves from the outlet that sends its atom (pd modes) | PASS |
-| A message into ELSE's `routeall` with no creation argument or one (float or name), constant names in it: sent on whole from the outlet its C picks (pd modes) | PASS |
-| `routeall` with two or more creation arguments, or a name made at run time into any of the five | refused |
+| A message into ELSE's `routeall` with up to five creation arguments (floats or names), constant names in it: sent on whole from the outlet its C picks (pd modes) | PASS |
+| `routeall` with six or more creation arguments, or a name made at run time into any of the five | refused |
 | A word a C external has no method for, with constant names after it: Pd's `no method for` post (pd modes) | PASS |
 | ELSE's `symbol2any` of a plain constant name: the name sent on as its selector (`outshapes` `(s)`), found in the sorted symbol index (pd modes) | PASS |
 | A message a C external keeps and sends later (`stored`: ELSE's `hot`, `limit`): an arm per message the box can get (pd modes) | PASS |
