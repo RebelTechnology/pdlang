@@ -6,6 +6,7 @@
 use inkwell::context::Context;
 use pdlang_control::control::ExtClass;
 use pdlang_front::pdparse::{self, CompatMode};
+use std::sync::Once;
 
 /// `pfxsplit`: a control class of two float outlets (`harness/testdata/extpath/fixtures/`).
 const FIXTURES: &str = concat!(
@@ -203,19 +204,27 @@ fn a_symbol_call_is_one_call_fs_with_a_constant_array() {
     }
 }
 
-/// ELSE's `float2bits` (its `outshapes` line, format 16), registered from a directory of its own.
-fn float2bits_class() {
-    let d = std::env::temp_dir().join(format!("pdlang_qgen_f2b_{}", std::process::id()));
+/// Registers the class `name` from its descriptor `text`, in a directory of its own. The tests of one binary run on
+/// parallel threads of one process: each caller holds a [`Once`], so no test reads a descriptor another one is
+/// writing.
+fn register(name: &str, text: &str) {
+    let d = std::env::temp_dir().join(format!("pdlang_qgen_{}_{}", name, std::process::id()));
     std::fs::create_dir_all(&d).expect("temp dir");
-    let text = "format             16\nclass              float2bits\nsetup              float2bits_setup\n\
+    std::fs::write(d.join(format!("{}.desc", name)), text).expect("write");
+    ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], &[name]).expect("loads");
+}
+
+/// ELSE's `float2bits` (its `outshapes` line, format 16), registered once per process.
+fn float2bits_class() {
+    static DONE: Once = Once::new();
+    let text ="format             16\nclass              float2bits\nsetup              float2bits_setup\n\
                 library            test\npd                 0.56-5 f009fd8d  extrt 1\n\
                 creation           A_DEFFLOAT\ninlets             c c:float\noutlets            c:anything\n\
                 methods            bang float split() set(F)\nsize               80\nheap_ctor          const 0\n\
                 heap_msg           0\nclocks             0\nalloc_in_perform   no\nemits_from_perform no\n\
                 variadic           none\nsends              bang=0:1 float=0:1 split=0:3 set=none\n\
                 outshapes          0=list:f32,mantissa:f23,exponent:f8,sign:f1\n";
-    std::fs::write(d.join("float2bits.desc"), text).expect("write");
-    ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], &["float2bits"]).expect("loads");
+    DONE.call_once(|| register("float2bits", text));
 }
 
 /// `0.5` then `split` from a loadbang into float2bits, its outlet into a `print`.
@@ -308,10 +317,9 @@ fn a_shape_arm_call_is_one_call_a_with_inline_selector_compares() {
 }
 
 /// ELSE's `symbol2any` (format 17: its `symatoms` line and its `outshapes` line of a bang and the given selector),
-/// registered from a directory of its own.
+/// registered once per process.
 fn symbol2any_class() {
-    let d = std::env::temp_dir().join(format!("pdlang_qgen_s2a_{}", std::process::id()));
-    std::fs::create_dir_all(&d).expect("temp dir");
+    static DONE: Once = Once::new();
     let text = "format             17\nclass              symbol2any\nsetup              symbol2any_setup\n\
                 library            test\npd                 0.56-5 f009fd8d  extrt 1\n\
                 creation           (none)\ninlets             c\noutlets            c:anything\n\
@@ -319,8 +327,7 @@ fn symbol2any_class() {
                 heap_msg           256\nclocks             0\nalloc_in_perform   no\nemits_from_perform no\n\
                 variadic           none\nsends              bang=0:1 symbol=0:1\nsymatoms           symbol=0\n\
                 outshapes          0=bang:-,(s):-\n";
-    std::fs::write(d.join("symbol2any.desc"), text).expect("write");
-    ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], &["symbol2any"]).expect("loads");
+    DONE.call_once(|| register("symbol2any", text));
 }
 
 /// `symbol foo` then a bang from a loadbang into symbol2any, its outlet into a `print`.
@@ -452,10 +459,9 @@ fn a_shape_arm_runs_only_when_the_symbol_array_is_null() {
 }
 
 /// cyclone's `listfunnel` (format 18: a name at every atom of its `list` and `anything` slots, its outlet's
-/// `list:f2` and `list:f1+s1`), registered from a directory of its own.
+/// `list:f2` and `list:f1+s1`), registered once per process.
 fn listfunnel_class() {
-    let d = std::env::temp_dir().join(format!("pdlang_qgen_lf_{}", std::process::id()));
-    std::fs::create_dir_all(&d).expect("temp dir");
+    static DONE: Once = Once::new();
     let text = "format             18\nclass              listfunnel\nsetup              listfunnel_setup\n\
                 library            test\npd                 0.56-5 f009fd8d  extrt 1\n\
                 creation           A_DEFFLOAT\ninlets             c\noutlets            c:list2\n\
@@ -464,8 +470,7 @@ fn listfunnel_class() {
                 emits_from_perform no\nvariadic           none\n\
                 sends              float=0:1 symbol=0:1 list=0:unbounded anything=0:unbounded offset=none\n\
                 symatoms           symbol=0 list=* anything=*\noutshapes          0=list:f2,list:f1+s1\n";
-    std::fs::write(d.join("listfunnel.desc"), text).expect("write");
-    ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], &["listfunnel"]).expect("loads");
+    DONE.call_once(|| register("listfunnel", text));
 }
 
 /// `msg` from a loadbang into listfunnel, its outlet into a `print`.
