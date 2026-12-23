@@ -1987,16 +1987,21 @@ As built and measured:
      Where the source may send a bang, `bang` is a selector of the `route`, straight into the main inlet (the `unpack`
      sends nothing for one), or into a post for `moses`, which has no bang method. `metro`'s `stop` goes through a
      `[stop(`, its `ft1` into inlet 1, and `int`'s `send` through a `[list prepend send]` -> `[list trim]`.
-   - **A source that may send a word not known here** (a line of `text sequence`, a list led by a symbol through `list
-     trim`): the `route` also names `list` and `float`, and only those two outlets feed the `unpack`, so the word's atoms
-     do not set the inlets. The last outlet posts `<class>: no method for the message`, where Pd names the word.
+   - **A source that may send a word whose name is not in the patch** (a line of `text sequence`, a `makefilename`'s name
+     through `[$1 3(`): the `route` also names `list` and `float`, and only those two outlets feed the `unpack`, so the
+     word's atoms do not set the inlets. The last outlet of a signal object or `int` posts `<class>: no method for the
+     message`, where Pd names the word.
 
-   Which outlets may send a list is read from the patch by a walk back from the edge (`Walk`, a least fixpoint, so a
-   cycle of boxes ends it): message boxes (`$` arguments count as numbers), `;` parts and their receives, `s` / `r`,
-   `t l` / `t a`, `pack`, `unpack`, `list ...`, `spigot`, `route`, `listbox` (its names included), `array get`,
-   `text get`, `text sequence`, sub-patch ports, and a C external by its descriptor. A source that sends single floats
-   and bangs only keeps its edge, and so its IR. Measured vs libpd in both pd modes, `inf` = bit-exact audio, every trace
-   the same:
+   What an outlet may send is read from the patch by a walk back from the edge (`Walk`, a least fixpoint, so a cycle of
+   boxes ends it): a set of shapes, each a selector and its atoms, a number or a symbol with its name where the patch
+   holds it. It reads message boxes (a `$k` is atom `k` of each message that reaches the box, so a name there becomes the
+   selector), `;` parts and their receives, `s` / `r`, every type of `t`, `pack` (a symbol slot holds what its inlet got),
+   `unpack`, `symbol` (a selector's own name for a message without a symbol), `makefilename`, `list ...`, `sel`,
+   `spigot`, `route` (with symbol arguments it matches selectors only; what is left of a list led by a symbol is that
+   word's message), `listbox` (its names included), `array get`, `text get` and `text sequence` (the lines of a `text
+   define -k` the patch does not write), sub-patch ports, and a C external by its descriptor. An outlet of more than 256
+   shapes keeps no name (`MAX_NAMED`), so that a loop that builds lists ends. A source that sends single floats and bangs
+   only keeps its edge, and so its IR. Measured vs libpd in both pd modes, `inf` = bit-exact audio, every trace the same:
 
    | Class | message box | `;` + `r` | `s` + `r` | `t l` | `t a` | `list` | `spigot` | `pack` |
    |---|---|---|---|---|---|---|---|---|
@@ -2029,7 +2034,8 @@ As built and measured:
    of floats and bangs (`300 0.25` into `osc~`: 1.7 dB; through an `[unpack f f]` written in the patch it is exact).
 
    Not exact in the console alone, audio and prints being Pd's: a symbol that only some of a source's lists have at a
-   place (`list foo 3, 4` into `swap`) posts `unpack: type mismatch` for Pd's `swap: no method for 'symbol'`.
+   place (`list foo 3, 4`) into `int` or a signal object posts `unpack: type mismatch` for Pd's `int: no method for
+   'symbol'`.
 
    **A message a control class has no method for** is Pd's console line and nothing else (`post_unknown_messages`, the
    first half of `spread_main_lists`). A hidden `route` of the selectors the source may send and the inlet does not take
@@ -2043,6 +2049,16 @@ As built and measured:
      mismatch for inlet 1` and evaluates.
    - A bang the host may send into a float inlet gets no post, so that a plain receive costs no box; `delay`'s own
      lowering posts `symbol`, so an edge that brings no other word stays.
+
+   **A word made in the patch** is such a message under its name: the `bar 3` a `route a` makes of `a bar 3`, `list foo 3`
+   through `list trim`, `[$1 3(` given `symbol foo`. `bang`, `float`, `symbol` and `list` made so are Pd's own selectors.
+   Where the name is made at run time, the `route` names the class's methods (each led to the box by an arm of its own,
+   `Checked::method`) and Pd's own selectors, and its last outlet leads to `[symbol]` -> `[makefilename <class>: no method
+   for '%s']` -> the post, so the line carries the name.
+
+   **A list led by a symbol** (`list foo 3`) is Pd's `obj_list`: atoms 2.. set inlets 1.., then atom 1 is a `symbol`
+   message, for most classes `<class>: no method for 'symbol'` (`Checked::headed`: an `unpack` of the list's types, its
+   first outlet to the post; beside lists led by a number, a `route` splits the two).
 
    Measured vs libpd in both pd modes, each cell through a message box, a `[t a]` and a loadbang with no receive in the
    patch (`exact` = audio, prints and posts; `-` = the box has no such inlet or it is not of this kind):
@@ -2061,19 +2077,37 @@ As built and measured:
    not: "... into the right inlet of `sel` is not modelled by the static loadbang schedule", "a message into `unpack` with
    an atom of another type than its slot".
 
+   A word made in the patch, vs libpd in both pd modes: out of `route`, `list trim` and `[$1 3(`, alone and beside a float
+   or a second word, into inlets 0 and 1 of all these classes, 279 of 280 cells exact and one a console line (`timer`, the
+   last item below). Out of the other sources, into `+`, `metro`, `stripnote`, `swap` and `makenote`, inlets 0 and 1:
+
+   | Source of the word | Result |
+   |---|---|
+   | `symbol`, `makefilename`, `list store`, `list split`, `list prepend foo`, `text get`, `s` / `r`, a `route`'s last outlet | exact |
+   | `[$1 3 4(` given `symbol list`, `[$1 3(` given `symbol float`, `[$1 9(` given a number | exact |
+   | a line of `text sequence` | exact; into `metro`'s right inlet the console line differs |
+   | `bang~` through a `spigot` | exact into inlet 0; into inlet 1 no post |
+   | `pack s 3` or `list prepend`'s right inlet, through `list trim` | not built, by the `list` box's text |
+
    Not exact:
-   - A word the walk does not know: `list foo 3` through `list trim`, the `bar 3` a `route a` makes of `a bar 3`, a
-     message box's `$1 3` given a symbol. The box takes the word's atoms or drops the message with no post, by its class:
-     `metro` starts on the 3 of the first and posts `unpack: type mismatch` for the other two, `+` prints 4 for the first
-     and nothing for them, `stripnote` and `change` send values Pd does not; `swap` refuses the first by name.
+   - A symbol `pack` stores, or a word into `list prepend`'s right inlet, through `list trim`: the run-time queue does not
+     lower the `list` box ("a run-time symbol ... into this object", "a run-time right inlet is not lowered"). An error for
+     a patch with a `metro`; else the `unsent-receive` warning carries the text and the receive never fires. So is a list
+     led by a symbol beside a number into `float`.
+   - `text get` of a text the patch writes, through `list trim`: refused by name.
+   - A run-time name that is a method with no arm: `tempo`, `timer`'s `bang2`, `poly`'s `resize` and `steal`, `bag`'s
+     `count` and `unique`, `value`'s `send` and `symbol2`, `expr`'s `version`, `tgl`'s other than `set`. It is posted as
+     `no method for` that name and does nothing, where Pd runs it (or posts `bad arguments for message 'tempo'`).
    - A bang from a signal object (`bang~`, `tabplay~`'s right outlet) into a float inlet: no post, the values are Pd's.
    - `value`'s `symbol2` (renames the box) and `send`: refused by name from a loadbang; from a host receive the
      `unsent-receive` warning carries the same text and the receive never fires.
    - In the console alone: a one-symbol list into a float inlet (`symbol abc` through `[t l]`) posts `got 'symbol'` for
-     Pd's `got 'list'`, and into `metro`'s right inlet for Pd's `bad arguments for message 'ft1' to object 'metro'`.
+     Pd's `got 'list'`, and into the right inlet of `metro` or `delay` for Pd's `bad arguments for message 'ft1' to object
+     'metro'`, where a list led by a symbol posts `unpack: type mismatch`. A lone float into `timer`'s main inlet: no post,
+     where Pd has `timer: no method for 'float'`.
 
-   Rows: tests/cases/mainlist.mk (`p387_*`, `p388_*`), tests/cases/ctlwords.mk (`p389_*`) and tests/cases/mainsig.mk
-   `pms_k_list` .. `pms_r_pack`; unit tests: `desugar/mainlist_tests.rs` and `lower/sigexpr/inlets_tests.rs`.
+   Rows: tests/cases/mainlist.mk (`p387_*`, `p388_*`), tests/cases/ctlwords.mk (`p389_*`, `p390_*`) and
+   tests/cases/mainsig.mk `pms_k_list` .. `pms_r_pack`; unit tests: `desugar/mainlist_tests.rs` and `lower/sigexpr/inlets_tests.rs`.
 
 ## 28. Run-time control into the signal graph without a host parameter; every control binop / unop on the run-time queue
 

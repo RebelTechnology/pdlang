@@ -454,7 +454,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A list into the main inlet of `expr~`, `fexpr~`, `swap`, `int`, `moses` or `metro`, a bang beside it included, as Pd's `obj_list` (pd modes) | PASS |
 | A list into the main inlet of a cyclone comparison (`>~` ...), spread over its two inlets (pd modes) | PASS |
 | A word, symbol, list or bang a control box's inlet has no method for: Pd's console line and nothing else (pd modes) | PASS |
-| That word out of `list trim`, `route` or a `$1` selector, which the compiler does not know: its atoms are taken (pd modes) | FAIL trace |
+| That word made in the patch: out of `list trim`, `route`, `$1`, `symbol`, `makefilename`, a text's line; a list led by a symbol (pd modes) | PASS |
+| That word out of `list trim` after `pack s`, `list prepend`'s right inlet or a text the patch writes (pd modes) | refused |
+| A name made at run time that is a control box's method, `tempo` say: posted as no method, not run (pd modes) | FAIL trace |
 | `metro`'s `tempo`, or a method of `fexpr~`, beside a list from one source (pd modes) | refused |
 | A list into `threshold~`'s main inlet; one source's `clear` and list into `lop~`, `set` and list into `slop~` or `tabread4~` (pd modes) | refused |
 | A one-float list (`[list 0.5(`, `[t l]`, `[list append]`) into any inlet of a signal object is that float, static, timed and queue (libpd / pdlang) | PASS |
