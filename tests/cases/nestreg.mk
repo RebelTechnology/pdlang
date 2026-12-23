@@ -106,3 +106,24 @@ p385_swlag-libpd p385_swlag-pdlang: golden/libpd/p385_swlag.out
 p385_swsw-libpd p385_swsw-pdlang: golden/libpd/p385_swsw.out
 	exact $@ $^
 	trace $@ $^
+
+# A `switch~ M` with M > N in a canvas in `block~ N`: a nested region with on / off. Pd's phase counts the owner's runs
+# modulo P = M / N, but an on sets it to the tick count modulo P (`block_float`), so an on at tick t with t mod P not
+# (64 t / N) mod P puts every run on a shifted grid, its window read from the `inlet~` ring in storage order.
+
+# The counter through `switch~ 32` in `block~ 16`: on at tick 8, off at 40, on at 57 (L); on at 9, off at 40, on at 64
+# (R). An on at an odd tick starts at the owner's second run of the tick (sample 592, 3664).
+p385_sw32-libpd p385_sw32-pdlang: golden/libpd/p385_sw32.out
+	exact $@ $^
+	trace $@ $^
+
+# The same through `switch~ 128` in `block~ 32`: the ons at 9 and 57 start at samples 672 and 3744.
+p385_sw128-libpd p385_sw128-pdlang: golden/libpd/p385_sw128.out
+	exact $@ $^
+	trace $@ $^
+
+# `rpole~ 0.5` over the rotated window: under `switch~ 32` in `block~ 16` (L) and `switch~ 128` in `block~ 32` (R), on at
+# tick 9 (shifted), off at 40, on at 64 (aligned).
+p385_swr-libpd p385_swr-pdlang: golden/libpd/p385_swr.out
+	exact $@ $^
+	trace $@ $^
