@@ -3316,6 +3316,38 @@ row, `EXTRT_ABI` 4.
    (a drop with the shape post) in `externals/extrt/extrt.c`, then the generator's run and pdlang-else's manifest;
    their echoes ride on step 3.
 
+   **Messages stored and sent later (`hot`, `limit`).** *Pd, measured* (Pd 0.56-5 f009fd8d with ELSE ea4610c, both pd
+   modes): each inlet of `hot` keeps the last message it got (a fresh one holds the float 0), and a message into any
+   inlet, a bang too (which is not kept), sends every slot's message, right to left: `foo 4` into the left inlet prints
+   `r: 0`, `l: foo 4`, a later `7 8` into the right `r: 7 8`, `l: foo 4`. `set foo 1` keeps `foo 1` and sends nothing;
+   `set` alone empties the slot, which then sends nothing. `limit 100` sends a message at once when it is open, keeps
+   the last one that comes while it is closed (`5 6`, `foo 4`, `bar`, a bang) and sends it from its clock. So what a
+   call or a clock sends is no part of the message that call got, as step 3's echoes are, but some earlier message into
+   the box: a finite set, known at build time, when every source of those messages is.
+
+   *The descriptor: a `stored` line, format 20.* `stored <when> <map> [bang] [set] [zero]`: `<when>` is `call` (any
+   method call sends what the slots hold: `hot`) or `clock` (a method call sends its own message or nothing, the clocks
+   what the slot holds: `limit`); `<map>` is `*=*` (each outlet sends what the inlet of its number keeps) or
+   `<outlet>=<inlet>` entries joined by `,`; `bang`: a bang is kept and sent like any message (without it a bang is not
+   kept); `set`: `set` keeps the message after it and sends nothing of its own; `zero`: a fresh slot sends the float 0.
+   `hot` is `stored call *=* set zero`, `limit` `stored clock 0=0 bang`. The generator measures it for a class its
+   manifest lists under `stored <class>` and writes no line, with a note, when a probe disagrees.
+
+   *The arms.* For an outlet of the line a `call` call and a clock have one arm per distinct message (the selector, and
+   each atom a float or a constant name) the inlet can get, each sending that message on as a message box does (step 3's
+   constant selectors and names); a call of a `clock` class has the arm of its own message alone. When every one is a
+   float or a list of floats, the arms match by count on the float hook, as an outlet token's do. The set is found by
+   running the queue's own dispatch once over the whole graph, on state that is put back after: from the loadbangs, the
+   receives a host can send to (their float lists and the bang), the signal objects' outlets and the clocks of the other
+   externals, each message a box sends is delivered to what it is wired to until no box gets a new one, every float a
+   run-time value. So a box that lowers at all takes part, with no table of what each class sends.
+
+   *What is refused.* The set is checked, not trusted: a message that reaches such a box while code is generated and is
+   not in its set is refused by name (`PD_EXT_STORED_REFUSAL`), so a message the run missed is never stored and later
+   dropped or sent as another. Also refused, as before: a run-time symbol into the box, more than 64 distinct messages
+   on an outlet or one of more than 64 atoms (`PD_EXT_ECHO_REFUSAL`), and a feedback path into the box. A pointer has no
+   source in a patch pdlang builds: `class_addpointer` files no slot and `outlet_pointer` is dropped with the shape post.
+
 ## 3. Deviations and constraints
 
 **Deviation rows** (`docs/DESIGN-compat.md`; `PDLANG_DEVIATIONS`, `crates/pdlang-front/src/compat.rs`, gates those that are pdlang-mode only):

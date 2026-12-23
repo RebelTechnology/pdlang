@@ -1306,6 +1306,8 @@ void class_addbang(t_class *c, t_method fn) { if (c) c->slot[S_BANG] = fn; }
 void class_doaddfloat(t_class *c, t_method fn) { if (c) c->slot[S_FLOAT] = fn; }
 void class_addsymbol(t_class *c, t_method fn) { if (c) c->slot[S_SYMBOL] = fn; }
 void class_addlist(t_class *c, t_method fn) { if (c) c->slot[S_LIST] = fn; }
+/* no compiled call sends a pointer: the slot is not kept */
+void (class_addpointer)(t_class *c, t_method fn) { (void)c; (void)fn; }
 void class_addanything(t_class *c, t_method fn) { if (c) c->slot[S_ANY] = fn; }
 
 void class_addmethod(t_class *c, t_method fn, t_symbol *sel, t_atomtype a1, ...)
@@ -1361,16 +1363,17 @@ static int owner_inst(const void *obj)
     return i < 0 && S.frame && S.frame->mode == M_INIT ? S.frame->inst : i;
 }
 
-/* The first object a constructor makes is the instance's, from the object pool (a box's `size`, as the module sizes it).
- * A further one (a proxy, or a second object of the class that the constructor returns in place of the first, which Pd
- * then never frees) comes from the heap, so the constructor's heap measurement counts it. */
+/* The first object a constructor makes of a class that has a constructor is the instance's, from the object pool (a box's
+ * `size`, as the module sizes it). Any other (one of a class with none, a proxy's, which ELSE's `hot` makes before its
+ * own object; or a second object of the class that the constructor returns in place of the first, which Pd then never
+ * frees) comes from the heap, so the constructor's heap measurement counts it. */
 t_pd *pd_new(t_class *c)
 {
     t_pd *x;
     size_t n = (c->size + UNIT - 1) & ~(size_t)(UNIT - 1);
     inst_t *in = frame_inst();
     if (!in || (in->obj && S.frame->mode != M_INIT)) { say(1, "pdlang: pd_new outside a constructor"); return 0; }
-    if (in->obj) {
+    if (in->obj || !c->newm) {
         x = (t_pd *)heap_alloc(n, 0);
         *x = c;
         return x;
@@ -1536,6 +1539,12 @@ static void emit(t_outlet *o, t_symbol *sel, int argc, t_atom *argv)
         return;
     }
     if (H.out) H.out(H.ud, o->inst, o->index, S.frame ? S.frame->mode : M_METHOD, sel, argc, argv);
+}
+void outlet_pointer(t_outlet *o, t_gpointer *gp)
+{
+    t_atom a;
+    SETPOINTER(&a, gp);
+    emit(o, &s_pointer, 1, &a);
 }
 void outlet_bang(t_outlet *o) { emit(o, &s_bang, 0, 0); }
 void outlet_float(t_outlet *o, t_float f) { t_atom a; SETFLOAT(&a, f); emit(o, &s_float, 1, &a); }
@@ -2068,12 +2077,13 @@ int pdlang_ext_new(const char *cls, int argc, t_atom *argv, const char *in_lets,
     memset(inst_conn(in), 0, (size_t)S.n.lets + 2);
     in->live = 1;
     k.a = ci; k.b = cr; k.argc = argc; k.argv = argv; k.p = 0; k.result = 0;
-    if (!run_frame(M_INIT, id, do_new, &k) || !k.result || !in->obj || !k.p) {
+    in->cls = &S.classes[ci];   /* so that a refusal before the constructor makes its object names the class */
+    if (!run_frame(M_INIT, id, do_new, &k) || !k.result || !k.p) {
         in->live = 0; S.failed++;
         return -1;
     }
     if (k.p != (void *)in->obj) {
-        /* the constructor returned a further object it made (pd_new from the heap) in place of its first */
+        /* the constructor returned an object it made from the heap (pd_new) in place of its first, if it made one */
         if (!heap_has(&S.h, k.p)) {
             in->live = 0; S.failed++;
             return -1;

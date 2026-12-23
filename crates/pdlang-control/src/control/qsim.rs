@@ -1670,6 +1670,10 @@ impl<'a> QSim<'a> {
 
     /// The interval fold's answer to `q` at the end of `out`, the vector being generated ([`qrange::ask`]).
     pub(super) fn rng(&self, out: &Vec<QStmt>, q: qrange::RQ) -> qrange::R {
+        // Statements the walk of the kept messages drops again answer nothing: every branch is taken.
+        if super::ext_q::walking() {
+            return qrange::R::TOP;
+        }
         let sim = self.sim_id();
         let fixed = |c: u32| {
             let exists = (c as usize) < self.cells.len();
@@ -2329,6 +2333,10 @@ impl<'a> QSim<'a> {
         } else {
             msg
         };
+        // While the messages into the C externals that keep one are listed, their walk delivers what a box sends.
+        if super::ext_q::take_sent(src, outlet, msg) {
+            return Ok(());
+        }
         if !pd {
             return self.emit_to(src, msg, dsts, out, depth);
         }
@@ -2519,7 +2527,7 @@ impl<'a> QSim<'a> {
         Ok(())
     }
 
-    fn send(
+    pub(super) fn send(
         &mut self,
         node: NodeId,
         inlet: InletIdx,
