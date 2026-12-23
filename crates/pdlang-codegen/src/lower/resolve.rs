@@ -2286,23 +2286,22 @@ fn resolve_table(
                 .unwrap_or(&[]);
             let (data, writer) = tabsig::pd_tabosc(patch, src, mtabs)?;
             let slot_of = |lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
-                           ni: usize,
+                           ni: NodeId,
                            disc: f32,
                            k: FilterKind| {
                 match lops_order
                     .iter()
-                    .position(|(n, d, kk)| *n == NodeId::from_untyped(ni) && *d == disc && *kk == k)
+                    .position(|(n, d, kk)| *n == ni && *d == disc && *kk == k)
                 {
                     Some(i) => i,
                     None => {
-                        lops_order.push((NodeId::from_untyped(ni), disc, k));
+                        lops_order.push((ni, disc, k));
                         lops_order.len() - 1
                     }
                 }
             };
             // `writer` carries the candidate slot discriminator.
-            let tslot =
-                writer.map(|(w, disc)| slot_of(lops_order, w.untyped(), disc, FilterKind::PdTab));
+            let tslot = writer.map(|(w, disc)| slot_of(lops_order, w, disc, FilterKind::PdTab));
             let freq = if srp
                 .inlet_order
                 .edges(src.index, InletIdx::new(0))
@@ -2320,7 +2319,7 @@ fn resolve_table(
                     srp,
                 )?
             };
-            let slot = slot_of(lops_order, src.index.untyped(), 0.0, FilterKind::PdTabOsc);
+            let slot = slot_of(lops_order, src.index, 0.0, FilterKind::PdTabOsc);
             Ok(Signal::TabOsc(
                 node_key(src.index),
                 slot,
@@ -2349,24 +2348,23 @@ fn resolve_table(
                 .unwrap_or(&[]);
             let (data, writer) = tabsig::pd_tabplay(patch, src, mtabs)?;
             let slot_of = |lops_order: &mut Vec<(NodeId, f32, FilterKind)>,
-                           ni: usize,
+                           ni: NodeId,
                            disc: f32,
                            k: FilterKind| {
                 match lops_order
                     .iter()
-                    .position(|(n, d, kk)| *n == NodeId::from_untyped(ni) && *d == disc && *kk == k)
+                    .position(|(n, d, kk)| *n == ni && *d == disc && *kk == k)
                 {
                     Some(i) => i,
                     None => {
-                        lops_order.push((NodeId::from_untyped(ni), disc, k));
+                        lops_order.push((ni, disc, k));
                         lops_order.len() - 1
                     }
                 }
             };
             // `writer` carries the candidate slot discriminator.
-            let tslot =
-                writer.map(|(w, disc)| slot_of(lops_order, w.untyped(), disc, FilterKind::PdTab));
-            let slot = slot_of(lops_order, src.index.untyped(), 0.0, FilterKind::PdTabPlay);
+            let tslot = writer.map(|(w, disc)| slot_of(lops_order, w, disc, FilterKind::PdTab));
+            let slot = slot_of(lops_order, src.index, 0.0, FilterKind::PdTabPlay);
             Ok(Signal::TabPlay(
                 node_key(src.index),
                 slot,

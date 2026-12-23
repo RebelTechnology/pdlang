@@ -775,7 +775,7 @@ pub(in crate::lower) fn hv_tabw_table(
         .map(|n| n.index)
         .collect();
     let g = super::super::hv_order::HvGraphs::table(patch);
-    let mut after: Option<(bool, usize)> = None;
+    let mut after: Option<(bool, NodeId)> = None;
     for r in &readers {
         let a = g.before(w.index, *r).map_err(|e| {
             refuse_hvw::<Diag>(
@@ -798,7 +798,7 @@ pub(in crate::lower) fn hv_tabw_table(
                     ),
                 ))
             }
-            _ => after = Some((a, (*r).untyped())),
+            _ => after = Some((a, *r)),
         }
     }
     let early = after.map(|(a, _)| a).unwrap_or(false);
@@ -4669,18 +4669,18 @@ pub(in crate::lower) fn tabplay_signal(
     mtabs: &[(String, u32, u32)],
 ) -> Result<(Signal, usize, usize), Diag> {
     let (data, writer) = pd_tabplay(patch, n, mtabs)?;
-    let mut slot_of = |ni: usize, disc: f32, k: FilterKind| match lops_order
+    let mut slot_of = |ni: NodeId, disc: f32, k: FilterKind| match lops_order
         .iter()
-        .position(|(m, d, kk)| *m == NodeId::from_untyped(ni) && *d == disc && *kk == k)
+        .position(|(m, d, kk)| *m == ni && *d == disc && *kk == k)
     {
         Some(i) => i,
         None => {
-            lops_order.push((NodeId::from_untyped(ni), disc, k));
+            lops_order.push((ni, disc, k));
             lops_order.len() - 1
         }
     };
-    let tslot = writer.map(|(w, disc)| slot_of(w.untyped(), disc, FilterKind::PdTab));
-    let slot = slot_of(n.index.untyped(), 0.0, FilterKind::PdTabPlay);
+    let tslot = writer.map(|(w, disc)| slot_of(w, disc, FilterKind::PdTab));
+    let slot = slot_of(n.index, 0.0, FilterKind::PdTabPlay);
     let npts = data.len();
     Ok((
         Signal::TabPlay(
