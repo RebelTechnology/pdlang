@@ -127,14 +127,11 @@ fn walk_lists_connections_as_pd_reaches_them() {
         let p = loaded(&flat(), mode);
         let w = crate::lower::delay::pd_dsp_walk(&p).expect("modelled");
         let at = |s: usize, o: OutletIdx, d: usize| {
+            let (s, d) = (NodeId::new(s), NodeId::new(d));
             let i = p
                 .edges
                 .iter()
-                .position(|e| {
-                    e.src_node == NodeId::from_untyped(s)
-                        && e.src_outlet == o
-                        && e.dst_node == NodeId::from_untyped(d)
-                })
+                .position(|e| e.src_node == s && e.src_outlet == o && e.dst_node == d)
                 .expect("edge");
             w.edges.iter().position(|&k| k == i).expect("walked")
         };
