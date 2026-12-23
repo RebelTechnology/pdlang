@@ -81,7 +81,10 @@ fn an_f_and_a_binop_fold_at_the_del_bang() {
         assert_eq!(plan.dispatches.len(), 1);
         assert_eq!(
             plan.dispatches[0].ops,
-            vec![CtlOp::SigSet { node: 4, v: 4.0 }]
+            vec![CtlOp::SigSet {
+                node: NodeId::new(4),
+                v: 4.0
+            }]
         );
     }
     hvcc_refuses(DELF, "f", 2, NOT_MODELLED);
@@ -98,7 +101,10 @@ fn a_sel_a_message_and_an_mtof_fold_at_the_del_bang() {
         let plan = static_plan(body, mode);
         let ops = &plan.dispatches[0].ops;
         assert!(
-            ops.contains(&CtlOp::PhasorFreq { node: 5, f: 440.0 }),
+            ops.contains(&CtlOp::PhasorFreq {
+                node: NodeId::new(5),
+                f: 440.0
+            }),
             "{:?}",
             ops
         );
@@ -218,13 +224,22 @@ fn a_comma_message_and_a_message_into_a_binop_fold_at_the_del_bang() {
         assert_eq!(
             static_plan(comma, mode).dispatches[0].ops,
             vec![
-                CtlOp::SigSet { node: 3, v: 3.0 },
-                CtlOp::SigSet { node: 3, v: 5.0 }
+                CtlOp::SigSet {
+                    node: NodeId::new(3),
+                    v: 3.0
+                },
+                CtlOp::SigSet {
+                    node: NodeId::new(3),
+                    v: 5.0
+                }
             ]
         );
         assert_eq!(
             static_plan(add, mode).dispatches[0].ops,
-            vec![CtlOp::SigSet { node: 4, v: 6.0 }]
+            vec![CtlOp::SigSet {
+                node: NodeId::new(4),
+                v: 6.0
+            }]
         );
     }
     for body in [comma, add] {

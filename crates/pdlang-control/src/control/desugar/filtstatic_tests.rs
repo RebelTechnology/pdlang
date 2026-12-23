@@ -60,7 +60,7 @@ fn new_sigs(p: &Patch) -> Vec<&Node> {
 }
 
 /// The values of the plan's loadbang-instant `SigSet`s into `node`, in order.
-fn sets(pl: &ControlPlan, node: usize) -> Vec<f32> {
+fn sets(pl: &ControlPlan, node: NodeId) -> Vec<f32> {
     pl.root_ops
         .iter()
         .filter_map(|o| match o {
@@ -71,7 +71,7 @@ fn sets(pl: &ControlPlan, node: usize) -> Vec<f32> {
 }
 
 /// The one new `sig~` of `q`, fed by the message box (node 4), and the filter inlet it feeds.
-fn carrier_of(q: &Patch) -> (usize, usize, String) {
+fn carrier_of(q: &Patch) -> (NodeId, usize, String) {
     let s = new_sigs(q);
     assert_eq!(s.len(), 1, "{:?}", s);
     let c = s[0];
@@ -88,7 +88,7 @@ fn carrier_of(q: &Patch) -> (usize, usize, String) {
         .find(|e| e.src_node == c.index && e.dst_node == NodeId::new(0))
         .expect("the sig~ feeds the filter")
         .dst_inlet;
-    (c.index.untyped(), into.index(), format!("{:?}", c.args))
+    (c.index, into.index(), format!("{:?}", c.args))
 }
 
 #[test]
@@ -106,14 +106,7 @@ fn a_loadbang_float_into_a_coefficient_inlet_is_a_static_sigset() {
             let q = desugared(&lb(obj, "500", k, mode));
             let (c, i, args) = carrier_of(&q);
             assert_eq!((i, args.as_str()), (into, init), "{:?} {} {}", mode, obj, k);
-            assert_eq!(
-                sigmeth_role(&q, NodeId::from_untyped(c)),
-                role,
-                "{:?} {} {}",
-                mode,
-                obj,
-                k
-            );
+            assert_eq!(sigmeth_role(&q, c), role, "{:?} {} {}", mode, obj, k);
             let pl = ControlPlan::build(&q)
                 .unwrap_or_else(|e| panic!("{:?} {} {}: {}", mode, obj, k, e))
                 .expect("engaged");
@@ -163,13 +156,7 @@ fn the_later_of_two_loadbang_floats_is_set_last() {
                 .index;
             let pl = ControlPlan::build(&q).expect("lowers").expect("engaged");
             assert!(pl.queue.is_none(), "{:?} {}", mode, obj);
-            assert_eq!(
-                sets(&pl, c.untyped()),
-                vec![700.0, 1500.0],
-                "{:?} {}",
-                mode,
-                obj
-            );
+            assert_eq!(sets(&pl, c), vec![700.0, 1500.0], "{:?} {}", mode, obj);
         }
     }
 }

@@ -614,7 +614,7 @@ pub enum TAct {
     /// `pdlang_host_print` (the template's label + atoms).
     Print,
     /// A float into a message-driven `sig~` (`sVarf_onMessage`, [O2]): its value cell := v.
-    Sig { node: usize, v: f32 },
+    Sig { node: NodeId, v: f32 },
     /// A float into `threshold~`'s right inlet: state := (v != 0) ? 1 : 0 and, in hvcc mode
     /// (`sSchmitt_onMessage` inlet 2, [T3]), debounce counter := 0; in libpd / pdlang mode
     /// (`threshold_tilde_ft1`, `d_ctl.c:791-795`), the dead time left := 0.
@@ -972,7 +972,7 @@ impl<'a> Sim<'a> {
     /// atom as a float (none: 0; `TAct::SnapSet`); a float or a list is the main signal inlet's scalar and any other
     /// selector has no method: nothing happens.
     fn pd_snap_msg(&mut self, n: &Node, msg: &[MAtom]) -> Result<bool, Diag> {
-        let k = self.snap_k.get(&n.index.untyped()).copied().unwrap_or(0);
+        let k = self.snap_k.get(&n.index).copied().unwrap_or(0);
         let now = self.tq().now.clone();
         let npd = self.tq().now_pd;
         match msg {
@@ -1401,7 +1401,7 @@ impl<'a> Sim<'a> {
                     // hvcc's signal-function order (their `__hv_sample_f` calls, [N4]); each
                     // schedules its float in that order. The read node's seq is SNAP_SEQ plus
                     // that position, so equal-ts reads pop in signal order, after every message.
-                    let k = self.snap_k.get(&n.index.untyped()).copied().unwrap_or(0) as u64;
+                    let k = self.snap_k.get(&n.index).copied().unwrap_or(0) as u64;
                     let now = self.tq().now.clone();
                     let st = self.tq();
                     st.seq += 1; // unchanged numbering of every later message
@@ -1464,7 +1464,7 @@ impl<'a> Sim<'a> {
                         atoms: Vec::new(),
                         deferred: false,
                         act: TAct::Sig {
-                            node: n.index.untyped(),
+                            node: n.index,
                             v: *v,
                         },
                     });
@@ -1534,7 +1534,7 @@ impl<'a> Sim<'a> {
             // The end of chunk `ts`: __hv_sample_f reads this sample and schedules its
             // float at ts + 1 sample, after every message already queued for that ts [N2 O1].
             TNodeKind::SnapRead => {
-                let k = self.snap_k.get(&node.delay.untyped()).copied().unwrap_or(0);
+                let k = self.snap_k.get(&node.delay).copied().unwrap_or(0);
                 let st = self.tq();
                 st.snap_pending.remove(&node.delay);
                 st.events.push(RawEv {
@@ -1566,7 +1566,7 @@ impl<'a> Sim<'a> {
             // The float out of `snapshot~` (sSample_sendMessage): each receiver must be a
             // `print` inlet (its value is a run-time sample, like `timer`'s).
             TNodeKind::SnapOut => {
-                let k = self.snap_k.get(&node.delay.untyped()).copied().unwrap_or(0);
+                let k = self.snap_k.get(&node.delay).copied().unwrap_or(0);
                 let dsts = self
                     .out
                     .get(&(node.delay, OutletIdx::new(0)))

@@ -71,11 +71,14 @@ fn line_tilde_ramp_time_inlet_on_the_static_schedule() {
             lines,
             [
                 &CtlOp::LineRamp {
-                    node: 6,
+                    node: NodeId::new(6),
                     v: 1.0,
                     ms: 50.0
                 },
-                &CtlOp::LineJump { node: 6, v: 0.25 }
+                &CtlOp::LineJump {
+                    node: NodeId::new(6),
+                    v: 0.25
+                }
             ],
             "{mode:?}"
         );
@@ -94,10 +97,15 @@ fn line_tilde_list_and_stop_keep_pds_inlet_value() {
         assert_eq!(
             ops,
             [
-                CtlOp::LineJump { node: 6, v: 1.0 },
-                CtlOp::LineStop { node: 6 },
+                CtlOp::LineJump {
+                    node: NodeId::new(6),
+                    v: 1.0
+                },
+                CtlOp::LineStop {
+                    node: NodeId::new(6)
+                },
                 CtlOp::LineRamp {
-                    node: 6,
+                    node: NodeId::new(6),
                     v: 0.5,
                     ms: 30.0
                 }

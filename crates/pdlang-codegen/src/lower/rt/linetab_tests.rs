@@ -148,21 +148,35 @@ fn linetab_shape_of_updates() {
     let t = targets();
     let (s, c) = group_shape(
         &[
-            CtlOp::PhasorFreq { node: 5, f: 440.0 },
+            CtlOp::PhasorFreq {
+                node: NodeId::new(5),
+                f: 440.0,
+            },
             CtlOp::LineRamp {
-                node: 7,
+                node: NodeId::new(7),
                 v: 2.0,
                 ms: 30.0,
             },
             CtlOp::LineRamp {
-                node: 7,
+                node: NodeId::new(7),
                 v: 3.0,
                 ms: 0.0,
             },
-            CtlOp::SigSet { node: 8, v: 0.5 },
-            CtlOp::PhasorPhase { node: 4, phase: 9 },
-            CtlOp::LineStop { node: 7 },
-            CtlOp::PhasorFreq { node: 3, f: 2.0 },
+            CtlOp::SigSet {
+                node: NodeId::new(8),
+                v: 0.5,
+            },
+            CtlOp::PhasorPhase {
+                node: NodeId::new(4),
+                phase: 9,
+            },
+            CtlOp::LineStop {
+                node: NodeId::new(7),
+            },
+            CtlOp::PhasorFreq {
+                node: NodeId::new(3),
+                f: 2.0,
+            },
         ],
         &t,
     )
@@ -194,8 +208,14 @@ fn linetab_shape_of_updates() {
     // An update of an unreached target is dropped, as `conv` drops it.
     let (s, c) = group_shape(
         &[
-            CtlOp::PhasorFreq { node: 99, f: 1.0 },
-            CtlOp::SigSet { node: 99, v: 1.0 },
+            CtlOp::PhasorFreq {
+                node: NodeId::new(99),
+                f: 1.0,
+            },
+            CtlOp::SigSet {
+                node: NodeId::new(99),
+                v: 1.0,
+            },
         ],
         &t,
     )
@@ -211,10 +231,40 @@ fn linetab_own_case_dispatches() {
         label: "x".into(),
         atoms: vec![MAtom::F(1.0)],
     };
-    assert!(group_shape(&[CtlOp::SigSet { node: 8, v: 1.0 }, print], &t).is_none());
-    assert!(group_shape(&[CtlOp::PhasorFreq { node: 4, f: 1.0 }], &t).is_none());
-    assert!(group_shape(&[CtlOp::PhasorFreq { node: 6, f: 1.0 }], &t).is_none());
-    assert!(group_shape(&[CtlOp::LineStop { node: 99 }], &t).is_none());
+    assert!(group_shape(
+        &[
+            CtlOp::SigSet {
+                node: NodeId::new(8),
+                v: 1.0
+            },
+            print
+        ],
+        &t
+    )
+    .is_none());
+    assert!(group_shape(
+        &[CtlOp::PhasorFreq {
+            node: NodeId::new(4),
+            f: 1.0
+        }],
+        &t
+    )
+    .is_none());
+    assert!(group_shape(
+        &[CtlOp::PhasorFreq {
+            node: NodeId::new(6),
+            f: 1.0
+        }],
+        &t
+    )
+    .is_none());
+    assert!(group_shape(
+        &[CtlOp::LineStop {
+            node: NodeId::new(99)
+        }],
+        &t
+    )
+    .is_none());
 }
 
 /// The sets: every dispatch of one shape wherever it is (interleaved ramps), only sets of at least `min` (and

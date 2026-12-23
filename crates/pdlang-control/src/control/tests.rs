@@ -29,9 +29,12 @@ fn test_line_schedule_trigger_order_and_del_sums() {
     assert_eq!(
         p.root_ops,
         vec![
-            CtlOp::LineJump { node: 1, v: 0.0 },
+            CtlOp::LineJump {
+                node: NodeId::new(1),
+                v: 0.0
+            },
             CtlOp::LineRamp {
-                node: 1,
+                node: NodeId::new(1),
                 v: 1.0,
                 ms: 2000.0
             }
@@ -48,12 +51,15 @@ fn test_line_schedule_trigger_order_and_del_sums() {
     assert_eq!(p.dispatches[1].dfs, 1);
     assert_eq!(
         p.dispatches[0].ops,
-        vec![CtlOp::LineJump { node: 1, v: 1.0 }]
+        vec![CtlOp::LineJump {
+            node: NodeId::new(1),
+            v: 1.0
+        }]
     );
     assert_eq!(
         p.dispatches[1].ops,
         vec![CtlOp::LineRamp {
-            node: 1,
+            node: NodeId::new(1),
             v: 1.0,
             ms: 500.0
         }]
@@ -114,14 +120,19 @@ fn dollar_del_float_and_stop() {
     assert_eq!(
         p.root_ops,
         vec![CtlOp::LineRamp {
-            node: 7,
+            node: NodeId::new(7),
             v: v06,
             ms: 125.0
         }]
     );
     assert_eq!(p.dispatches.len(), 1);
     assert_eq!(p.dispatches[0].ms, 125.0, "the float $2 set the del time");
-    assert_eq!(p.dispatches[0].ops, vec![CtlOp::LineStop { node: 7 }]);
+    assert_eq!(
+        p.dispatches[0].ops,
+        vec![CtlOp::LineStop {
+            node: NodeId::new(7)
+        }]
+    );
 }
 
 /// A re-triggered del (clear) keeps only its last scheduling (p7).
@@ -262,9 +273,10 @@ fn section5_hard_errors() {
     )
     .unwrap()
     .unwrap();
-    assert!(p
-        .root_ops
-        .contains(&CtlOp::PhasorPhase { node: 2, phase: 0 }));
+    assert!(p.root_ops.contains(&CtlOp::PhasorPhase {
+        node: NodeId::new(2),
+        phase: 0
+    }));
     // a message into the frequency inlet of a signal-rate phasor~
     let e = plan(
         "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 3;\n#X obj 0 0 phasor~;\n\
@@ -288,10 +300,16 @@ fn sig_osc_ops_in_trigger_order() {
     assert_eq!(
         p.root_ops,
         vec![
-            CtlOp::SigSet { node: 5, v: 0.5 },
-            CtlOp::PhasorFreq { node: 6, f: 550.0 },
+            CtlOp::SigSet {
+                node: NodeId::new(5),
+                v: 0.5
+            },
+            CtlOp::PhasorFreq {
+                node: NodeId::new(6),
+                f: 550.0
+            },
             CtlOp::PhasorPhase {
-                node: 6,
+                node: NodeId::new(6),
                 phase: 0x2000_0000
             },
         ]

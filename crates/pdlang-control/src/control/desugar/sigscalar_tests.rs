@@ -513,7 +513,7 @@ fn a_method_at_load_sets_its_carriers_on_the_static_schedule() {
             );
             assert!(
                 plan.root_ops.iter().any(
-                    |o| matches!(o, super::super::CtlOp::SigSet { node, v: x } if *node == c.untyped() && *x == v)
+                    |o| matches!(o, super::super::CtlOp::SigSet { node, v: x } if *node == c && *x == v)
                 ),
                 "{:?} {}: {:?}",
                 mode,
@@ -526,11 +526,11 @@ fn a_method_at_load_sets_its_carriers_on_the_static_schedule() {
         let cs = carriers(&q);
         for (c, v) in [(cs[2].index, 1.0f32), (cs[3].index, 1e20)] {
             assert!(plan.root_ops.iter().any(
-                |o| matches!(o, super::super::CtlOp::SigSet { node, v: x } if *node == c.untyped() && *x == v)
+                |o| matches!(o, super::super::CtlOp::SigSet { node, v: x } if *node == c && *x == v)
             ));
         }
         assert!(!plan.root_ops.iter().any(
-            |o| matches!(o, super::super::CtlOp::SigSet { node, .. } if *node == cs[0].index.untyped() || *node == cs[1].index.untyped())
+            |o| matches!(o, super::super::CtlOp::SigSet { node, .. } if *node == cs[0].index || *node == cs[1].index)
         ));
     }
 }
@@ -1082,7 +1082,7 @@ fn fexpr_stop_start_clear_get_carriers() {
         assert!(plan.queue.is_none(), "{:?}", mode);
         let c = carriers(&q)[0].index;
         assert!(plan.root_ops.iter().any(
-            |o| matches!(o, super::super::CtlOp::SigSet { node, v } if *node == c.untyped() && *v == 1.0)
+            |o| matches!(o, super::super::CtlOp::SigSet { node, v } if *node == c && *v == 1.0)
         ));
     }
     let (q, _) = drop_plain_inlet_messages_named(&fx(CompatMode::Hvcc));

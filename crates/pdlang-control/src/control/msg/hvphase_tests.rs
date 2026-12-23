@@ -4,6 +4,7 @@
 use super::{phasor_phase_bits, phasor_phase_defined};
 use crate::control::ControlPlan;
 use crate::pdparse::{parse_patch_hvcc, CompatMode};
+use pdlang_front::ids::NodeId;
 
 /// hvcc's `sPhasor_k_onMessage` inlet 1 (HvSignalPhasor.c) step by step in f32, for a phase whose loops end:
 /// `None` where `(hv_uint32_t)(p * 4294967296.0)` is out of range (a wrap that ends at 1.0).
@@ -137,7 +138,8 @@ fn the_pd_modes_keep_the_static_refusal() {
     let p = ControlPlan::build_mode(&parse_patch_hvcc(pd).unwrap(), false)
         .unwrap()
         .unwrap();
-    assert!(p
-        .root_ops
-        .contains(&crate::control::CtlOp::PhasorPhase { node: 2, phase: 0 }));
+    assert!(p.root_ops.contains(&crate::control::CtlOp::PhasorPhase {
+        node: NodeId::new(2),
+        phase: 0
+    }));
 }

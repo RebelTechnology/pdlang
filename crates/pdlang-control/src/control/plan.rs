@@ -61,7 +61,7 @@ struct BmcPre {
     sigctl: bool,
     init_bound0: usize,
     /// The user's value objects `observable_values` kept only because they reach a signal object.
-    lifted: HashSet<usize>,
+    lifted: HashSet<NodeId>,
     /// The static schedule models a pd-mode control `line` (`Sim::line_static`).
     line_static: bool,
 }
@@ -1989,7 +1989,7 @@ impl ControlPlan {
         // sub-canvas / abstraction when it reaches it) = the nesting serial here. A
         // library loadbang at the user loadbang's depth stays refused.
         let depth_of = |i: NodeId| patch.nesting.get(&i).map(|d| d.0).unwrap_or(1);
-        let serial_of = |i: NodeId| patch.nesting.get(&i).map(|d| d.1).unwrap_or(i.untyped());
+        let serial_of = |i: NodeId| patch.nesting.get(&i).map(|d| d.1).unwrap_or(i.index());
         let lb_depth = |n: &Node| match syn_origin.get(&n.index) {
             Some((org, _)) => depth_of(*org) + 1,
             None => depth_of(n.index),
@@ -2178,7 +2178,7 @@ impl ControlPlan {
         // has no nesting entries and keeps node-index = file order.
         let rank = |i: NodeId| match patch.nesting.get(&i) {
             Some((d, s)) => (std::cmp::Reverse(*d), *s),
-            None => (std::cmp::Reverse(1), i.untyped()),
+            None => (std::cmp::Reverse(1), i.index()),
         };
         for v in bus.values_mut() {
             if patch.compat.rules().order_rules() == OrderRules::Pd {
@@ -2484,7 +2484,7 @@ impl ControlPlan {
         phasor_mode: HashMap<NodeId, PhasorMode>,
         print_only: HashSet<NodeId>,
         syn_origin: HashMap<NodeId, (NodeId, String)>,
-        (lifted, line_static): (HashSet<usize>, bool),
+        (lifted, line_static): (HashSet<NodeId>, bool),
         sigctl_plan: Option<SigCtl>,
         defs: Vec<TableDef>,
         loadbangs: Vec<&Node>,
@@ -2528,13 +2528,7 @@ impl ControlPlan {
             sigctl,
             snap_k: sigctl_plan
                 .as_ref()
-                .map(|s| {
-                    s.snaps
-                        .iter()
-                        .enumerate()
-                        .map(|(k, n)| (n.untyped(), k))
-                        .collect()
-                })
+                .map(|s| s.snaps.iter().enumerate().map(|(k, n)| (*n, k)).collect())
                 .unwrap_or_default(),
             expr_args: HashMap::new(),
             meth_gen: HashMap::new(),

@@ -278,7 +278,10 @@ fn f_and_int_reached_from_a_del_dispatch_fold_in_the_pd_modes_only() {
                 assert_eq!(plan.dispatches.len(), 1);
                 assert_eq!(
                     plan.dispatches[0].ops,
-                    vec![CtlOp::SigSet { node: 3, v }],
+                    vec![CtlOp::SigSet {
+                        node: NodeId::new(3),
+                        v
+                    }],
                     "{:?} {}",
                     mode,
                     class
@@ -405,7 +408,10 @@ fn a_patch_with_a_timing_class_keeps_the_classes_refused() {
             assert!(plan.root_ops.is_empty() && plan.queue.is_none() && plan.timed.is_none());
             assert_eq!(
                 plan.dispatches[0].ops,
-                vec![CtlOp::SigSet { node: 3, v: 5.0 }],
+                vec![CtlOp::SigSet {
+                    node: NodeId::new(3),
+                    v: 5.0
+                }],
                 "{:?}",
                 mode
             );
@@ -425,7 +431,10 @@ fn a_patch_with_a_timing_class_keeps_the_classes_refused() {
         assert!(plan.queue.is_none() && plan.timed.is_none(), "{:?}", mode);
         assert_eq!(
             plan.root_ops,
-            vec![CtlOp::SigSet { node: 3, v: 5.0 }],
+            vec![CtlOp::SigSet {
+                node: NodeId::new(3),
+                v: 5.0
+            }],
             "{:?}",
             mode
         );

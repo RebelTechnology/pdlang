@@ -466,18 +466,18 @@ pub(crate) enum BoxAtom {
 pub enum CtlOp {
     /// `line~` `<v> <ms>`: x = (n > 0) ? x + m : t; n = (int) ms2samples(ms);
     /// m = (v - x) / (float) n; t = v. `node` is the line~ node index.
-    LineRamp { node: usize, v: f32, ms: f32 },
+    LineRamp { node: NodeId, v: f32, ms: f32 },
     /// `line~` `<v>`: n = 0; x = v; m = 0; t = v.
-    LineJump { node: usize, v: f32 },
+    LineJump { node: NodeId, v: f32 },
     /// `line~` `stop`: x = (n > 0) ? x + m : t; n = 0; m = 0; t = x.
-    LineStop { node: usize },
+    LineStop { node: NodeId },
     /// control-rate `phasor~` frequency: inc = (int32)(f * (2^32 / sr)).
-    PhasorFreq { node: usize, f: f32 },
+    PhasorFreq { node: NodeId, f: f32 },
     /// `phasor~` phase inlet: phase = (u32)(wrap01(p) * 2^32), folded here.
-    PhasorPhase { node: usize, phase: u32 },
+    PhasorPhase { node: NodeId, phase: u32 },
     /// A float into a message-driven `sig~` (`__var~f`,
     /// HvSignalVar.c:41-45 / 21-33 HV_SIMD_NONE): `v = msg_getFloat(m, 0)`.
-    SigSet { node: usize, v: f32 },
+    SigSet { node: NodeId, v: f32 },
     /// hvcc's `print` (`HLangPrint.py` -> `__print`, `ControlPrint.py:46-47`
     /// `cPrint_onMessage(_c, m, "<label>")`): the host hook receives the label and
     /// the message atoms (compile-time constants). Emitted as a call to the
