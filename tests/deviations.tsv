@@ -2331,3 +2331,9 @@ p388_x_fexprset-libpd	refused	`[set 1, 0.3 0.25(` into `fexpr~`: no method of `f
 p388_x_fexprset-pdlang	refused	`[set 1, 0.3 0.25(` into `fexpr~`: no method of `fexpr~` is lowered from a source that also sends floats	docs/DESIGN-control-runtime.md 27
 p388_x_fexprta-libpd	refused	`[set 1, 0.3 0.25(` through `[t a]` into `fexpr~`: as from the message box	docs/DESIGN-control-runtime.md 27
 p388_x_fexprta-pdlang	refused	`[set 1, 0.3 0.25(` through `[t a]` into `fexpr~`: as from the message box	docs/DESIGN-control-runtime.md 27
+p389_x_select-libpd	refused	a loadbang's list into `sel 3`'s inlet 1: the static loadbang schedule has no post there (the run-time queue has, p389_c_select)	docs/DESIGN-control-runtime.md 27
+p389_x_select-pdlang	refused	a loadbang's list into `sel 3`'s inlet 1: the static loadbang schedule has no post there (the run-time queue has, p389_c_select)	docs/DESIGN-control-runtime.md 27
+p389_x_unpack-libpd	refused	a loadbang's `foo 3` into `unpack f f`: the static loadbang schedule does not model Pd's "unpack: type mismatch"	docs/DESIGN-control-runtime.md 27
+p389_x_unpack-pdlang	refused	a loadbang's `foo 3` into `unpack f f`: the static loadbang schedule does not model Pd's "unpack: type mismatch"	docs/DESIGN-control-runtime.md 27
+p389_x_value-libpd	refused	`[symbol2 pvb(` into `value pva`: the method that renames the box at run time is not lowered	docs/DESIGN-control-runtime.md 27
+p389_x_value-pdlang	refused	`[symbol2 pvb(` into `value pva`: the method that renames the box at run time is not lowered	docs/DESIGN-control-runtime.md 27

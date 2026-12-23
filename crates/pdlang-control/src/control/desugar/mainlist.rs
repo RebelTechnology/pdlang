@@ -136,11 +136,22 @@ struct Walk<'a> {
     /// Each `listbox` with its receive and send name.
     lists: Vec<(NodeId, Option<String>, Option<String>)>,
     sent: BTreeMap<(NodeId, OutletIdx), Sent>,
+    /// Whether a receive also gets the host's floats and bangs.
+    host: bool,
 }
 
 impl<'a> Walk<'a> {
+    /// The messages the patch sends itself.
+    fn without_host(patch: &'a Patch) -> Walk<'a> {
+        Walk {
+            host: false,
+            ..Walk::new(patch)
+        }
+    }
+
     fn new(patch: &'a Patch) -> Walk<'a> {
         let mut w = Walk {
+            host: true,
             patch,
             into: HashMap::new(),
             feeds: HashMap::new(),
@@ -209,7 +220,8 @@ impl<'a> Walk<'a> {
 
     /// The messages sent to the receive name `name`: a float or a bang (the host's), and what the patch sends.
     fn named(&mut self, name: &str) -> Sent {
-        let mut all = Sent::of([Shape::numbers(0), Shape::numbers(1)]);
+        let host = [Shape::numbers(0), Shape::numbers(1)];
+        let mut all = Sent::of(host.into_iter().filter(|_| self.host));
         let mut feeds = self.feeds.get(name).cloned().unwrap_or_default();
         feeds.extend(&self.any_feeds);
         for f in feeds {
@@ -319,11 +331,28 @@ impl<'a> Walk<'a> {
             }
             "symbol" | "makefilename" => Sent::of([Shape::word("symbol")]),
             "loadbang" | "bang" | "b" | "metro" | "delay" | "del" => Sent::of([Shape::numbers(0)]),
-            "sel" | "select" => float_or_bang(),
+            // A match is a bang; the last outlet sends on the float or symbol nothing matched (src/x_connective.c
+            // `sel1_float`, `sel2_symbol`, ...), for a list its first atom.
+            "sel" | "select" if o.index() < n.args.len().max(1) => Sent::of([Shape::numbers(0)]),
+            "sel" | "select" => {
+                let took = self.arrive(src, 0);
+                let mut all = took.map(|s| match (&s.word, s.syms.first()) {
+                    (None, Some(false)) => Some(Shape::numbers(1)),
+                    (None, Some(true)) => Some(Shape::word("symbol")),
+                    (Some(w), _) if w == "symbol" => Some(s.clone()),
+                    _ => None,
+                });
+                all.unknown = false;
+                if took.unknown {
+                    all.shapes.insert(Shape::numbers(1));
+                }
+                all
+            }
+            "bng" | "until" | "threshold~" => float_or_bang(),
             _ => match super::super::ext::ext_class(&n.name) {
                 Some(c) => self.ext_sends(c, n, o.index()),
                 None if passes_anything(n) => Sent::unknown(),
-                None => float_or_bang(),
+                None => float(),
             },
         }
     }
@@ -553,7 +582,11 @@ fn route_sends(n: &Node, o: usize, took: &Sent) -> Sent {
         None => took.map(|s| {
             let gone = match &s.word {
                 Some(w) => named(w),
-                None => named("list") || (s.syms.len() == 1 && named("float")),
+                None => {
+                    named("list")
+                        || (s.syms.len() == 1 && named("float"))
+                        || (s.syms.is_empty() && named("bang"))
+                }
             };
             (!gone).then(|| s.clone())
         }),
@@ -728,8 +761,337 @@ fn has_route(patch: &Patch, e: &Edge) -> bool {
 ///
 /// A source that sends single floats and bangs only, or whose class the walk does not follow, keeps its edge alone. A
 /// patch with no such edge, and hvcc mode, is returned unchanged.
+///
+/// Before that, a message an inlet of a control class has no method for becomes Pd's post ([`post_unknown_messages`]).
 pub(crate) fn spread_main_lists(patch: &Patch) -> Patch {
-    spread_lists(patch, &main_list_inlets)
+    spread_lists(&post_unknown_messages(patch), &main_list_inlets)
+}
+
+/// What an inlet past the main one of a control class takes in Pd; anything else is `inlet_wrong`'s post
+/// (src/m_obj.c:84-88).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Takes {
+    /// `floatinlet_new`: a float. A list of two or more atoms is posted too (`inlet_list`).
+    Float,
+    /// `inlet_new(.., "float", "ft1")`: a float, or a list, whose first atom is the method's argument.
+    FloatMethod,
+    /// As `FloatMethod`, where the box's own lowering takes a list's first atom (`expr`'s `$f2`).
+    FloatProxy,
+    /// `inlet_new(.., "bang", "bang2")`: a bang.
+    Bang,
+    /// An inlet of another type (a symbol's, a pointer's): not read here.
+    Other,
+}
+
+/// The selectors the main inlet of a control class has a method for, `symbol` apart.
+#[derive(Clone, Copy, Debug)]
+enum Methods {
+    Of(&'static [&'static str]),
+    /// `class_addanything`: all of them.
+    Any,
+    /// A `tgl`'s ([`iemmeth::pd_post`]).
+    Tgl,
+}
+
+/// Where a message a control class's inlet does not take as it came goes from the hidden `route`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum To {
+    /// Into the inlet.
+    On,
+    /// A list's first atom into the inlet.
+    First,
+    /// A post of this line.
+    Post(String),
+    /// A post of this line, then a bang into the inlet.
+    PostBang(String),
+    /// A message box of this text into the inlet.
+    Send(&'static str),
+}
+
+/// A control class whose lowering does not check a message's selector itself.
+struct Checked<'a> {
+    /// Pd's class name.
+    class: &'a str,
+    methods: Methods,
+    /// What `symbol abc` does at the main inlet; `None` posts as any other word.
+    symbol: Option<To>,
+    /// The inlets 1.., in order.
+    more: Vec<Takes>,
+}
+
+/// The type letter of the variable `$<letter><k + 1>` in the text of an `expr` (`f`, `i`, `s`, ...); `None` where the
+/// text does not read the inlet.
+fn expr_var(n: &Node, k: usize) -> Option<char> {
+    let args = n.args.iter().filter_map(|a| match a {
+        Arg::Sym(s) => Some(s),
+        Arg::Num(_) => None,
+    });
+    let num = (k + 1).to_string();
+    n.body.iter().chain(args).find_map(|t| {
+        t.split('$').skip(1).find_map(|v| {
+            let c = v.chars().next().filter(char::is_ascii_alphabetic)?;
+            let rest = v[1..].strip_prefix(num.as_str())?;
+            let whole = !rest.starts_with(|c: char| c.is_ascii_digit());
+            whole.then_some(c.to_ascii_lowercase())
+        })
+    })
+}
+
+/// The inlets and methods of `n`, from Pd's class setup (src/x_arithmetic.c, x_connective.c, x_time.c, x_misc.c,
+/// x_midi.c, x_acoustics.c, x_vexp_if.c); `None` for a class not read here (`float`, `int`, `select`, `pack`, ... post
+/// in their own lowering).
+fn checked_class(n: &Node) -> Option<Checked<'_>> {
+    use Takes::*;
+    if n.kind != NodeKind::Object {
+        return None;
+    }
+    let of = |class, methods, more: &[Takes]| {
+        Some(Checked {
+            class,
+            methods: Methods::Of(methods),
+            symbol: None,
+            more: more.to_vec(),
+        })
+    };
+    match n.name.as_str() {
+        c @ ("+" | "-" | "*" | "/" | "pow" | "log" | "max" | "min" | "==" | "!=" | ">" | "<"
+        | ">=" | "<=" | "&" | "&&" | "|" | "||" | "<<" | ">>" | "%" | "mod" | "div"
+        | "atan2") => of(c, &[], &[Float]),
+        c @ ("mtof" | "ftom" | "powtodb" | "dbtopow" | "rmstodb" | "dbtorms" | "sqrt" | "sin"
+        | "cos" | "tan" | "atan" | "exp" | "abs" | "wrap") => of(c, &[], &[]),
+        "clip" => of("clip", &[], &[Float, Float]),
+        "swap" | "fswap" => of("swap", &[], &[Float]),
+        "moses" => of("moses", &[], &[Float]),
+        "change" => of("change", &["set"], &[]),
+        "random" => of("random", &["seed"], &[Float]),
+        "metro" => of("metro", &["stop", "ft1", "tempo"], &[FloatMethod]),
+        "delay" | "del" => of("delay", &["stop", "ft1", "tempo"], &[FloatMethod]),
+        "line" => of("line", &["stop", "set", "ft1"], &[FloatMethod, Float]),
+        "timer" => of("timer", &["bang2", "tempo"], &[Bang]),
+        "makenote" => of("makenote", &["stop", "clear"], &[Float, Float]),
+        "stripnote" => of("stripnote", &[], &[Float]),
+        "poly" => of("poly", &["stop", "clear", "resize", "steal"], &[Float]),
+        "bag" => of("bag", &["flush", "clear", "count", "unique"], &[Float]),
+        "value" | "v" => of("value", &["symbol2", "send"], &[]),
+        "spigot" => Some(Checked {
+            class: "spigot",
+            methods: Methods::Any,
+            symbol: Some(To::On),
+            more: vec![Float],
+        }),
+        "tgl" => Some(Checked {
+            class: "tgl",
+            methods: Methods::Tgl,
+            symbol: None,
+            more: Vec::new(),
+        }),
+        // `pipe_new` (src/x_time.c:437-515): a slot per argument but the last, the delay. The list method reads a
+        // symbol in a float slot as 0 (`atom_getfloat`).
+        "pipe" => {
+            let slot = |a: &Arg| match a {
+                Arg::Sym(s) if s.starts_with(['s', 'p']) => Other,
+                _ => Float,
+            };
+            let slots = &n.args[..n.args.len().saturating_sub(1)];
+            let first = slots.first().map_or(Float, slot);
+            Some(Checked {
+                class: "pipe",
+                methods: Methods::Of(&["flush", "clear"]),
+                symbol: Some(if first == Float {
+                    To::Send("0")
+                } else {
+                    To::On
+                }),
+                more: slots.iter().skip(1).map(slot).chain([Float]).collect(),
+            })
+        }
+        // `expr_new` and `expr_list` (src/x_vexp_if.c:70-94, 357-384): a symbol for a number variable is posted and
+        // the expression evaluated all the same.
+        "expr" => {
+            let last = (1..100).rev().find(|k| expr_var(n, *k).is_some());
+            let inlet = |k| match expr_var(n, k) {
+                Some('f' | 'i') => FloatProxy,
+                None => Float,
+                Some(_) => Other,
+            };
+            Some(Checked {
+                class: "expr",
+                methods: Methods::Of(&["version"]),
+                symbol: Some(match expr_var(n, 0) {
+                    Some('f' | 'i') => To::PostBang("expr: type mismatch for inlet 1".into()),
+                    None => To::Send("bang"),
+                    Some(_) => To::On,
+                }),
+                more: (1..=last.unwrap_or(0)).map(inlet).collect(),
+            })
+        }
+        _ => None,
+    }
+}
+
+impl Checked<'_> {
+    /// Where word `w` into the main inlet goes.
+    fn main(&self, w: &str) -> To {
+        let known = match self.methods {
+            _ if w == "symbol" => false,
+            Methods::Of(m) => m.contains(&w),
+            Methods::Any => true,
+            Methods::Tgl => iemmeth::pd_post("tgl", &[w.to_string()])
+                .is_none_or(|line| !line.contains("no method")),
+        };
+        match &self.symbol {
+            Some(to) if w == "symbol" => to.clone(),
+            _ if known => To::On,
+            _ => To::Post(format!("{}: no method for '{w}'", self.class)),
+        }
+    }
+
+    /// The selectors of the hidden `route` in front of inlet `k`, each with where it goes, for a source that may send
+    /// `sent`, and a bang if `bang` says so; none for a source all of whose messages the inlet takes.
+    fn routed(&self, k: usize, sent: &Sent, bang: impl FnOnce() -> bool) -> Vec<(String, To)> {
+        if k == 0 {
+            let to = sent.words().into_iter().map(|w| (w, self.main(w)));
+            let to: Vec<_> = to
+                .filter(|(_, to)| *to != To::On)
+                .map(|(w, to)| (w.to_string(), to))
+                .collect();
+            // The queue and the timed schedule post `delay`'s line for `symbol` themselves.
+            if self.class == "delay" && to.iter().all(|(w, _)| w == "symbol") {
+                return Vec::new();
+            }
+            return to;
+        }
+        let Some(takes) = self.more.get(k - 1).filter(|t| **t != Takes::Other) else {
+            return Vec::new();
+        };
+        let ty = match takes {
+            Takes::Bang => "bang",
+            _ => "float",
+        };
+        let post = |w: &str| {
+            let line = format!("inlet: expected '{ty}' but got '{w}'");
+            (w.to_string(), To::Post(line))
+        };
+        let mut to = Vec::new();
+        match takes {
+            Takes::Bang => {
+                let atoms = |s: &Shape| s.word.is_none() && !s.syms.is_empty();
+                if sent.shapes.iter().any(atoms) {
+                    to.extend([post("float"), post("list")]);
+                }
+            }
+            // `list` takes a float too, unless `float` is named.
+            Takes::Float if sent.has_list() => {
+                to.extend([("float".to_string(), To::On), post("list")]);
+            }
+            Takes::FloatMethod if sent.has_list() => {
+                to.extend([("float", To::On), ("list", To::First)].map(|(w, t)| (w.into(), t)));
+            }
+            _ => {}
+        }
+        if *takes != Takes::Bang && sent.has_bang() && bang() {
+            to.push(post("bang"));
+        }
+        to.extend(sent.words().into_iter().map(post));
+        to
+    }
+}
+
+/// libpd / pdlang mode: a message an inlet of a [`checked_class`] has no method for is Pd's console line and nothing
+/// else. A hidden `[route <those selectors>]` takes the edge's place in the fan-out and sends each into a post
+/// ([`Checked::routed`]), every other message on as it came. An edge whose source sends only what the inlet takes, as
+/// far as [`Walk`] knows, stays; so does a host's bang into a float inlet, which changes nothing there.
+fn post_unknown_messages(patch: &Patch) -> Patch {
+    if patch.compat.rules().signal_inlet_rule() == SignalInletRule::Hvcc {
+        return patch.clone();
+    }
+    let mut walk: Option<Walk> = None;
+    let mut own: Option<Walk> = None;
+    let mut todo: Vec<(&Edge, Vec<(String, To)>)> = Vec::new();
+    for e in &patch.edges {
+        let Some(c) = patch.node(e.dst_node).and_then(checked_class) else {
+            continue;
+        };
+        let sig = |s: &Node| is_signal_obj(s) && !ctl_outlet_class(patch, s);
+        if patch.node(e.src_node).is_some_and(sig) {
+            continue;
+        }
+        let sent = walk
+            .get_or_insert_with(|| Walk::new(patch))
+            .sent(e.src_node, e.src_outlet);
+        let bang = || {
+            own.get_or_insert_with(|| Walk::without_host(patch))
+                .sent(e.src_node, e.src_outlet)
+                .has_bang()
+        };
+        let to = c.routed(e.dst_inlet.index(), &sent, bang);
+        if !to.is_empty() {
+            todo.push((e, to));
+        }
+    }
+    let mut p = patch.clone();
+    let wire = |p: &mut Patch, (src_node, o): (NodeId, usize), dst_node, dst_inlet| {
+        p.edges.push(Edge {
+            src_node,
+            src_outlet: OutletIdx::new(o),
+            dst_node,
+            dst_inlet,
+        });
+    };
+    let main = InletIdx::new(0);
+    for (e, to) in todo {
+        let nest = patch.nesting.get(&e.dst_node).cloned();
+        let object = |p: &mut Patch, kind, name: &str, args: &[&str], body: &[&str]| {
+            let index = past_last(p);
+            p.nodes.push(Node {
+                index,
+                kind,
+                name: name.to_string(),
+                args: args.iter().map(|a| Arg::Sym(a.to_string())).collect(),
+                body: body.iter().map(|t| t.to_string()).collect(),
+            });
+            if let Some(m) = nest {
+                p.nesting.insert(index, m);
+            }
+            index
+        };
+        let words: Vec<&str> = to.iter().map(|(w, _)| w.as_str()).collect();
+        let route = object(&mut p, NodeKind::Object, "route", &words, &[]);
+        let at = p.edges.iter().position(|x| x == e).expect("the edge");
+        p.edges[at].dst_node = route;
+        p.edges[at].dst_inlet = main;
+        let inlet = (e.dst_node, e.dst_inlet);
+        wire(&mut p, (route, to.len()), inlet.0, inlet.1);
+        for (o, (_, to)) in to.iter().enumerate() {
+            match to {
+                To::On => wire(&mut p, (route, o), inlet.0, inlet.1),
+                To::First => {
+                    let u = object(&mut p, NodeKind::Object, "unpack", &["f"], &[]);
+                    wire(&mut p, (route, o), u, main);
+                    wire(&mut p, (u, 0), inlet.0, inlet.1);
+                }
+                To::Send(text) => {
+                    let m = object(&mut p, NodeKind::Placeholder, "msg", &[], &[text]);
+                    wire(&mut p, (route, o), m, main);
+                    wire(&mut p, (m, 0), inlet.0, inlet.1);
+                }
+                To::Post(line) => {
+                    let next = past_last(&p);
+                    wire(&mut p, (route, o), next, main);
+                    add_post_line(&mut p, nest, next, line);
+                }
+                To::PostBang(line) => {
+                    let t = object(&mut p, NodeKind::Object, "t", &["b", "b"], &[]);
+                    wire(&mut p, (route, o), t, main);
+                    wire(&mut p, (t, 0), inlet.0, inlet.1);
+                    let next = past_last(&p);
+                    wire(&mut p, (t, 1), next, main);
+                    add_post_line(&mut p, nest, next, line);
+                }
+            }
+        }
+    }
+    p
 }
 
 /// [`spread_main_lists`] over the boxes to which `inlets` gives an inlet count.

@@ -2031,12 +2031,46 @@ As built and measured:
    Not exact in the console alone, audio and prints being Pd's: a symbol that only some of a source's lists have at a
    place (`list foo 3, 4` into `swap`) posts `unpack: type mismatch` for Pd's `swap: no method for 'symbol'`.
 
-   Two neighbours this pass does not touch, silently wrong: a word with atoms from a source that sends no list (`foo 200,
-   1` into `metro`, which Pd answers with a post and pdlang takes as a float), and a list into an inlet 1 (`2 60` into
-   `swap`'s, where Pd posts `inlet: expected 'float' but got 'list'` and pdlang stores the 2).
+   **A message a control class has no method for** is Pd's console line and nothing else (`post_unknown_messages`, the
+   first half of `spread_main_lists`). A hidden `route` of the selectors the source may send and the inlet does not take
+   stands in the edge's place and leads each to a post; its last outlet passes every other message on. `checked_class` is
+   the table of the classes, their methods and their inlets' types. Four rules:
+   - The main inlet posts `<class>: no method for '<selector>'` (src/m_class.c `pd_defaultanything`).
+   - A float inlet made by `floatinlet_new` posts `inlet: expected 'float' but got '<selector>'` (src/m_obj.c
+     `inlet_wrong`), for a list and a bang too. One that calls a method (`ft1` of `metro`, `delay` and `line`) takes a
+     list's first atom. `timer`'s takes a bang alone.
+   - A symbol runs the list method of two classes: `pipe`'s float slot reads it as 0, and `expr` posts `expr: type
+     mismatch for inlet 1` and evaluates.
+   - A bang the host may send into a float inlet gets no post, so that a plain receive costs no box; `delay`'s own
+     lowering posts `symbol`, so an edge that brings no other word stays.
 
-   Rows: tests/cases/mainlist.mk (`p387_*`, `p388_*`) and tests/cases/mainsig.mk `pms_k_list` .. `pms_r_pack`; unit
-   tests: `desugar/mainlist_tests.rs` and `lower/sigexpr/inlets_tests.rs`.
+   Measured vs libpd in both pd modes, each cell through a message box, a `[t a]` and a loadbang with no receive in the
+   patch (`exact` = audio, prints and posts; `-` = the box has no such inlet or it is not of this kind):
+
+   | Class | `foo 3` | `symbol abc` | inlet 1: `2 60` | inlet 1: `foo 3` | inlet 1: `symbol abc` | inlet 1: bang |
+   |---|---|---|---|---|---|---|
+   | binops, `clip`, `swap`, `moses`, `random`, `spigot` | exact | exact | exact | exact | exact | exact |
+   | `metro`, `delay`, `line`, `timer`, `pipe`, `expr` | exact | exact | exact | exact | exact | exact |
+   | `makenote`, `stripnote`, `poly`, `bag` | exact | exact | exact | exact | exact | exact |
+   | `float`, `int`, `pack` | exact | exact | exact | exact | exact | exact |
+   | unary maths, `change`, `value`, `tgl` | exact | exact | - | - | - | - |
+   | `select` | exact | exact | exact (1) | exact (1) | exact (1) | exact (1) |
+   | `unpack` | exact (2) | exact (2) | - | - | - | - |
+
+   (1), (2): refused where a loadbang alone fires the box, as the run-time queue has the post and the static schedule does
+   not: "... into the right inlet of `sel` is not modelled by the static loadbang schedule", "a message into `unpack` with
+   an atom of another type than its slot".
+
+   Not exact:
+   - A word the walk does not know, such as `list foo 3` through `list trim`: the box takes the word's atoms as before.
+     `metro` starts on the 3, `+` prints 4; `swap` refuses it by name.
+   - `value`'s `symbol2` (renames the box) and `send`: refused by name from a loadbang; from a host receive the
+     `unsent-receive` warning carries the same text and the receive never fires.
+   - In the console alone: a one-symbol list into a float inlet (`symbol abc` through `[t l]`) posts `got 'symbol'` for
+     Pd's `got 'list'`, and into `metro`'s right inlet for Pd's `bad arguments for message 'ft1' to object 'metro'`.
+
+   Rows: tests/cases/mainlist.mk (`p387_*`, `p388_*`), tests/cases/ctlwords.mk (`p389_*`) and tests/cases/mainsig.mk
+   `pms_k_list` .. `pms_r_pack`; unit tests: `desugar/mainlist_tests.rs` and `lower/sigexpr/inlets_tests.rs`.
 
 ## 28. Run-time control into the signal graph without a host parameter; every control binop / unop on the run-time queue
 

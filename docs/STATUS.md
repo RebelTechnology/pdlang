@@ -450,6 +450,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A list into the main inlet of a signal binop, `dac~`, `log~`, oscillator, filter, `fft~` or `tabread4~`, spread as Pd's `obj_list` (pd modes) | PASS |
 | A list into the main inlet of `expr~`, `fexpr~`, `swap`, `int`, `moses` or `metro`, a bang beside it included, as Pd's `obj_list` (pd modes) | PASS |
 | A list into the main inlet of a cyclone comparison (`>~` ...), spread over its two inlets (pd modes) | PASS |
+| A word, symbol, list or bang a control box's inlet has no method for: Pd's console line and nothing else (pd modes) | PASS |
+| That word out of `list trim`, which the compiler does not know: `metro` or `+` takes its atoms (pd modes) | FAIL trace |
 | `metro`'s `tempo`, or a method of `fexpr~`, beside a list from one source (pd modes) | refused |
 | A list into `threshold~`'s main inlet; one source's `clear` and list into `lop~`, `set` and list into `slop~` or `tabread4~` (pd modes) | refused |
 | A one-float list (`[list 0.5(`, `[t l]`, `[list append]`) into any inlet of a signal object is that float, static, timed and queue (libpd / pdlang) | PASS |

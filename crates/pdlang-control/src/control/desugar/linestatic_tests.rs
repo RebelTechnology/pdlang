@@ -376,10 +376,19 @@ fn a_print_a_grain_tick_reaches_prints_each_ticks_value() {
 #[test]
 fn a_message_pd_has_no_method_for_and_a_long_ramp_are_refused() {
     for mode in PD_MODES {
-        for msg in ["bang", "foo", "set", "1 foo"] {
+        for msg in ["bang", "set", "1 foo"] {
             let e = lifted(&pt(&chain("0 10", msg), mode)).expect_err("refused");
             assert!(e.text().contains(LINE_MSG_REFUSAL), "{}: {}", msg, e);
         }
+        // A selector `line` has no method for is Pd's post, and no value reaches the `sig~`.
+        let plan = static_plan(&pt(&chain("0 10", "foo"), mode));
+        let post = ["line:", "no", "method", "for", "'foo'"].map(|w| MAtom::Sym(w.to_string()));
+        let post = CtlOp::Print {
+            label: "error".to_string(),
+            atoms: post.to_vec(),
+        };
+        assert_eq!(plan.root_ops, [post], "{mode:?}");
+        assert!(plan.dispatches.is_empty(), "{mode:?}");
         // 50 s at a 10 ms grain: 5000 ticks, more than the schedule's 4096 dispatches; the public build names the
         // limit too (not the first build's class refusal).
         let p = pt(&chain("0 10", "0 \\, 1 50000"), mode);

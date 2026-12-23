@@ -152,10 +152,18 @@ fn a_control_expr_reads_and_stores_the_name() {
 
 #[test]
 fn a_message_the_schedule_does_not_model_keeps_the_queue_and_its_text() {
-    // A symbol into the box: the static schedule refuses it, the queue refuses it with its own text.
-    let body = CHAIN.replace("#X msg 0 0 0.5;", "#X msg 0 0 symbol foo;");
+    // The rename method into the box: the static schedule refuses it, the queue refuses it with its own text.
+    let body = CHAIN.replace("#X msg 0 0 0.5;", "#X msg 0 0 symbol2 foo;");
     for m in PD_MODES {
         let e = refused(ControlPlan::build(&pt(&body, m)));
         assert!(e.contains(PD_VALUE_SYMBOL_REFUSAL), "{:?}: {}", m, e);
+    }
+    // A symbol, which the class has no method for, is Pd's post; the value stays 0.
+    let body = CHAIN.replace("#X msg 0 0 0.5;", "#X msg 0 0 symbol foo;");
+    for m in PD_MODES {
+        let words = ["value:", "no", "method", "for", "'symbol'"];
+        let words = words.map(|w| format!("{:?}", MAtom::Sym(w.to_string())));
+        let want = [format!("error: {}", words.join(" ")), "rd: 0".to_string()];
+        assert_eq!(prints(&plan(&pt(&body, m))), want, "{m:?}");
     }
 }
