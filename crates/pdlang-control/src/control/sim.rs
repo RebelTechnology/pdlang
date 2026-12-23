@@ -665,7 +665,7 @@ impl<'a> Sim<'a> {
             _ => None,
         }
         .filter(|_| self.patch.compat.rules().kernels() == Kernels::Pd);
-        let mut posted: Vec<usize> = Vec::new();
+        let mut posted: Vec<NodeId> = Vec::new();
         for (d, di) in dsts {
             if bang {
                 if let Some((org, class)) = self.pd_no_bang_entry(src, d, di) {
@@ -685,10 +685,7 @@ impl<'a> Sim<'a> {
                     posted.push(org);
                     let pipe = self.patch.nodes.iter().find(|x| {
                         x.name == "pipe"
-                            && self
-                                .syn_origin
-                                .get(&x.index)
-                                .is_some_and(|o| o.0 == NodeId::from_untyped(org))
+                            && self.syn_origin.get(&x.index).is_some_and(|o| o.0 == org)
                     });
                     let pipe = pipe
                         .ok_or_else(|| cerr::<Diag>(dn, "makenote without its pipe (internal)"))?;
@@ -4948,7 +4945,7 @@ impl<'a> Sim<'a> {
         src: NodeId,
         dst: NodeId,
         inlet: InletIdx,
-    ) -> Option<(usize, &'static str)> {
+    ) -> Option<(NodeId, &'static str)> {
         let d = self.node(dst).ok()?;
         let (org, class, entry) = match self.syn_origin.get(&dst) {
             Some((org, c)) => (*org, c.as_str(), Some(d.name.as_str())),
@@ -4961,7 +4958,7 @@ impl<'a> Sim<'a> {
         PD_NO_BANG_CLASSES
             .iter()
             .find(|(c, e)| *c == class && *e == entry)
-            .map(|(c, _)| (org.untyped(), *c))
+            .map(|(c, _)| (org, *c))
     }
 
     /// Pd's post for a bang into a box of `class`, which has no bang method ([`pd_bang_post_words`]), as an `error`

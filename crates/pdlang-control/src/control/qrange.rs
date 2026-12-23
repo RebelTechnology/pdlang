@@ -188,7 +188,7 @@ fn bin_r(op: BinOp, a: &R, b: &R) -> R {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum RQ {
     Local(u32),
-    Cell(u32),
+    Cell(CellId),
 }
 
 /// One fresh vector being generated whose statements are to run right after its caller's statements before it: a
@@ -238,7 +238,7 @@ thread_local! {
     static FRAMES: RefCell<Vec<RFrame>> = const { RefCell::new(Vec::new()) };
     /// `QSim::fixed_cell`'s answers by cell while [`FRAMES`] holds frames of one simulator ([`fixed_memo`]); emptied
     /// when its first frame is pushed and when its last is popped.
-    static FIXED: RefCell<FxMap<u32, Option<R>>> = RefCell::new(FxMap::default());
+    static FIXED: RefCell<FxMap<CellId, Option<R>>> = RefCell::new(FxMap::default());
     /// [`Res::memo`] and [`Res::mw`] between questions, empty: a question reuses their storage rather than growing
     /// new maps.
     static MAPS: RefCell<(FxMap<MemoKey, Sub>, FxMap<MwKey, bool>)> =
@@ -286,7 +286,7 @@ fn count(stmts: u64, fixed: u64) {
 /// does not exist yet (`exists` false) is never kept.
 pub(super) fn fixed_memo(
     sim: usize,
-    c: u32,
+    c: CellId,
     exists: bool,
     f: impl FnOnce() -> Option<R>,
 ) -> Option<R> {
@@ -384,7 +384,7 @@ enum Fx<'s> {
     /// No cell (and no local) changes.
     None,
     /// Only this cell may change (a `Store` is read by value, not through this).
-    Writes(u32),
+    Writes(CellId),
     /// Some cell this module does not follow may change.
     Any,
     If(&'s [QStmt], &'s [QStmt]),
@@ -393,9 +393,9 @@ enum Fx<'s> {
 
 fn fx(s: &QStmt) -> Fx<'_> {
     match s {
-        QStmt::Let(_, QE::Rand(c) | QE::PdRand(c) | QE::PdArrRand(c)) => Fx::Writes((*c).untyped()),
+        QStmt::Let(_, QE::Rand(c) | QE::PdRand(c) | QE::PdArrRand(c)) => Fx::Writes(*c),
         QStmt::Let(..) => Fx::None,
-        QStmt::Store(c, _) => Fx::Writes((*c).untyped()),
+        QStmt::Store(c, _) => Fx::Writes(*c),
         QStmt::If(_, a, b) => Fx::If(a, b),
         QStmt::Call { proc, args } => Fx::Call(*proc, args),
         // Output and the delays' own state (a scheduled message runs later, never inside this one).
@@ -416,7 +416,7 @@ pub(super) fn wsum(body: &[QStmt], procs: &[WSum]) -> WSum {
             match fx(s) {
                 Fx::None => {}
                 Fx::Writes(c) => {
-                    w.cells.insert(CellId::from_untyped(c));
+                    w.cells.insert(c);
                 }
                 Fx::Any => w.any = true,
                 Fx::If(a, c) => {
@@ -502,7 +502,7 @@ type FxMap<K, V> = HashMap<K, V, std::hash::BuildHasherDefault<FxHasher>>;
 type MemoKey = (bool, u32, usize, usize, u64, usize);
 
 /// [`Res::mw`]'s key: (a sequence's address and length, the cell).
-type MwKey = (usize, usize, u32);
+type MwKey = (usize, usize, CellId);
 
 /// Answers questions about the values of the code before a point.
 pub(super) struct Res<'a> {
@@ -510,7 +510,7 @@ pub(super) struct Res<'a> {
     procs: &'a [QProc],
     wr: &'a [WSum],
     /// The value of a cell no message ever changes (`QSim::fixed_cell`): what a cell holds where no store precedes.
-    fixed: &'a dyn Fn(u32) -> Option<R>,
+    fixed: &'a dyn Fn(CellId) -> Option<R>,
     /// The answers given across each proc frame (frame index, question, answer).
     pub(super) log: Vec<(usize, RQ, R)>,
     /// How many definitions the current question is nested in ([`Res::expr`]).
@@ -552,7 +552,7 @@ impl<'a> Res<'a> {
         }
     }
 
-    fn may_write(&mut self, b: &[QStmt], c: u32) -> bool {
+    fn may_write(&mut self, b: &[QStmt], c: CellId) -> bool {
         let key = (b.as_ptr() as usize, b.len(), c);
         if let Some(w) = self.mw.get(&key) {
             return *w;
@@ -569,7 +569,7 @@ impl<'a> Res<'a> {
                 Fx::Call(p, _) => self
                     .wr
                     .get(p as usize)
-                    .is_none_or(|w| w.any || w.cells.contains(&CellId::from_untyped(c))),
+                    .is_none_or(|w| w.any || w.cells.contains(&c)),
             };
             if w {
                 break;
@@ -622,10 +622,10 @@ impl<'a> Res<'a> {
         r
     }
 
-    fn cell(&mut self, c: u32, pre: &[QStmt], up: &Up) -> R {
+    fn cell(&mut self, c: CellId, pre: &[QStmt], up: &Up) -> R {
         let key = (
             true,
-            c,
+            c.get(),
             pre.as_ptr() as usize,
             pre.len(),
             uid(up),
@@ -700,7 +700,7 @@ impl<'a> Res<'a> {
 
     fn expr_in(&mut self, e: &QE, pre: &[QStmt], up: &Up) -> R {
         match e {
-            QE::Load(c) => self.cell((*c).untyped(), pre, up),
+            QE::Load(c) => self.cell(*c, pre, up),
             QE::Bin(op, a, b) => {
                 let (a, b) = (self.val(a, pre, up), self.val(b, pre, up));
                 bin_r(*op, &a, &b)
@@ -728,7 +728,7 @@ impl<'a> Res<'a> {
             // Pd's draw: an integer below its range `x_f` (the cell after the state; `pd_random_range`: `trunc(x_f)`
             // for `1 <= x_f < 2^31`, else 1)
             QE::PdRand(c) => {
-                let f = self.cell((*c).untyped() + 1, pre, up).iv;
+                let f = self.cell(c.offset(1), pre, up).iv;
                 // (a NaN range is 1, at or below every other)
                 let top = if f.empty() || f.hi < 1.0 {
                     1.0
@@ -743,7 +743,7 @@ impl<'a> Res<'a> {
     }
 
     /// The set of cell `c`'s value after `pre` (continuing at `up`).
-    fn cell_in(&mut self, c: u32, pre: &[QStmt], up: &Up) -> R {
+    fn cell_in(&mut self, c: CellId, pre: &[QStmt], up: &Up) -> R {
         // a cell no message changes holds its creation value wherever it is read
         if let Some(r) = (self.fixed)(c) {
             return r;
@@ -759,7 +759,7 @@ impl<'a> Res<'a> {
         }
     }
 
-    fn cell_up(&mut self, c: u32, up: &Up) -> R {
+    fn cell_up(&mut self, c: CellId, up: &Up) -> R {
         match *up {
             Up::None => R::TOP,
             Up::Seq(p, u) | Up::Call(_, p, u) => self.cell(c, p, u),
@@ -778,7 +778,7 @@ impl<'a> Res<'a> {
 
     /// Scan `pre` backward for the writes of cell `c` (the stores' values read at their own point, continuing at
     /// `up`); a write this module does not follow gives TOP on its path.
-    fn scan(&mut self, c: u32, pre: &[QStmt], up: &Up) -> Scan {
+    fn scan(&mut self, c: CellId, pre: &[QStmt], up: &Up) -> Scan {
         let mut acc: Option<R> = None;
         for i in (0..pre.len()).rev() {
             count(1, 0);
@@ -857,7 +857,7 @@ pub(super) fn ask(
     out: &Vec<QStmt>,
     q: RQ,
     memo: Option<&super::QMemo>,
-    fixed: &dyn Fn(u32) -> Option<R>,
+    fixed: &dyn Fn(CellId) -> Option<R>,
 ) -> (R, Vec<(usize, RQ, R)>) {
     FRAMES.with(|f| {
         let f = f.borrow();

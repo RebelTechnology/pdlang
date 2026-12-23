@@ -1,6 +1,6 @@
 # DESIGN — index newtypes (`NodeId`, `InletIdx`, `OutletIdx`, `CellId`)
 
-Status: a census, the types and a build order; steps 1 (the types), 2 (`OutletIdx`), 3 (`InletIdx`), 4 (`CellId`) and 5 (the `NodeId` flip) are built, and of the node propagation steps 6a (the front end, with the readers of its places map), 6b (the codegen pipeline and the driver), 7 (control's schedule, less the declarations its maps share with the simulators and codegen), 8 (`control/desugar.rs`), 9 (`control/desugar/`), 10 (control's simulators, with the schedule's maps they take whole), 11 (control's libraries, `ext.rs` / `ext_q.rs` among them), 12 (`lower/resolve.rs`), 13 (`lower/eval*`, `lower/sigexpr*`, `lower/filters.rs`, `lower/switch.rs`) and 14 (`lower/unit*`, `lower/delay*`) (section 3), and of step 15's seams 15a (`ControlPlan`'s `line~`, `phasor~`, `osc~` and `sig~` lists and `SigCtl::snaps`), 15b (`QueuePlan`'s `osc_cells`, `phasor_nodes` and `phase_cells`), 15c (`QueuePlan`'s `vline_cells` and the `tab*` and `delr` cells), 15d (the driver's diagnostic placement), 15e (the control crate's internal node families), 15f (the delay DSP walk), 15g (`CtlOp`'s nodes), 15h (the timing bounds' cell maps), 15i (`QueuePlan`'s other node lists, the queue's node records, `gui_first` and `range_walk`'s interval maps), 15j (`no_host_input` with the host receiver lists, `recv_label`'s and `line_block`'s node, `ThrPlan::node`, the `[else/receiver]` cells) and 15k (`HostLess::recv`, `QSim::cell_of`'s key, `GuiBox::node`, `pd_bind_serial`'s node). Every place the compiler's Rust carries the index of
+Status: a census, the types and a build order; steps 1 (the types), 2 (`OutletIdx`), 3 (`InletIdx`), 4 (`CellId`) and 5 (the `NodeId` flip) are built, and of the node propagation steps 6a (the front end, with the readers of its places map), 6b (the codegen pipeline and the driver), 7 (control's schedule, less the declarations its maps share with the simulators and codegen), 8 (`control/desugar.rs`), 9 (`control/desugar/`), 10 (control's simulators, with the schedule's maps they take whole), 11 (control's libraries, `ext.rs` / `ext_q.rs` among them), 12 (`lower/resolve.rs`), 13 (`lower/eval*`, `lower/sigexpr*`, `lower/filters.rs`, `lower/switch.rs`) and 14 (`lower/unit*`, `lower/delay*`) (section 3), and of step 15's seams 15a (`ControlPlan`'s `line~`, `phasor~`, `osc~` and `sig~` lists and `SigCtl::snaps`), 15b (`QueuePlan`'s `osc_cells`, `phasor_nodes` and `phase_cells`), 15c (`QueuePlan`'s `vline_cells` and the `tab*` and `delr` cells), 15d (the driver's diagnostic placement), 15e (the control crate's internal node families), 15f (the delay DSP walk), 15g (`CtlOp`'s nodes), 15h (the timing bounds' cell maps), 15i (`QueuePlan`'s other node lists, the queue's node records, `gui_first` and `range_walk`'s interval maps), 15j (`no_host_input` with the host receiver lists, `recv_label`'s and `line_block`'s node, `ThrPlan::node`, the `[else/receiver]` cells), 15k (`HostLess::recv`, `QSim::cell_of`'s key, `GuiBox::node`, `pd_bind_serial`'s node) and 15l (the no-bang and `makenote` posts' box, the load-time name and `value` folds, the interval fold's cells). Every place the compiler's Rust carries the index of
 a node, an inlet, an outlet or a run-time queue cell as a bare `usize` / `u32` is counted below, by crate, by kind and
 by the shape that carries it, so that the four index newtypes of `docs/ARCHITECTURE.md` 3.2 row O16 (R1.4 entity ids,
 R2.4) can be built one behaviour-preserving step at a time. Measured on the tree of 2026-12-20.
@@ -1367,19 +1367,39 @@ bridge-script step is regenerated on a newer base rather than rebased: rerun the
    the base's count (4,677 passed, 9 ignored), `cargo clippy --all-targets` and `cargo fmt --check` clean, no allow
    added.
 
+   **Seam step 15l built** (the nodes and cells of the queue simulator's folds, with the posts both simulators share):
+   the box a bang has no method for (`pd_no_bang_box_q`, `Sim::pd_no_bang_entry`), `pd_makenote_method`'s box and the
+   simulators' lists of the boxes already posted for hold `NodeId`; so do the load-time name records
+   (`pd_load_name_folds`' walk, records and per-box counts) and the switches of `pd_value_folds`. `QSim::fold_cells`,
+   the interval fold (`RQ::Cell`, `Fx::Writes`, the write memo's key, the fixed-cell memo and the cell parameters of
+   `Res`) and `QSim::fixed_cell` hold `CellId`, a cell after another through `offset`. All by hand. `fixed_cell`, which
+   compared a box's cell with `c - 1` guarded by `c > 0`, computes the cell before `c` once, `None` for cell 0. No
+   sentinel reaches a typed declaration: the cell of an array box without cells (`u32::MAX`) is a `CellId` that no
+   statement names, so the interval fold never sees it. The records' nodes are sorted before use, and the maps keyed by
+   the new types are only looked up, or merged by a sum or a maximum per key, so a key's hash reaches no output.
+   `MemoKey` keeps its `u32`: it holds a local or a cell, told apart by its first field. The bridge
+   lines (base / after): `symvals.rs` 17 / 0, `qsim.rs` 9 / 8, `qrange.rs` 6 / 0, `sim.rs` 3 / 1, `msg.rs` 2 / 0.
+   Measured: the diff check with the bridges erased on both sides 341 diff lines in 5 files, the
+   declared types, `fixed_cell`'s compare, `offset` for `+ 1` and the conversions the types make needless.
+   The release irdiffs against the base in hvcc, libpd and pdlang mode `differing=0` (4,817, 6,787
+   and 6,747 comparisons), the error-text comparison 0 differing, 0 timeout and 0 panicking (28,671, 28,671 and 1,434
+   compiles), `cargo test` the base's count (4,688 passed, 9 ignored), `cargo clippy --all-targets` and `cargo fmt
+   --check` clean, no allow added.
+
    The seams left for step 15, crate-wide (`git grep -c 'from_untyped\b\|\.untyped()'` over `crates/` and `src/`, every
-   newtype's bridges, those passed as a function too): 233 lines in 62 files, 115 of them in 26 non-test files; 276 in
-   69 before step 15k. By the narrower pattern `from_untyped(\|\.untyped()`, which misses a bridge passed as a function,
-   the earlier counts: 299 before step 15j, 353 before step 15i, 420 before step 15h, 466 before step 15g, 517 before
-   step 15f, 579 before step 15e, 625 before step 15d, 638 before step 15c, 652 before step 15b, 666 before step 15a,
-   777 in 94 before step 6a. By crate the control crate 173, codegen 51, the front end 8 (`ids.rs` and its tests, the
-   bridge pair's own), the root crate 1, the driver none. The largest: `desugar/sigscalar_tests.rs` 22, `symvals.rs` 17,
-   `lower/resolve.rs` 13, `lower/eval.rs` 10, `qsim.rs` 9, `binop_var_tests.rs` 9, `clip_main_tests.rs` 8. The families
+   newtype's bridges, those passed as a function too): 204 lines in 59 files, 87 of them in 23 non-test files; 232 in 62
+   before step 15l, 276 in 69 before step 15k. By the narrower pattern `from_untyped(\|\.untyped()`, which misses a
+   bridge passed as a function, the earlier counts: 299 before step 15j, 353 before step 15i, 420 before step 15h, 466
+   before step 15g, 517 before step 15f, 579 before step 15e, 625 before step 15d, 638 before step 15c, 652 before step
+   15b, 666 before step 15a, 777 in 94 before step 6a. By crate the control crate 144, codegen 51, the front end 8
+   (`ids.rs` and its tests, the bridge pair's own), the root crate 1, the driver none. The largest:
+   `desugar/sigscalar_tests.rs` 22, `lower/resolve.rs` 13, `lower/eval.rs` 10, `binop_var_tests.rs` 9, `qsim.rs` 8,
+   `clip_main_tests.rs` 8. The families
    they meet: what codegen reads of control's plans (`region_switch_flag`, `pd_mtab_send_key`, `QueuePlan::mtabs`'
    cells), the static simulator's maps other files read (`Sim::expr_args`, `Sim::pd_lines`) and the timed plan's
-   `capped` list, the nodes both simulators take from `msg.rs` and `prims.rs` (`pd_makenote_method`,
-   `pd_array_random_boxes`), `expand_values`' skip set, the load-time fold records (`symvals.rs`), the interval fold's
-   cells (`qrange.rs`), the delay readers' node (`lower/abi.rs`), the node locals of `lower/eval.rs` and `tabsig.rs`,
+   `capped` list, the nodes both simulators take from `prims.rs` (`pd_array_random_boxes`), `expand_values`' skip set,
+   the queue's `LSlot::Cell` and `timer` units, the delay readers' node (`lower/abi.rs`), the node locals of
+   `lower/eval.rs` and `tabsig.rs`,
    the unit plans (`unit/region.rs`, `sigexpr.rs`), the filters' node in `Signal::CFilt` (`lower/resolve.rs`), and the
    tests' own integers. Those that
    reach `lower/build.rs`: of control's plans only `QueuePlan::mtabs`' cells, which it passes on as `u32` with no bridge,
