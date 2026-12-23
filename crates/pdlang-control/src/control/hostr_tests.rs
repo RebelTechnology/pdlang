@@ -23,7 +23,10 @@ fn which_receives_are_host_receivers() {
     let p = pp(
         "#X obj 0 0 r a;\n#X obj 0 0 print;\n#X obj 0 0 r a;\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n",
     );
-    assert_eq!(plain_host_recvs(&p), vec![(0, "a".to_string())]);
+    assert_eq!(
+        plain_host_recvs(&p),
+        vec![(NodeId::new(0), "a".to_string())]
+    );
     // no outgoing connection: hvcc removes the receive (HR03), so it is no host receiver
     let p = pp("#X obj 0 0 r a;\n#X obj 0 0 print;\n");
     assert!(names(&p).is_empty());

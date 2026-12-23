@@ -555,7 +555,7 @@ pub struct ControlPlan {
     /// its innermost cause). hvcc delivers a host message to such a receive; this plan exports no `pdlang_send`. One
     /// `warning:` per cause on the ctx ABI, quoting it (printed by the lowering, stderr only; the emitted module is
     /// unaffected). Empty on every queue plan.
-    pub no_host_input: Vec<(usize, String, pdlang_front::diag::Diag)>,
+    pub no_host_input: Vec<(NodeId, String, pdlang_front::diag::Diag)>,
     /// The signal -> control objects of a timed plan (`snapshot~`,
     /// `threshold~`); `None` on every other plan (unchanged IR).
     pub sigctl: Option<SigCtl>,

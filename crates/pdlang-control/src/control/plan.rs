@@ -83,10 +83,10 @@ fn unsent_queue_refuses(cause: &str) -> String {
 /// The `-Wunsent-receive` warning for receive `i` of `name` that never fires, `why` its parenthesis. A GUI's
 /// generated receive names the GUI box (desugar_gui's body tag).
 fn unsent_receive_warning(patch: &Patch, i: NodeId, name: &str, why: &str) -> super::Warning {
-    let (cls, at) = recv_label(patch, i.untyped());
+    let (cls, at) = recv_label(patch, i);
     super::Warning::new(
         super::warn::UNSENT_RECEIVE,
-        at.parse().ok().map(NodeId::from_untyped),
+        at.parse().ok().map(NodeId::new),
         format!(
             "control: `{}` (node {}): receive `{}` has no in-patch sender and is not lowered as a host receiver in \
              this patch {}, so it never fires",
@@ -101,7 +101,7 @@ fn unsent_receive_warning(patch: &Patch, i: NodeId, name: &str, why: &str) -> su
 /// patch, so a plan of the static family keeps them inert.
 fn unsent_recv_warnings(
     patch: &Patch,
-    hostless: &[(usize, String, bool)],
+    hostless: &[(NodeId, String, bool)],
     have: &[super::Warning],
     cause: &str,
 ) -> Vec<super::Warning> {
@@ -110,7 +110,7 @@ fn unsent_recv_warnings(
         .iter()
         .filter(|(_, _, sent)| !*sent)
         .filter_map(|(i, name, _)| {
-            let w = unsent_receive_warning(patch, NodeId::from_untyped(*i), name, &why);
+            let w = unsent_receive_warning(patch, *i, name, &why);
             let said = format!("receive `{}` ", name);
             let had = have.iter().any(|h| {
                 h.name == super::warn::UNSENT_RECEIVE && h.node == w.node && h.text.contains(&said)
@@ -315,7 +315,7 @@ impl ControlPlan {
             .rsplit_once("(node ")
             .and_then(|(_, n)| n.split_once(')'))
             .and_then(|(n, _)| n.parse().ok())
-            .map(NodeId::from_untyped);
+            .map(NodeId::new);
         let mut posts: Vec<&str> = Vec::new();
         for p in sig_posts.iter().flat_map(|p| p.posts.iter()) {
             if !posts.contains(&p.as_str()) {
@@ -712,7 +712,7 @@ impl ControlPlan {
         if patch.nodes.iter().any(|n| {
             n.kind == NodeKind::Object
                 && n.name == "line~"
-                && super::line_block(patch, n.index.untyped()).is_some()
+                && super::line_block(patch, n.index).is_some()
         }) {
             return tabw_queue_plan(patch);
         }
@@ -834,7 +834,7 @@ impl ControlPlan {
                     })
                 })
             } else {
-                match patch.node(NodeId::from_untyped(*first)) {
+                match patch.node(*first) {
                     Some(m) => midi_signal_plan(
                         patch,
                         m,
@@ -2449,7 +2449,7 @@ impl ControlPlan {
                     walk(patch, out, (t.index, OutletIdx::new(k)), t, labels, 0)?;
                 }
                 Some(ThrPlan {
-                    node: t.index.untyped(),
+                    node: t.index,
                     t_val,
                     t_deb,
                     r_val,

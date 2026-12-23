@@ -65,12 +65,12 @@ pub fn pd_line_nticks_at(ms: f32, sr: f64, b: LineBlock) -> i32 {
 /// below one tick, which Pd runs `64 / N` times a tick); `lower/unit/region.rs` builds both and its checks refuse the
 /// other shapes. `None` at the root block. A plain sub-patch below such a canvas runs in its parent's chain, so its
 /// `line~` is the canvas's.
-pub fn line_block(patch: &crate::pdparse::Patch, node: usize) -> Option<LineBlock> {
+pub fn line_block(patch: &crate::pdparse::Patch, node: NodeId) -> Option<LineBlock> {
     use crate::pdparse::{Arg, NodeKind};
     if !patch.compat.rules().clock().is_pd() {
         return None;
     }
-    let mut c = NodeId::from_untyped(node).canvas();
+    let mut c = node.canvas();
     for _ in 0..64 {
         if c == 0 {
             return None;

@@ -374,7 +374,7 @@ pub(super) fn send_right_inlet(p: &Patch) -> bool {
 /// a `list store` object (its `send` message), an `s` whose right inlet is connected, an `s` whose name is not a plain
 /// symbol, a message box whose `;` parts cannot be read.
 #[cfg(test)]
-pub(super) fn plain_host_recvs(p: &Patch) -> Vec<(usize, String)> {
+pub(super) fn plain_host_recvs(p: &Patch) -> Vec<(NodeId, String)> {
     plain_host_recvs_all(p)
         .into_iter()
         .filter(|(_, _, sent)| !*sent)
@@ -396,28 +396,24 @@ pub(super) fn plain_host_recvs(p: &Patch) -> Vec<(usize, String)> {
 /// listed and a value GUI's generated receive with no in-patch sender. The others are internal ([`unexposed_recvs`]).
 /// hvcc mode's `__hv_bang~` (the receive of libs/pd/bang~.pd) is always returned: the module itself posts it a bang after
 /// every process() call, whatever the host may send.
-pub(super) fn plain_host_recvs_all(p: &Patch) -> Vec<(usize, String, bool)> {
+pub(super) fn plain_host_recvs_all(p: &Patch) -> Vec<(NodeId, String, bool)> {
     connected_plain_recvs(p)
         .into_iter()
-        .filter(|(i, nm, sent)| {
-            nm == "__hv_bang~" || recv_exposed(p, NodeId::from_untyped(*i), nm, *sent)
-        })
+        .filter(|(i, nm, sent)| nm == "__hv_bang~" || recv_exposed(p, *i, nm, *sent))
         .collect()
 }
 
 /// The connected plain receives that nothing in `p` sends to (proven, the no-sender rule) and that the build does not expose to the
 /// host, as (first receive node of each name in file order, name): they never fire (`unexposed-receive`). Empty when every
 /// receive is exposed (the library default).
-fn unexposed_recvs(p: &Patch) -> Vec<(usize, String)> {
+fn unexposed_recvs(p: &Patch) -> Vec<(NodeId, String)> {
     if host_receives().is_none() {
         return Vec::new();
     }
     let reach = RtReach::of(p);
     connected_plain_recvs(p)
         .into_iter()
-        .filter(|(i, nm, sent)| {
-            !*sent && !recv_exposed(p, NodeId::from_untyped(*i), nm, *sent) && !reach.reaches(nm)
-        })
+        .filter(|(i, nm, sent)| !*sent && !recv_exposed(p, *i, nm, *sent) && !reach.reaches(nm))
         .map(|(i, nm, _)| (i, nm))
         .collect()
 }
@@ -1105,10 +1101,10 @@ pub fn without_unexposed_recvs(patch: &Patch) -> (Patch, Vec<Warning>) {
                 .map(|n| n.index)
                 .collect();
             if let Some(first) = recvs.first() {
-                let (cls, at) = recv_label(&out, (*first).untyped());
+                let (cls, at) = recv_label(&out, *first);
                 warnings.push(Warning::new(
                     warn::UNEXPOSED_RECEIVE,
-                    at.parse().ok().map(NodeId::from_untyped),
+                    at.parse().ok().map(NodeId::new),
                     format!(
                         "control: `{}` (node {}): receive '{}' has no sender and is not exposed to the host; it never \
                          fires (--host-receive={} to expose it)",
@@ -1161,7 +1157,7 @@ pub fn recv_names(p: &Patch) -> HashSet<String> {
 /// it; [`RtReach`] counts it, which keeps the receive under a listed rule and makes it an in-patch bus of the
 /// run-time queue. An `s` with a connected right inlet leaves "no sender" unproven: in hvcc mode, which rejects that
 /// wire (HA05), the patch has no plain host receivers at all; in the pd modes a receive WITH a sender is still returned.
-pub(super) fn connected_plain_recvs(p: &Patch) -> Vec<(usize, String, bool)> {
+pub(super) fn connected_plain_recvs(p: &Patch) -> Vec<(NodeId, String, bool)> {
     let named_at_run_time = send_right_inlet(p);
     if named_at_run_time && p.compat.rules().host_rules() == HostRules::Hvcc {
         return Vec::new();
@@ -1189,7 +1185,7 @@ pub(super) fn connected_plain_recvs(p: &Patch) -> Vec<(usize, String, bool)> {
             }
         }
     }
-    let mut out: Vec<(usize, String, bool)> = Vec::new();
+    let mut out: Vec<(NodeId, String, bool)> = Vec::new();
     for n in &p.nodes {
         if !is_recv_obj(n)
             || !matches!(extern_decl(n), Ok(None))
@@ -1206,7 +1202,7 @@ pub(super) fn connected_plain_recvs(p: &Patch) -> Vec<(usize, String, bool)> {
             continue;
         }
         if !out.iter().any(|(_, m, _)| *m == nm) {
-            out.push((n.index.untyped(), nm, sent));
+            out.push((n.index, nm, sent));
         }
     }
     out
@@ -1232,14 +1228,14 @@ pub(crate) const SENT_HOST_LOCAL_CAUSE: &str = "at most 2 `$0`-derived (instance
      made host receivers per patch (each costs five dispatch targets with the receive's whole body, about 700 bytes)";
 
 /// [`split_sent_host`]'s answer: (admitted (node, name), left out (node, name, cause)).
-pub(super) type SentSplit = (Vec<(usize, String)>, Vec<(usize, String, &'static str)>);
+pub(super) type SentSplit = (Vec<(NodeId, String)>, Vec<(NodeId, String, &'static str)>);
 
 /// Which of the receives that have an in-patch sender, given in file order as (user node, name), are made host
 /// receivers: the first [`SENT_HOST_GLOBAL_MAX`] global names and the first [`SENT_HOST_LOCAL_MAX`] `$0`-derived ones (a leading digit:
 /// hvcc's "1002-x"). -> (admitted, left out with the cause). The caps hold only under `--host-receive-all` ([`host_receives`]
 /// `None`), where nobody chose the names; a name the user exposed by name (`--host-receive=NAME`, the only sent receives
 /// listed otherwise) is always admitted, and only the queue's own bounds can leave it out (docs/DESIGN-host-abi.md section 7).
-pub(super) fn split_sent_host(sent: &[(usize, String)]) -> SentSplit {
+pub(super) fn split_sent_host(sent: &[(NodeId, String)]) -> SentSplit {
     if host_receives().is_some() {
         return (sent.to_vec(), Vec::new());
     }
@@ -1282,8 +1278,8 @@ pub(super) fn queue_refuses(
 
 /// How a receive is named in a diagnostic: (class, node). A GUI's generated receive names the GUI
 /// box (desugar_gui's body tag), every other receive its own class and index.
-pub fn recv_label(patch: &Patch, i: usize) -> (String, String) {
-    match patch.node(NodeId::from_untyped(i)) {
+pub fn recv_label(patch: &Patch, i: NodeId) -> (String, String) {
+    match patch.node(i) {
         Some(n) if n.body.len() == 3 && n.body[0] == GUI_GEN_TAG => {
             (n.body[1].clone(), n.body[2].clone())
         }

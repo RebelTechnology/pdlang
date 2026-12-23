@@ -159,7 +159,7 @@ pub fn build_ctx_module_from_graph_seeded<'ctx>(
 /// rest (an OWL patch can have dozens of internal `$0` buses). `what` says what the module does with a host message to them.
 /// `host-unreachable-receive` warnings, about the first receive named and quoting the cause with its fields
 /// ([`Warning::quoting`]): the emitted module is unaffected. Causes are told apart by their text.
-fn warn_sent_without_host_input(patch: &Patch, items: &[(usize, String, Diag)], what: &str) {
+fn warn_sent_without_host_input(patch: &Patch, items: &[(NodeId, String, Diag)], what: &str) {
     let mut causes: Vec<&Diag> = Vec::new();
     for (_, _, c) in items {
         if !causes.iter().any(|d| d.text() == c.text()) {
@@ -167,7 +167,7 @@ fn warn_sent_without_host_input(patch: &Patch, items: &[(usize, String, Diag)], 
         }
     }
     for cause in causes {
-        let group: Vec<&(usize, String, Diag)> = items
+        let group: Vec<&(NodeId, String, Diag)> = items
             .iter()
             .filter(|x| x.2.text() == cause.text())
             .collect();
@@ -188,7 +188,7 @@ fn warn_sent_without_host_input(patch: &Patch, items: &[(usize, String, Diag)], 
             .first()
             .map(|(i, _, _)| pdlang_control::control::recv_label(patch, *i))
             .map_or((String::new(), None), |(c, at)| {
-                (c, at.parse().ok().map(NodeId::from_untyped))
+                (c, at.parse().ok().map(NodeId::new))
             });
         warn::emit(Warning::new(
             warn::HOST_UNREACHABLE_RECEIVE,
@@ -1064,10 +1064,10 @@ fn bgm_plans(
         if !matches!(abi, StateAbi::Ctx) {
             if let Some(q) = &c.queue {
                 for (i, name) in &q.plain_host {
-                    let (cls, at) = pdlang_control::control::recv_label(patch, i.untyped());
+                    let (cls, at) = pdlang_control::control::recv_label(patch, *i);
                     warn::emit(Warning::new(
                         warn::UNSENT_RECEIVE,
-                        at.parse().ok().map(NodeId::from_untyped),
+                        at.parse().ok().map(NodeId::new),
                         format!(
                             "control: `{}` (node {}): receive `{}` has no in-patch sender; the render ABI \
                              (`pdlang_render`) has no host message input (the ctx ABI delivers it through \
@@ -1700,7 +1700,7 @@ fn bgm_sigctl(
             .snaps
             .iter()
             .copied()
-            .chain(s.thr.as_ref().map(|t| NodeId::from_untyped(t.node)))
+            .chain(s.thr.as_ref().map(|t| t.node))
         {
             if super::switch::switched_sigctl(patch, n).is_some() {
                 let nn = patch.node(n).expect("signal -> control node");
@@ -1727,8 +1727,7 @@ fn bgm_sigctl(
         )?);
     }
     let sig_thr = sc_input(
-        scp.as_ref()
-            .and_then(|s| s.thr.as_ref().map(|t| NodeId::from_untyped(t.node))),
+        scp.as_ref().and_then(|s| s.thr.as_ref().map(|t| t.node)),
         false,
         &mut oscs_order,
         &mut lops_order,

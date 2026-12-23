@@ -7,6 +7,7 @@
 use super::super::*;
 use super::unit_tests::{parsed, render_tree, render_tree_frames as render, tree_module};
 use pdlang_front::diag::Diag;
+use pdlang_front::ids::NodeId;
 use pdlang_front::pdparse::{CompatMode, SUB_BASE};
 
 const MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -168,7 +169,10 @@ fn a_line_below_one_tick_steps_once_a_run() {
                 "#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
             );
             let b = LineBlock { n, overlap: 1 };
-            assert_eq!(line_block(&parsed(&t, mode), SUB_BASE + 3), Some(b));
+            assert_eq!(
+                line_block(&parsed(&t, mode), NodeId::new(SUB_BASE + 3)),
+                Some(b)
+            );
             let (l, _) = render(&t, mode, 256);
             let mut m = PdLine::default();
             m.msg_at(1.0, Some(2.0), 48000.0, b);

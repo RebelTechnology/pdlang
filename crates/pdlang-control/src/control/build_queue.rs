@@ -919,7 +919,7 @@ impl BqInputs {
 /// [`build_queue`]'s two builds (with the receives that have an in-patch sender as host receivers, else without them),
 /// with the capped delay pool allowed (`cap`) or not.
 fn build_queue_hosts(patch: &Patch, cap: bool) -> Result<QueuePlan, Diag> {
-    let mut sent: Vec<(usize, String)> = Vec::new();
+    let mut sent: Vec<(NodeId, String)> = Vec::new();
     match build_queue_with(patch, true, &mut sent, cap) {
         Ok(mut q) => {
             q.no_host_input = split_sent_host(&sent)
@@ -1015,7 +1015,7 @@ struct BqCtx {
 fn build_queue_with(
     patch: &Patch,
     sent_host: bool,
-    sent: &mut Vec<(usize, String)>,
+    sent: &mut Vec<(NodeId, String)>,
     cap: bool,
 ) -> Result<QueuePlan, Diag> {
     // A `;` remote send to a MIDI input receiver name is pd2hv's [msg] -> [s <name>]; every other `;` shape is
@@ -1082,7 +1082,7 @@ enum BqRestart {
 fn build_queue_marked(
     patch: &Patch,
     sent_host: bool,
-    sent: &mut Vec<(usize, String)>,
+    sent: &mut Vec<(NodeId, String)>,
     cap: bool,
     folds: (&[(NodeId, String)], &HashSet<NodeId>),
 ) -> Result<Result<QueuePlan, BqRestart>, Diag> {
@@ -1437,7 +1437,7 @@ fn bq_host_recvs(
     g: &BqGraph,
     b: &BqBuses,
     sent_host: bool,
-    sent: &mut Vec<(usize, String)>,
+    sent: &mut Vec<(NodeId, String)>,
 ) -> (Vec<String>, HashSet<String>, Vec<(NodeId, String)>) {
     let BqGraph { p, origin, .. } = g;
     let BqBuses {
@@ -1486,14 +1486,13 @@ fn bq_host_recvs(
         if *is_sent {
             // Only a receive the USER wrote: a lib expansion's own internal `r $0-...` (poly, ...) is no entry point a host
             // knows. `origin` holds the nodes the expansion synthesized.
-            if !origin.contains_key(&NodeId::from_untyped(*i)) && !host_names.contains(nm) {
+            if !origin.contains_key(i) && !host_names.contains(nm) {
                 sent.push((*i, nm.clone()));
             }
         } else if !unproven && !host_names.contains(nm) {
             host_names.push(nm.clone());
             host_events.insert(nm.clone());
-            let i = NodeId::from_untyped(*i);
-            plain_host.push((origin.get(&i).map_or(i, |o| o.0), nm.clone()));
+            plain_host.push((origin.get(i).map_or(*i, |o| o.0), nm.clone()));
         }
     }
     if sent_host {
@@ -3234,7 +3233,7 @@ fn bq_env_targets(sim: &mut QSim) -> Result<Vec<QEnv>, Diag> {
                 env: Some(envs.len() as u32),
                 ..QTarget::default()
             });
-            let block = crate::control::line_block(p, node.untyped())
+            let block = crate::control::line_block(p, node)
                 .filter(|b| b.n < 64)
                 .map_or(64, |b| b.n);
             envs.push(QEnv {
@@ -4312,7 +4311,7 @@ fn bq_plan(
     line_cells.sort_unstable();
     let line_blocks: Vec<(CellId, crate::control::LineBlock)> = line_cells
         .iter()
-        .filter_map(|(n, c)| crate::control::line_block(p, n.untyped()).map(|b| (*c, b)))
+        .filter_map(|(n, c)| crate::control::line_block(p, *n).map(|b| (*c, b)))
         .collect();
     let mut vline_cells: Vec<(NodeId, CellId, u32)> = sim
         .vline_cell

@@ -642,7 +642,7 @@ pub enum TAct {
 /// bang out of it reaches (through bng's `__cast_b`), in hvcc's call order.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ThrPlan {
-    pub node: usize,
+    pub node: NodeId,
     pub t_val: f32,
     pub t_deb: f32,
     pub r_val: f32,
