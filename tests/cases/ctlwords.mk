@@ -266,3 +266,190 @@ p389_x_unpack-libpd p389_x_unpack-pdlang:
 
 p389_x_value-libpd p389_x_value-pdlang:
 	refused $@ $^ '`symbol2` renames the box at run time) is not lowered in libpd / pdlang mode'
+
+# A word that becomes a message's selector only inside the patch, and a list headed by a symbol. `p390_s_`: one row per
+# source of the word, into inlets 0 and 1 of `+`, `metro`, `stripnote`, `swap` and `makenote`; `p390_l_`: the same fired
+# by a `loadbang`; `p390_c_`: one row per class, from `route a`, a name `makefilename` makes and `list foo 3`; `p390_x_`:
+# refused, or built with a receive the warning says never fires.
+p390_s_route-libpd p390_s_route-pdlang: golden/libpd/p390_s_route.out
+	exact $@ $^
+	trace $@ $^
+
+p390_s_words-libpd p390_s_words-pdlang: golden/libpd/p390_s_words.out
+	exact $@ $^
+	trace $@ $^
+
+p390_s_trim-libpd p390_s_trim-pdlang: golden/libpd/p390_s_trim.out
+	exact $@ $^
+	trace $@ $^
+
+p390_s_dollar-libpd p390_s_dollar-pdlang: golden/libpd/p390_s_dollar.out
+	exact $@ $^
+	trace $@ $^
+
+p390_s_dolnum-libpd p390_s_dolnum-pdlang: golden/libpd/p390_s_dolnum.out
+	exact $@ $^
+	trace $@ $^
+
+p390_s_dolfloat-libpd p390_s_dolfloat-pdlang: golden/libpd/p390_s_dolfloat.out
+	exact $@ $^
+	trace $@ $^
+
+p390_s_dollist-libpd p390_s_dollist-pdlang: golden/libpd/p390_s_dollist.out
+	exact $@ $^
+	trace $@ $^
+
+p390_s_symbol-libpd p390_s_symbol-pdlang: golden/libpd/p390_s_symbol.out
+	exact $@ $^
+	trace $@ $^
+
+p390_s_trigs-libpd p390_s_trigs-pdlang: golden/libpd/p390_s_trigs.out
+	exact $@ $^
+	trace $@ $^
+
+p390_s_unpack-libpd p390_s_unpack-pdlang: golden/libpd/p390_s_unpack.out
+	exact $@ $^
+	trace $@ $^
+
+p390_s_mkname-libpd p390_s_mkname-pdlang: golden/libpd/p390_s_mkname.out
+	exact $@ $^
+	trace $@ $^
+
+p390_s_store-libpd p390_s_store-pdlang: golden/libpd/p390_s_store.out
+	exact $@ $^
+	trace $@ $^
+
+p390_s_split-libpd p390_s_split-pdlang: golden/libpd/p390_s_split.out
+	exact $@ $^
+	trace $@ $^
+
+p390_s_prep-libpd p390_s_prep-pdlang: golden/libpd/p390_s_prep.out
+	exact $@ $^
+	trace $@ $^
+
+p390_s_get-libpd p390_s_get-pdlang: golden/libpd/p390_s_get.out
+	exact $@ $^
+	trace $@ $^
+
+p390_s_seq-libpd p390_s_seq-pdlang: golden/libpd/p390_s_seq.out
+	exact $@ $^
+	trace $@ $^
+
+p390_s_recv-libpd p390_s_recv-pdlang: golden/libpd/p390_s_recv.out
+	exact $@ $^
+	trace $@ $^
+
+p390_s_head-libpd p390_s_head-pdlang: golden/libpd/p390_s_head.out
+	exact $@ $^
+	trace $@ $^
+
+p390_l_route-libpd p390_l_route-pdlang: golden/libpd/p390_l_route.out
+	exact $@ $^
+	trace $@ $^
+
+p390_l_trim-libpd p390_l_trim-pdlang: golden/libpd/p390_l_trim.out
+	exact $@ $^
+	trace $@ $^
+
+p390_l_dollar-libpd p390_l_dollar-pdlang: golden/libpd/p390_l_dollar.out
+	exact $@ $^
+	trace $@ $^
+
+p390_l_symbol-libpd p390_l_symbol-pdlang: golden/libpd/p390_l_symbol.out
+	exact $@ $^
+	trace $@ $^
+
+p390_l_mkname-libpd p390_l_mkname-pdlang: golden/libpd/p390_l_mkname.out
+	exact $@ $^
+	trace $@ $^
+
+p390_l_get-libpd p390_l_get-pdlang: golden/libpd/p390_l_get.out
+	exact $@ $^
+	trace $@ $^
+
+p390_l_head-libpd p390_l_head-pdlang: golden/libpd/p390_l_head.out
+	exact $@ $^
+	trace $@ $^
+
+p390_c_rem-libpd p390_c_rem-pdlang: golden/libpd/p390_c_rem.out
+	exact $@ $^
+	trace $@ $^
+
+p390_c_clip-libpd p390_c_clip-pdlang: golden/libpd/p390_c_clip.out
+	exact $@ $^
+	trace $@ $^
+
+p390_c_moses-libpd p390_c_moses-pdlang: golden/libpd/p390_c_moses.out
+	exact $@ $^
+	trace $@ $^
+
+p390_c_random-libpd p390_c_random-pdlang: golden/libpd/p390_c_random.out
+	exact $@ $^
+	trace $@ $^
+
+p390_c_change-libpd p390_c_change-pdlang: golden/libpd/p390_c_change.out
+	exact $@ $^
+	trace $@ $^
+
+p390_c_delay-libpd p390_c_delay-pdlang: golden/libpd/p390_c_delay.out
+	exact $@ $^
+	trace $@ $^
+
+p390_c_line-libpd p390_c_line-pdlang: golden/libpd/p390_c_line.out
+	exact $@ $^
+	trace $@ $^
+
+p390_c_spigot-libpd p390_c_spigot-pdlang: golden/libpd/p390_c_spigot.out
+	exact $@ $^
+	trace $@ $^
+
+p390_c_mtof-libpd p390_c_mtof-pdlang: golden/libpd/p390_c_mtof.out
+	exact $@ $^
+	trace $@ $^
+
+p390_c_timer-libpd p390_c_timer-pdlang: golden/libpd/p390_c_timer.out
+	exact $@ $^
+	trace $@ $^
+
+p390_c_value-libpd p390_c_value-pdlang: golden/libpd/p390_c_value.out
+	exact $@ $^
+	trace $@ $^
+
+p390_c_tgl-libpd p390_c_tgl-pdlang: golden/libpd/p390_c_tgl.out
+	exact $@ $^
+	trace $@ $^
+
+p390_c_pipe-libpd p390_c_pipe-pdlang: golden/libpd/p390_c_pipe.out
+	exact $@ $^
+	trace $@ $^
+
+p390_c_expr-libpd p390_c_expr-pdlang: golden/libpd/p390_c_expr.out
+	exact $@ $^
+	trace $@ $^
+
+p390_c_poly-libpd p390_c_poly-pdlang: golden/libpd/p390_c_poly.out
+	exact $@ $^
+	trace $@ $^
+
+p390_c_bag-libpd p390_c_bag-pdlang: golden/libpd/p390_c_bag.out
+	exact $@ $^
+	trace $@ $^
+
+p390_x_pack_metro-libpd p390_x_pack_metro-pdlang:
+	refused $@ $^ '`list` (object 7): a run-time symbol (a `symbol` box'
+
+# A `+` keeps the patch buildable without the receive, which the host is told of only where it is exposed.
+RECEIVE_ALL.p390_x_pack_plus := 1
+RECEIVE_ALL.p390_x_prepr_plus := 1
+
+p390_x_pack_plus-libpd p390_x_pack_plus-pdlang:
+	warned $@ $^ 'is not lowered by the run-time queue (under -fcompat=libpd or pdlang it is lowered into `symbol`'
+
+p390_x_prepr_metro-libpd p390_x_prepr_metro-pdlang:
+	refused $@ $^ '`list prepend`: a run-time right inlet is not lowered by pdlang'
+
+p390_x_prepr_plus-libpd p390_x_prepr_plus-pdlang:
+	warned $@ $^ '`list prepend`: a run-time right inlet is not lowered by pdlang'
+
+p390_x_write_metro-libpd p390_x_write_metro-pdlang:
+	refused $@ $^ '`list` (object 10): a run-time symbol (a `symbol` box'

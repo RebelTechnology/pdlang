@@ -18,23 +18,94 @@ use super::*;
 /// inlets past it take the atoms of a longer list as numbers.
 const MAX_ATOMS: usize = 32;
 
+/// The messages of one outlet the walk tells apart by the names of their symbol atoms.
+const MAX_NAMED: usize = 256;
+
 /// One message a box may send: its selector and its atoms. A float is a list of one atom and a bang one of none, as
-/// `obj_list` takes them; `word` is any other selector (`clear`, `set`, `symbol`, ...).
+/// `obj_list` takes them; `word` is any other selector (`clear`, `set`, `symbol`, ...), empty where its name is not
+/// known (a name made at run time).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Shape {
     word: Option<String>,
-    /// Per atom, whether it is a symbol. A `$k` argument counts as a number.
-    syms: Vec<bool>,
+    /// Per atom, the symbol it is, empty where its name is not known; `None` for a number.
+    syms: Vec<Atom>,
+}
+
+type Atom = Option<String>;
+
+/// A symbol atom whose name is not known.
+fn some_symbol() -> Atom {
+    Some(String::new())
+}
+
+fn arg_atom(a: &Arg) -> Atom {
+    match a {
+        Arg::Sym(s) => Some(s.clone()),
+        Arg::Num(_) => None,
+    }
+}
+
+fn text_atom(a: &super::super::symvals::text::TxAtom) -> Atom {
+    match a {
+        super::super::symvals::text::TxAtom::S(s) => Some(s.clone()),
+        super::super::symvals::text::TxAtom::F(_) => None,
+    }
+}
+
+/// The symbol `w` and `n` numbers.
+fn headed(w: String, n: usize) -> Vec<Atom> {
+    std::iter::once(Some(w))
+        .chain(std::iter::repeat_n(None, n))
+        .collect()
 }
 
 impl Shape {
-    fn list(mut syms: Vec<bool>) -> Shape {
+    fn list(mut syms: Vec<Atom>) -> Shape {
         syms.truncate(MAX_ATOMS);
         Shape { word: None, syms }
     }
 
     fn numbers(n: usize) -> Shape {
-        Shape::list(vec![false; n])
+        Shape::list(vec![None; n])
+    }
+
+    /// The message a box makes of `atoms` whose first one, when it is a symbol, is the selector (`list trim`,
+    /// `route`, a message box's `$1`). `bang` takes no atom and `float` one.
+    fn led(atoms: &[Atom]) -> Shape {
+        match atoms.first() {
+            Some(Some(w)) => match w.as_str() {
+                "bang" => Shape::numbers(0),
+                "float" => Shape::numbers(1),
+                "list" => Shape::list(atoms[1..].to_vec()),
+                _ => Shape {
+                    word: Some(w.clone()),
+                    syms: Shape::list(atoms[1..].to_vec()).syms,
+                },
+            },
+            _ => Shape::list(atoms.to_vec()),
+        }
+    }
+
+    /// `symbol <s>`.
+    fn symbol(s: &str) -> Shape {
+        Shape {
+            word: Some("symbol".to_string()),
+            syms: vec![Some(s.to_string())],
+        }
+    }
+
+    /// The same message, no symbol atom's name known.
+    fn without_names(&self) -> Shape {
+        let nameless = |a: &Atom| a.as_ref().map(|_| String::new());
+        Shape {
+            word: self.word.clone(),
+            syms: self.syms.iter().map(nameless).collect(),
+        }
+    }
+
+    /// Whether this is a list of two or more atoms headed by a symbol.
+    fn is_headed(&self) -> bool {
+        self.word.is_none() && self.syms.len() >= 2 && self.syms[0].is_some()
     }
 
     fn word(w: &str) -> Shape {
@@ -45,12 +116,12 @@ impl Shape {
     }
 
     /// The message as a list object stores it: a selector is its first atom, but `symbol x` is the one atom `x`.
-    fn as_list(&self) -> Vec<bool> {
+    fn as_list(&self) -> Vec<Atom> {
         match self.word.as_deref() {
             None => self.syms.clone(),
-            Some("symbol") => vec![true],
-            Some(_) => std::iter::once(true)
-                .chain(self.syms.iter().copied())
+            Some("symbol") => vec![self.syms.first().cloned().flatten().or_else(some_symbol)],
+            Some(w) => std::iter::once(Some(w.to_string()))
+                .chain(self.syms.iter().cloned())
                 .collect(),
         }
     }
@@ -103,11 +174,18 @@ impl Sent {
         self.shapes.contains(&Shape::numbers(0))
     }
 
+    /// The selectors whose names are known.
     fn words(&self) -> BTreeSet<&str> {
         self.shapes
             .iter()
             .filter_map(|s| s.word.as_deref())
+            .filter(|w| !w.is_empty())
             .collect()
+    }
+
+    /// Whether a selector whose name is not known is among the messages.
+    fn has_nameless(&self) -> bool {
+        self.shapes.iter().any(|s| s.word.as_deref() == Some(""))
     }
 
     /// Whether every list has a symbol at place `k`, among those that have an atom there (at least one).
@@ -118,7 +196,21 @@ impl Sent {
             .filter(|s| s.word.is_none())
             .filter_map(|s| s.syms.get(k))
             .peekable();
-        at.peek().is_some() && at.all(|s| *s)
+        at.peek().is_some() && at.all(Option::is_some)
+    }
+
+    /// Each message made of what [`Shape::led`] reads as its selector and atoms.
+    fn led(&self, f: impl Fn(&Shape) -> Option<Vec<Atom>>) -> Sent {
+        self.map(|s| f(s).map(|atoms| Shape::led(&atoms)))
+    }
+
+    /// `symbol <name>` for each message `f` reads a name from, and one of no known name for a source not followed.
+    fn names(&self, f: impl Fn(&Shape) -> Atom) -> Sent {
+        let mut all = Sent::of(self.shapes.iter().filter_map(f).map(|w| Shape::symbol(&w)));
+        if self.unknown {
+            all.shapes.insert(Shape::symbol(""));
+        }
+        all
     }
 }
 
@@ -138,6 +230,8 @@ struct Walk<'a> {
     sent: BTreeMap<(NodeId, OutletIdx), Sent>,
     /// Whether a receive also gets the host's floats and bangs.
     host: bool,
+    /// An outlet had more than [`MAX_NAMED`] messages (a list built in a loop): no atom keeps its name.
+    coarse: bool,
 }
 
 impl<'a> Walk<'a> {
@@ -152,6 +246,7 @@ impl<'a> Walk<'a> {
     fn new(patch: &'a Patch) -> Walk<'a> {
         let mut w = Walk {
             host: true,
+            coarse: false,
             patch,
             into: HashMap::new(),
             feeds: HashMap::new(),
@@ -196,7 +291,16 @@ impl<'a> Walk<'a> {
             let asked = keys.len();
             let mut moved = false;
             for k in keys {
-                let s = self.eval(k.0, k.1);
+                let mut s = self.eval(k.0, k.1);
+                if s.shapes.len() > MAX_NAMED && !self.coarse {
+                    self.coarse = true;
+                    self.sent = BTreeMap::from([(key, Sent::default())]);
+                    moved = true;
+                    break;
+                }
+                if self.coarse {
+                    s = s.map(|s| Some(s.without_names()));
+                }
                 if self.sent[&k] != s {
                     self.sent.insert(k, s);
                     moved = true;
@@ -271,9 +375,10 @@ impl<'a> Walk<'a> {
         let float_or_bang = || Sent::of([Shape::numbers(0), Shape::numbers(1)]);
         if n.kind == NodeKind::Placeholder {
             return match n.name.as_str() {
-                "msg" => box_parts(patch, n)
-                    .map(|(local, _)| Sent::of(local.iter().map(|m| msg_shape(patch, m))))
-                    .unwrap_or_else(Sent::unknown),
+                "msg" => match box_parts(patch, n) {
+                    Some((local, _)) => self.msg_sends(src, &local),
+                    None => Sent::unknown(),
+                },
                 "floatatom" => float(),
                 "listbox" => self.listbox_sends(src),
                 _ => Sent::unknown(),
@@ -288,16 +393,30 @@ impl<'a> Walk<'a> {
             "pack" => Sent::of([if n.args.is_empty() {
                 Shape::numbers(2)
             } else {
-                Shape::list(n.args.iter().map(sym).collect())
+                let slots = n.args.iter().enumerate();
+                let atoms = slots.map(|(k, a)| sym(a).then(|| self.pack_slot(src, k)));
+                Shape::list(atoms.collect())
             }]),
             "unpack" => match n.args.get(o.index()) {
-                Some(a) if sym(a) => Sent::of([Shape::word("symbol")]),
+                Some(a) if sym(a) => {
+                    let took = self.arrive(src, 0);
+                    took.names(|s| s.as_list().get(o.index()).cloned().flatten())
+                }
                 _ => float(),
             },
             "t" | "trigger" => match n.args.get(o.index()) {
                 Some(Arg::Sym(s)) => match s.as_str() {
                     "l" | "list" | "a" | "anything" => self.arrive(src, 0),
-                    "s" | "symbol" => Sent::of([Shape::word("symbol")]),
+                    // The first atom's name, `float` for a number and `symbol` for a bang (`trigger_list`).
+                    "s" | "symbol" => self.arrive(src, 0).names(|s| match s.word.as_deref() {
+                        None => match s.syms.first() {
+                            None => Some("symbol".into()),
+                            Some(None) => Some("float".into()),
+                            Some(Some(w)) => Some(w.clone()),
+                        },
+                        Some("symbol") => s.as_list().remove(0),
+                        Some(_) => None,
+                    }),
                     "b" | "bang" => Sent::of([Shape::numbers(0)]),
                     _ => float(),
                 },
@@ -314,22 +433,24 @@ impl<'a> Walk<'a> {
             }
             "list" => self.list_sends(n, o.index()),
             "array" if first == Some("get") => Sent::of([Shape::numbers(MAX_ATOMS)]),
-            "text" if first == Some("get") && o.index() == 0 => {
-                Sent::of([Shape::numbers(MAX_ATOMS)])
-            }
-            // A line of the text, which may start with any word, then with `-g` or `-w` the wait times; the last outlet
-            // is the end's bang (src/x_text.c:1572-1575).
+            "text" if first == Some("get") && o.index() == 0 => self.text_sends(n),
+            // A line of the text, a list whatever its first atom, then with `-g` or `-w` the wait times; the last
+            // outlet is the end's bang (src/x_text.c:1572-1575).
             "text" if first == Some("sequence") => {
                 let has = |w: &str| n.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == w));
                 let last = 1 + usize::from(has("-w") && !has("-g"));
                 if o.index() == last {
                     return Sent::of([Shape::numbers(0)]);
                 }
-                let mut line = Sent::of([Shape::numbers(MAX_ATOMS)]);
-                line.unknown = o.index() == 0 && !has("-g");
+                if o.index() > 0 || has("-g") {
+                    return Sent::of([Shape::numbers(MAX_ATOMS)]);
+                }
+                let mut line = self.text_sends(n);
+                line.unknown = true;
                 line
             }
-            "symbol" | "makefilename" => Sent::of([Shape::word("symbol")]),
+            "symbol" => self.symbol_sends(n),
+            "makefilename" => Sent::of([Shape::symbol("")]),
             "loadbang" | "bang" | "b" | "metro" | "delay" | "del" => Sent::of([Shape::numbers(0)]),
             // A match is a bang; the last outlet sends on the float or symbol nothing matched (src/x_connective.c
             // `sel1_float`, `sel2_symbol`, ...), for a list its first atom.
@@ -337,8 +458,8 @@ impl<'a> Walk<'a> {
             "sel" | "select" => {
                 let took = self.arrive(src, 0);
                 let mut all = took.map(|s| match (&s.word, s.syms.first()) {
-                    (None, Some(false)) => Some(Shape::numbers(1)),
-                    (None, Some(true)) => Some(Shape::word("symbol")),
+                    (None, Some(None)) => Some(Shape::numbers(1)),
+                    (None, Some(Some(w))) => Some(Shape::symbol(w)),
                     (Some(w), _) if w == "symbol" => Some(s.clone()),
                     _ => None,
                 });
@@ -391,13 +512,13 @@ impl<'a> Walk<'a> {
         };
         let mut all = Sent::default();
         for s in shapes {
-            let syms: Vec<bool> = s
+            let syms: Vec<Atom> = s
                 .atoms
                 .iter()
                 .flat_map(|a| match a {
-                    OutAtom::Floats(k) => vec![false; *k],
-                    OutAtom::Given(k) | OutAtom::Made(k) => vec![true; *k],
-                    OutAtom::Const(_) => vec![true],
+                    OutAtom::Floats(k) => vec![None; *k],
+                    OutAtom::Given(k) | OutAtom::Made(k) => vec![some_symbol(); *k],
+                    OutAtom::Const(_) => vec![some_symbol()],
                 })
                 .collect();
             match &s.sel {
@@ -408,6 +529,133 @@ impl<'a> Walk<'a> {
                     all.shapes.insert(Shape::word(w));
                 }
                 OutSel::Given | OutSel::Made => all.unknown = true,
+            }
+        }
+        all
+    }
+
+    /// What message box `i` sends for the messages `local` out of its outlet, a `$k` the atom `k` of each message that
+    /// reaches it (a number where that message has none).
+    fn msg_sends(&mut self, i: NodeId, local: &[Vec<String>]) -> Sent {
+        let patch = self.patch;
+        let mut all = Sent::default();
+        for m in local {
+            let arg = |t: &String| t.strip_prefix('$').and_then(|k| k.parse::<usize>().ok());
+            if !m.iter().any(|t| arg(t).is_some()) {
+                all.shapes.insert(msg_shape(patch, m));
+                continue;
+            }
+            let took = self.arrive(i, 0);
+            all.unknown |= took.unknown;
+            // What a source not followed gives is not known: its atoms count as numbers.
+            if took.unknown || took.shapes.is_empty() {
+                all.shapes.insert(msg_shape(patch, m));
+            }
+            for s in &took.shapes {
+                let given = match s.word.as_deref() {
+                    Some("symbol") => s.as_list(),
+                    _ => s.syms.clone(),
+                };
+                let atoms: Vec<Atom> = m
+                    .iter()
+                    .map(|t| match arg(t) {
+                        Some(k) => given.get(k.wrapping_sub(1)).cloned().flatten(),
+                        None => atom_float(patch.compat, t).is_none().then(|| t.clone()),
+                    })
+                    .collect();
+                all.shapes.insert(Shape::led(&atoms));
+            }
+        }
+        all
+    }
+
+    /// The symbol in slot `k` of `pack` box `i`: its name where every message into the box brings the same one there,
+    /// else empty (an `s` slot holds `symbol` until one comes).
+    fn pack_slot(&mut self, i: NodeId, k: usize) -> String {
+        let main = self.arrive(i, 0);
+        let mut names = main.names(|s| s.as_list().get(k).cloned().flatten());
+        if k > 0 {
+            names.join(
+                &self
+                    .arrive(i, k)
+                    .names(|s| s.as_list().first().cloned().flatten()),
+            );
+        }
+        // A message that leaves the slot as it was sends what came before, or `symbol`.
+        if main.shapes.iter().any(|s| s.as_list().len() <= k) {
+            names.shapes.insert(Shape::symbol("symbol"));
+        }
+        let mut names = names.shapes.into_iter();
+        match (names.next(), names.next()) {
+            (Some(s), None) => s.as_list().remove(0).unwrap_or_default(),
+            _ => String::new(),
+        }
+    }
+
+    /// A `[symbol]` box: the symbol it took last, on either inlet, or its argument (src/x_connective.c `pdsymbol_*`:
+    /// a selector is its own name, `float` and `list` too, and a list of one symbol is that symbol).
+    fn symbol_sends(&mut self, n: &Node) -> Sent {
+        let took = self.arrive(n.index, 0);
+        let mut all = took.names(|s| match (s.word.as_deref(), &s.syms[..]) {
+            (Some("symbol"), _) => s.as_list().remove(0),
+            (Some(w), _) => Some(w.to_string()),
+            (None, []) => None,
+            (None, [Some(w)]) => Some(w.clone()),
+            (None, [None]) => Some("float".into()),
+            (None, _) => Some("list".into()),
+        });
+        let right = self.arrive(n.index, 1);
+        all.join(&right.names(|s| {
+            let named = s.word.as_deref() == Some("symbol");
+            named.then(|| s.as_list().remove(0)).flatten()
+        }));
+        if took.has_bang() || took.unknown {
+            let own = n.args.first().and_then(arg_atom).unwrap_or_default();
+            all.shapes.insert(Shape::symbol(&own));
+        }
+        all
+    }
+
+    /// The lines of the text that `text get` or `text sequence` box `n` reads, as lists: any line of numbers, and each
+    /// one headed by a symbol (after its wait times too), one of no known name where the patch may write the text or
+    /// name it at run time.
+    fn text_sends(&self, n: &Node) -> Sent {
+        use super::super::symvals::text;
+        let mut all = Sent::of([Shape::numbers(MAX_ATOMS)]);
+        let fields = |k| self.into.contains_key(&(n.index, InletIdx::new(k)));
+        let lines = text::text_box(n).ok().and_then(|b| {
+            let name = b.client_name()?;
+            let whole = match b {
+                text::TextBox::Get { f1, .. } => f1 < 0.0 && !fields(1) && !fields(2),
+                _ => true,
+            };
+            let fixed = whole
+                && text::text_rt_name_inlet(self.patch, n).is_none()
+                && !text::text_written(self.patch, name);
+            fixed.then(|| text::text_named(self.patch, name).ok())?
+        });
+        let Some(lines) = lines else {
+            all.shapes
+                .extend([1, MAX_ATOMS].map(|k| Shape::list(headed(String::new(), k - 1))));
+            return all;
+        };
+        // After a `,` a line of `text sequence` starts with the symbol the line before did.
+        let mut to: Option<String> = None;
+        for l in lines {
+            let mut atoms: Vec<Atom> = l.atoms.iter().map(text_atom).collect();
+            if let Some(w) = &to {
+                all.shapes
+                    .insert(Shape::list([&[Some(w.clone())], &atoms[..]].concat()));
+            }
+            let waits = atoms.iter().take_while(|a| a.is_none()).count();
+            atoms.drain(..waits);
+            to = match atoms.first() {
+                _ if !l.comma => None,
+                Some(w) if to.is_none() => w.clone(),
+                _ => to,
+            };
+            if !atoms.is_empty() {
+                all.shapes.insert(Shape::list(atoms));
             }
         }
         all
@@ -438,8 +686,8 @@ impl<'a> Walk<'a> {
             "append" | "prepend" => {
                 // The stored list: the arguments, or what the right inlet took.
                 let right = self.arrive(n.index, 1);
-                let own: Vec<bool> = args.iter().map(|a| matches!(a, Arg::Sym(_))).collect();
-                let stored: BTreeSet<Vec<bool>> = right
+                let own: Vec<Atom> = args.iter().map(arg_atom).collect();
+                let stored: BTreeSet<Vec<Atom>> = right
                     .shapes
                     .iter()
                     .map(Shape::as_list)
@@ -476,23 +724,14 @@ impl<'a> Walk<'a> {
                     Some(Shape::list(part))
                 })
             }
-            // A list led by a symbol leaves as a message of that selector, which is not known here.
-            "trim" => {
-                let led = |s: &Shape| match s.word.as_deref() {
-                    None => s.syms.first() == Some(&true),
-                    Some(w) => w == "symbol",
-                };
-                let mut all = took.map(|s| (!led(s)).then(|| s.clone()));
-                all.unknown |= took.shapes.iter().any(led);
-                all
-            }
+            // A list led by a symbol leaves as a message of that selector.
+            "trim" => took.led(|s| Some(s.as_list())),
             "store" => match o {
                 0 => {
                     let mut all = self.arrive(n.index, 1);
                     all.join(&took);
-                    all.shapes.insert(Shape::list(
-                        args.iter().map(|a| matches!(a, Arg::Sym(_))).collect(),
-                    ));
+                    all.shapes
+                        .insert(Shape::list(args.iter().map(arg_atom).collect()));
                     // `append` / `prepend` / `get` build or cut the stored list, so its length is any.
                     if all.words().iter().any(|w| *w != "symbol") {
                         all.shapes.insert(Shape::numbers(MAX_ATOMS));
@@ -540,7 +779,7 @@ fn msg_shape(patch: &Patch, m: &[String]) -> Shape {
         atom_float(patch.compat, t).is_none()
             && !(t.starts_with('$') && t[1..].parse::<usize>().is_ok())
     };
-    let atoms = |a: &[String]| Shape::list(a.iter().map(sym).collect());
+    let atoms = |a: &[String]| Shape::list(a.iter().map(|t| sym(t).then(|| t.clone())).collect());
     match m.first().map(String::as_str) {
         None | Some("bang") => Shape::numbers(0),
         Some("list" | "float") => atoms(&m[1..]),
@@ -563,20 +802,25 @@ fn route_sends(n: &Node, o: usize, took: &Sent) -> Sent {
     let types = ["bang", "float", "list", "symbol"];
     let named = |w: &str| args.iter().any(|a| matches!(a, Arg::Sym(s) if s == w));
     match args.get(o) {
-        Some(Arg::Num(_)) => took.map(|s| {
-            (s.word.is_none() && s.syms.first() == Some(&false))
-                .then(|| Shape::list(s.syms[1..].to_vec()))
+        Some(Arg::Num(_)) => took.led(|s| {
+            (s.word.is_none() && s.syms.first() == Some(&None)).then(|| s.syms[1..].to_vec())
         }),
-        Some(Arg::Sym(t)) => took.map(|s| match (&s.word, t.as_str()) {
-            (Some(w), "symbol") if w == t => Some(s.clone()),
-            (Some(w), _) if w == t => Some(Shape::list(s.syms.clone())),
-            (None, "bang") if s.syms.is_empty() => Some(s.clone()),
-            (None, "float") if s.syms.len() == 1 => Some(s.clone()),
-            (None, "list") => Some(s.clone()),
-            // A list headed by a symbol atom is matched by that atom.
-            (None, w) if !types.contains(&w) && s.syms.first() == Some(&true) => {
-                Some(Shape::list(s.syms[1..].to_vec()))
-            }
+        Some(Arg::Sym(t)) if types.contains(&t.as_str()) => {
+            took.map(|s| match (&s.word, t.as_str()) {
+                (Some(w), "symbol") if w == t => Some(s.clone()),
+                (None, "bang") if s.syms.is_empty() => Some(s.clone()),
+                (None, "float") if s.syms.len() == 1 => Some(s.clone()),
+                (None, "list") => Some(Shape::led(&s.syms)),
+                (None, "symbol") => match &s.syms[..] {
+                    [Some(w)] => Some(Shape::symbol(w)),
+                    _ => None,
+                },
+                _ => None,
+            })
+        }
+        // A word of no known name may be this one.
+        Some(Arg::Sym(t)) => took.led(|s| match &s.word {
+            Some(w) if w == t || w.is_empty() => Some(s.syms.clone()),
             _ => None,
         }),
         None => took.map(|s| {
@@ -806,6 +1050,22 @@ enum To {
     PostBang(String),
     /// A message box of this text into the inlet.
     Send(&'static str),
+    /// The inlet that calls the method.
+    Inlet(usize),
+    /// This selector put back in front of the atoms the `route` left, into the inlet.
+    Again(String),
+    /// A post of the first text, the message's selector and the second text.
+    Named(String, &'static str),
+    /// Lists headed by a symbol, `obj_list`'s way: atom `k` where `slots[k]` says, for inlet `k`, the first one last.
+    /// `mixed`: other lists come too, and go on into the inlet.
+    Headed { mixed: bool, slots: Vec<Slot> },
+}
+
+/// Where one atom of a list goes, and whether it is a symbol.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Slot {
+    symbol: bool,
+    to: To,
 }
 
 /// A control class whose lowering does not check a message's selector itself.
@@ -946,24 +1206,110 @@ impl Checked<'_> {
         }
     }
 
-    /// The selectors of the hidden `route` in front of inlet `k`, each with where it goes, for a source that may send
-    /// `sent`, and a bang if `bang` says so; none for a source all of whose messages the inlet takes.
-    fn routed(&self, k: usize, sent: &Sent, bang: impl FnOnce() -> bool) -> Vec<(String, To)> {
-        if k == 0 {
-            let to = sent.words().into_iter().map(|w| (w, self.main(w)));
-            let to: Vec<_> = to
-                .filter(|(_, to)| *to != To::On)
-                .map(|(w, to)| (w.to_string(), to))
-                .collect();
-            // The queue and the timed schedule post `delay`'s line for `symbol` themselves.
-            if self.class == "delay" && to.iter().all(|(w, _)| w == "symbol") {
-                return Vec::new();
+    /// Where method `w` goes from the outlet a hidden `route` names it by, which leaves its atoms alone; `None` for one
+    /// the class's lowering does not take from a box the compiler adds.
+    fn method(&self, w: &str) -> Option<To> {
+        match (self.class, w) {
+            ("metro" | "delay" | "line", "ft1") => Some(To::Inlet(1)),
+            (_, "stop") => Some(To::Send("stop")),
+            (_, "clear") => Some(To::Send("clear")),
+            (_, "flush") => Some(To::Send("flush")),
+            ("change" | "line" | "tgl", "set") | ("random", "seed") => {
+                Some(To::Again(w.to_string()))
             }
-            return to;
+            _ => None,
+        }
+    }
+
+    /// Where a list headed by a symbol goes, for a source of `sent`; `None` where no such list comes or the class's
+    /// lowering takes it.
+    fn headed(&self, sent: &Sent) -> Option<To> {
+        let headed = || sent.shapes.iter().filter(|s| s.is_headed());
+        let long = headed().map(|s| s.syms.len()).max()?;
+        let symbol = self.main("symbol");
+        let mixed = !sent.symbol_at(0) || sent.unknown;
+        // [`spread_lists`] takes a source all of whose lists have the symbol.
+        let spread = !mixed && matches!(self.class, "swap" | "moses" | "metro");
+        let own = !matches!(self.methods, Methods::Of(_)) || symbol == To::On;
+        if spread || own || self.more.contains(&Takes::Other) {
+            return None;
+        }
+        let first = Slot {
+            symbol: true,
+            to: symbol,
+        };
+        let more = self.more.iter().zip(1..long).map(|(takes, k)| {
+            let mut at = headed().filter_map(|s| s.syms.get(k)).peekable();
+            let symbol = at.peek().is_some() && at.all(Option::is_some);
+            let got = if symbol { "symbol" } else { "float" };
+            let to = match takes {
+                Takes::Bang => To::Post(format!("inlet: expected 'bang' but got '{got}'")),
+                _ if symbol => To::Post(format!("inlet: expected 'float' but got '{got}'")),
+                _ => To::On,
+            };
+            Slot { symbol, to }
+        });
+        let slots = std::iter::once(first).chain(more).collect();
+        Some(To::Headed { mixed, slots })
+    }
+
+    /// [`Checked::routed`] for the main inlet.
+    fn routed_main(&self, sent: &Sent) -> Routed {
+        let lone = |s: &Shape| matches!((&s.word, &s.syms[..]), (None, [Some(_)]));
+        let mut words = sent.words();
+        if sent.shapes.iter().any(lone) {
+            words.insert("symbol");
+        }
+        let to = words.iter().map(|w| (*w, self.main(w)));
+        let mut to: Vec<_> = to
+            .filter(|(_, to)| *to != To::On)
+            .map(|(w, to)| (w.to_string(), to))
+            .collect();
+        let headed = self.headed(sent);
+        let nameless = sent.has_nameless() && !matches!(self.methods, Methods::Any);
+        // The queue and the timed schedule post `delay`'s line for `symbol` themselves.
+        let own = self.class == "delay" && to.iter().all(|(w, _)| w == "symbol");
+        if own && headed.is_none() && !nameless {
+            return Routed::default();
+        }
+        if nameless {
+            // Past these, a word is one the class has no method for.
+            let methods: &[&str] = match self.methods {
+                Methods::Of(m) => m,
+                Methods::Tgl => &["set"],
+                Methods::Any => unreachable!("no word is posted"),
+            };
+            for w in methods.iter().copied().filter(|w| *w != "symbol") {
+                let known = words.contains(w).then(|| To::Again(w.to_string()));
+                to.extend(self.method(w).or(known).map(|t| (w.to_string(), t)));
+            }
+            if !words.contains("symbol") {
+                to.push(("symbol".to_string(), self.main("symbol")));
+            }
+            to.push(("bang".to_string(), To::On));
+        }
+        if nameless || headed.is_some() {
+            to.push(("float".to_string(), To::On));
+            to.push(("list".to_string(), headed.unwrap_or(To::On)));
+        }
+        let rest = if nameless {
+            To::Named(format!("{}: no method for '", self.class), "'")
+        } else {
+            To::On
+        };
+        Routed { to, rest }
+    }
+
+    /// The hidden `route` in front of inlet `k`, for a source that may send `sent`, and a bang if `bang` says so; one
+    /// of no selector for a source all of whose messages the inlet takes.
+    fn routed(&self, k: usize, sent: &Sent, bang: impl FnOnce() -> bool) -> Routed {
+        if k == 0 {
+            return self.routed_main(sent);
         }
         let Some(takes) = self.more.get(k - 1).filter(|t| **t != Takes::Other) else {
-            return Vec::new();
+            return Routed::default();
         };
+        let nameless = sent.has_nameless();
         let ty = match takes {
             Takes::Bang => "bang",
             _ => "float",
@@ -976,24 +1322,155 @@ impl Checked<'_> {
         match takes {
             Takes::Bang => {
                 let atoms = |s: &Shape| s.word.is_none() && !s.syms.is_empty();
-                if sent.shapes.iter().any(atoms) {
+                if nameless || sent.shapes.iter().any(atoms) {
                     to.extend([post("float"), post("list")]);
+                }
+                if nameless {
+                    to.push(("bang".to_string(), To::On));
                 }
             }
             // `list` takes a float too, unless `float` is named.
-            Takes::Float if sent.has_list() => {
+            Takes::Float if nameless || sent.has_list() => {
                 to.extend([("float".to_string(), To::On), post("list")]);
             }
-            Takes::FloatMethod if sent.has_list() => {
+            Takes::FloatMethod if nameless || sent.has_list() => {
                 to.extend([("float", To::On), ("list", To::First)].map(|(w, t)| (w.into(), t)));
+            }
+            Takes::FloatProxy if nameless => {
+                to.extend(["float", "list"].map(|w| (w.to_string(), To::On)));
             }
             _ => {}
         }
-        if *takes != Takes::Bang && sent.has_bang() && bang() {
+        if *takes != Takes::Bang && (nameless || sent.has_bang() && bang()) {
             to.push(post("bang"));
         }
-        to.extend(sent.words().into_iter().map(post));
-        to
+        let mut words = sent.words();
+        if nameless {
+            words.insert("symbol");
+        }
+        to.extend(words.into_iter().map(post));
+        let rest = if nameless {
+            To::Named(format!("inlet: expected '{ty}' but got '"), "'")
+        } else {
+            To::On
+        };
+        Routed { to, rest }
+    }
+}
+
+/// A hidden `route`: its selectors, each with where it goes, and where every other message goes.
+struct Routed {
+    to: Vec<(String, To)>,
+    rest: To,
+}
+
+impl Default for Routed {
+    fn default() -> Routed {
+        Routed {
+            to: Vec::new(),
+            rest: To::On,
+        }
+    }
+}
+
+/// Adds the boxes behind a hidden `route`, on the canvas place `nest`.
+struct Hidden<'p> {
+    p: &'p mut Patch,
+    nest: Option<(u32, usize)>,
+}
+
+impl Hidden<'_> {
+    fn add(&mut self, kind: NodeKind, name: &str, args: &[&str], body: &[&str]) -> NodeId {
+        let index = past_last(self.p);
+        self.p.nodes.push(Node {
+            index,
+            kind,
+            name: name.to_string(),
+            args: args.iter().map(|a| Arg::Sym(a.to_string())).collect(),
+            body: body.iter().map(|t| t.to_string()).collect(),
+        });
+        if let Some(m) = self.nest {
+            self.p.nesting.insert(index, m);
+        }
+        index
+    }
+
+    fn object(&mut self, name: &str, args: &[&str]) -> NodeId {
+        self.add(NodeKind::Object, name, args, &[])
+    }
+
+    fn wire(&mut self, (src_node, o): (NodeId, usize), (dst_node, k): (NodeId, usize)) {
+        self.p.edges.push(Edge {
+            src_node,
+            src_outlet: OutletIdx::new(o),
+            dst_node,
+            dst_inlet: InletIdx::new(k),
+        });
+    }
+
+    fn post(&mut self, from: (NodeId, usize), line: &str) {
+        let next = past_last(self.p);
+        self.wire(from, (next, 0));
+        add_post_line(self.p, self.nest, next, line);
+    }
+
+    /// What leaves `from` goes where `to` says, for inlet `into`.
+    fn send(&mut self, from: (NodeId, usize), to: &To, into: (NodeId, usize)) {
+        match to {
+            To::On => self.wire(from, into),
+            To::Inlet(k) => self.wire(from, (into.0, *k)),
+            To::First => {
+                let u = self.object("unpack", &["f"]);
+                self.wire(from, (u, 0));
+                self.wire((u, 0), into);
+            }
+            To::Send(text) => {
+                let m = self.add(NodeKind::Placeholder, "msg", &[], &[text]);
+                self.wire(from, (m, 0));
+                self.wire((m, 0), into);
+            }
+            To::Again(w) => {
+                let head = self.object("list", &["prepend", w]);
+                let trim = self.object("list", &["trim"]);
+                self.wire(from, (head, 0));
+                self.wire((head, 0), (trim, 0));
+                self.wire((trim, 0), into);
+            }
+            To::Post(line) => self.post(from, line),
+            To::PostBang(line) => {
+                let t = self.object("t", &["b", "b"]);
+                self.wire(from, (t, 0));
+                self.wire((t, 0), into);
+                self.post((t, 1), line);
+            }
+            // `[symbol]` takes a message's selector as its symbol.
+            To::Named(before, after) => {
+                let word = self.object("symbol", &[]);
+                let format = format!("{}%s{after}", before.replace('%', "%%"));
+                let line = self.object("makefilename", &[&format]);
+                let m = self.add(NodeKind::Placeholder, "msg", &[], &["$1"]);
+                let print = self.add(NodeKind::Object, "print", &["error"], &["error"]);
+                self.wire(from, (word, 0));
+                for (a, b) in [(word, line), (line, m), (m, print)] {
+                    self.wire((a, 0), (b, 0));
+                }
+            }
+            To::Headed { mixed, slots } => {
+                let mut from = from;
+                if *mixed {
+                    let r = self.object("route", &["list"]);
+                    self.wire(from, (r, 0));
+                    self.wire((r, 0), into);
+                    from = (r, 1);
+                }
+                let types = slots.iter().map(|s| if s.symbol { "s" } else { "f" });
+                let u = self.object("unpack", &types.collect::<Vec<_>>());
+                self.wire(from, (u, 0));
+                for (k, s) in slots.iter().enumerate() {
+                    self.send((u, k), &s.to, (into.0, k));
+                }
+            }
+        }
     }
 }
 
@@ -1007,7 +1484,7 @@ fn post_unknown_messages(patch: &Patch) -> Patch {
     }
     let mut walk: Option<Walk> = None;
     let mut own: Option<Walk> = None;
-    let mut todo: Vec<(&Edge, Vec<(String, To)>)> = Vec::new();
+    let mut todo: Vec<(&Edge, Routed)> = Vec::new();
     for e in &patch.edges {
         let Some(c) = patch.node(e.dst_node).and_then(checked_class) else {
             continue;
@@ -1024,71 +1501,26 @@ fn post_unknown_messages(patch: &Patch) -> Patch {
                 .sent(e.src_node, e.src_outlet)
                 .has_bang()
         };
-        let to = c.routed(e.dst_inlet.index(), &sent, bang);
-        if !to.is_empty() {
-            todo.push((e, to));
+        let r = c.routed(e.dst_inlet.index(), &sent, bang);
+        if !r.to.is_empty() {
+            todo.push((e, r));
         }
     }
     let mut p = patch.clone();
-    let wire = |p: &mut Patch, (src_node, o): (NodeId, usize), dst_node, dst_inlet| {
-        p.edges.push(Edge {
-            src_node,
-            src_outlet: OutletIdx::new(o),
-            dst_node,
-            dst_inlet,
-        });
-    };
-    let main = InletIdx::new(0);
-    for (e, to) in todo {
-        let nest = patch.nesting.get(&e.dst_node).cloned();
-        let object = |p: &mut Patch, kind, name: &str, args: &[&str], body: &[&str]| {
-            let index = past_last(p);
-            p.nodes.push(Node {
-                index,
-                kind,
-                name: name.to_string(),
-                args: args.iter().map(|a| Arg::Sym(a.to_string())).collect(),
-                body: body.iter().map(|t| t.to_string()).collect(),
-            });
-            if let Some(m) = nest {
-                p.nesting.insert(index, m);
-            }
-            index
+    for (e, Routed { to, rest }) in todo {
+        let mut h = Hidden {
+            nest: patch.nesting.get(&e.dst_node).cloned(),
+            p: &mut p,
         };
         let words: Vec<&str> = to.iter().map(|(w, _)| w.as_str()).collect();
-        let route = object(&mut p, NodeKind::Object, "route", &words, &[]);
-        let at = p.edges.iter().position(|x| x == e).expect("the edge");
-        p.edges[at].dst_node = route;
-        p.edges[at].dst_inlet = main;
-        let inlet = (e.dst_node, e.dst_inlet);
-        wire(&mut p, (route, to.len()), inlet.0, inlet.1);
+        let route = h.object("route", &words);
+        let at = h.p.edges.iter().position(|x| x == e).expect("the edge");
+        h.p.edges[at].dst_node = route;
+        h.p.edges[at].dst_inlet = InletIdx::new(0);
+        let into = (e.dst_node, e.dst_inlet.index());
+        h.send((route, to.len()), &rest, into);
         for (o, (_, to)) in to.iter().enumerate() {
-            match to {
-                To::On => wire(&mut p, (route, o), inlet.0, inlet.1),
-                To::First => {
-                    let u = object(&mut p, NodeKind::Object, "unpack", &["f"], &[]);
-                    wire(&mut p, (route, o), u, main);
-                    wire(&mut p, (u, 0), inlet.0, inlet.1);
-                }
-                To::Send(text) => {
-                    let m = object(&mut p, NodeKind::Placeholder, "msg", &[], &[text]);
-                    wire(&mut p, (route, o), m, main);
-                    wire(&mut p, (m, 0), inlet.0, inlet.1);
-                }
-                To::Post(line) => {
-                    let next = past_last(&p);
-                    wire(&mut p, (route, o), next, main);
-                    add_post_line(&mut p, nest, next, line);
-                }
-                To::PostBang(line) => {
-                    let t = object(&mut p, NodeKind::Object, "t", &["b", "b"], &[]);
-                    wire(&mut p, (route, o), t, main);
-                    wire(&mut p, (t, 0), inlet.0, inlet.1);
-                    let next = past_last(&p);
-                    wire(&mut p, (t, 1), next, main);
-                    add_post_line(&mut p, nest, next, line);
-                }
-            }
+            h.send((route, o), to, into);
         }
     }
     p
@@ -1166,23 +1598,20 @@ pub fn spread_lists(patch: &Patch, inlets: &dyn Fn(&Node) -> Option<usize>) -> P
     for (e, k, sent) in todo {
         let d = patch.node(e.dst_node).expect("edge target exists");
         let mut words: BTreeSet<&str> = sent.words();
-        if sent.unknown {
+        let unknown = sent.unknown || sent.has_nameless();
+        if unknown {
             // `metro`'s `tempo` and `fexpr~`'s methods are not lowered: a box for a word that may never come would
             // refuse the patch.
             let lowered = |w: &&&str| !matches!(word_to(d, w), WordTo::Again(m) if m != "send");
             words.extend(main_methods(d).iter().filter(lowered));
         }
         // The `unpack` sends nothing for a bang. A signal class has no bang method and changes nothing either.
-        if ctl_class(d).is_some() && (sent.unknown || sent.has_bang()) {
+        if ctl_class(d).is_some() && (unknown || sent.has_bang()) {
             words.insert("bang");
         }
         // Past the words, the `route`'s last outlet is the lists' and floats'. A word that is not known here would set
         // the inlets to its atoms there, so where one may come those two have outlets of their own.
-        let lists: &[&str] = if sent.unknown {
-            &["list", "float"]
-        } else {
-            &[]
-        };
+        let lists: &[&str] = if unknown { &["list", "float"] } else { &[] };
         let to: Vec<WordTo> = words.iter().map(|w| word_to(d, w)).collect();
         let kept = to.contains(&WordTo::Edge);
         let args = (0..k)
@@ -1214,7 +1643,7 @@ pub fn spread_lists(patch: &Patch, inlets: &dyn Fn(&Node) -> Option<usize>) -> P
                     dst_inlet: InletIdx::new(0),
                 });
             }
-            if sent.unknown && !kept {
+            if unknown && !kept {
                 let class = ctl_class(d).unwrap_or(&d.name);
                 let line = format!("{class}: no method for the message");
                 let last = OutletIdx::new(words.len() + lists.len());
