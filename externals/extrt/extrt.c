@@ -2708,10 +2708,11 @@ double pdlang_ext_clock_take(BLOCK_ARG int inst, int n)
     return r;
 }
 
-/* Fire clock `n` of the instance (its callback, in method context), with the hooks of pdlang_ext_call_f: `outf` gets each
- * message the callback sends out of an outlet, `pr` each post. The clock counts as fired whether or not it was set in the
- * runtime's own list: the compiled module's queue decided it is due. */
-static int clock_fire_f_on(void *ud, pdlang_ext_outf_fn outf, pdlang_ext_print_fn pr, int inst, int n)
+/* Fire clock `n` of the instance (its callback, in method context), with the hooks of pdlang_ext_call_f, or with `outa`
+ * those of pdlang_ext_call_a: the hook gets each message the callback sends out of an outlet, `pr` each post. The clock
+ * counts as fired whether or not it was set in the runtime's own list: the compiled module's queue decided it is due. */
+static int clock_fire_on(void *ud, pdlang_ext_outf_fn outf, pdlang_ext_outa_fn outa, pdlang_ext_print_fn pr, int inst,
+                         int n)
 {
     int r;
     t_clock *c = clock_of(inst, n);
@@ -2721,7 +2722,7 @@ static int clock_fire_f_on(void *ud, pdlang_ext_outf_fn outf, pdlang_ext_print_f
     void *oud = S.callud;
     if (!c || pdlang_extrt_inert(0, inst)) return 0;
     c->settime = 0; /* due: pdlang_ext_clock_fire runs a set clock only */
-    S.cout = outf; extrt_couta = 0; S.cprint = pr; S.callud = ud;
+    S.cout = outf; extrt_couta = outa; S.cprint = pr; S.callud = ud;
     r = pdlang_ext_clock_fire(inst, n);
     S.cout = oo; extrt_couta = oa; S.cprint = op; S.callud = oud;
     return r;
@@ -2730,7 +2731,15 @@ int pdlang_ext_clock_fire_f(BLOCK_ARG void *ud, pdlang_ext_outf_fn outf, pdlang_
 {
     int r;
     ENTER;
-    r = clock_fire_f_on(ud, outf, pr, inst, n);
+    r = clock_fire_on(ud, outf, 0, pr, inst, n);
+    LEAVE;
+    return r;
+}
+int pdlang_ext_clock_fire_a(BLOCK_ARG void *ud, pdlang_ext_outa_fn outa, pdlang_ext_print_fn pr, int inst, int n)
+{
+    int r;
+    ENTER;
+    r = clock_fire_on(ud, 0, outa, pr, inst, n);
     LEAVE;
     return r;
 }

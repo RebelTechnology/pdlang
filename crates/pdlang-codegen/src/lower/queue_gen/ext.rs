@@ -712,26 +712,29 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             ];
             b.build_call(call, &av, "").unwrap();
         } else if method >= EXT_CLOCK_METHOD {
-            let call = self
-                .module
-                .get_function("pdlang_ext_clock_fire_f")
-                .unwrap_or_else(|| {
-                    self.module.add_function(
-                        "pdlang_ext_clock_fire_f",
-                        i32t.fn_type(
-                            &[
-                                ptrt.into(),
-                                ptrt.into(),
-                                ptrt.into(),
-                                ptrt.into(),
-                                i32t.into(),
-                                i32t.into(),
-                            ],
-                            false,
-                        ),
-                        Some(Linkage::External),
-                    )
-                });
+            // a clock whose callback sends messages matched by their selector fires on the atom hook, as a call does
+            let name = if arms.iter().any(|a| a.sel.is_some()) {
+                "pdlang_ext_clock_fire_a"
+            } else {
+                "pdlang_ext_clock_fire_f"
+            };
+            let call = self.module.get_function(name).unwrap_or_else(|| {
+                self.module.add_function(
+                    name,
+                    i32t.fn_type(
+                        &[
+                            ptrt.into(),
+                            ptrt.into(),
+                            ptrt.into(),
+                            ptrt.into(),
+                            i32t.into(),
+                            i32t.into(),
+                        ],
+                        false,
+                    ),
+                    Some(Linkage::External),
+                )
+            });
             let av = ptr_args(&[
                 i32t.const_int(inst as u64, false).into(),
                 i32t.const_int((method - EXT_CLOCK_METHOD) as u64, false)
