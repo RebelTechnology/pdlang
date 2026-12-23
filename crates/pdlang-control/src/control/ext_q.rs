@@ -31,7 +31,7 @@
 //!   an entry for the method ([`ExtClass::list_sends`]): a call of such a method has an arm per (outlet, length) the
 //!   entry's rule gives for the message's length ([`list_arm_shapes`]), whatever the outlet's token, and refuses a
 //!   length set by a message into another inlet ([`PD_EXT_LIST_RUNTIME_REFUSAL`]) or past the outlet hook's buffer
-//!   ([`PD_EXT_LIST_ARM_REFUSAL`]);
+//!   ([`PD_EXT_LIST_ARM_REFUSAL`]); a constant name in such a list goes where the rule puts its atom;
 //! * a feedback path from an outlet back into the same instance is refused ([`PD_EXT_REENTER_REFUSAL`]): Pd recurses
 //!   until its stack limit, a dispatch program cannot follow it;
 //! * a message into an inlet past the first is a method call only where the inlet forwards a selector (`peakamp~`'s
@@ -63,8 +63,8 @@
 //! what the method changed. A unit's signal outlets are never an arm of the call.
 
 use super::ext::{
-    ext_class, is_ext_control, is_ext_unit, AtomValue, ExtClass, Let, ListKind, ListRule, OutAtom,
-    OutSel, OutShape, Stored, LIST_OUTLET_MAX,
+    ext_class, is_ext_control, is_ext_unit, AtomValue, ExtClass, Let, ListAtom, ListKind, ListRule,
+    OutAtom, OutSel, OutShape, SizeRule, Stored, LIST_OUTLET_MAX,
 };
 use super::host::QUEUE_TARGETS_REFUSAL;
 use super::queue::QShape;
@@ -1012,7 +1012,7 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, Diag> {
 /// The heap of each of the instances `boxes` ([`ext_boxes`]), in bytes, by instance number: [`ExtClass::box_heap`] over
 /// the method calls of `plan` (`None`: a patch without a run-time queue, whose boxes get no message) whose arguments
 /// are all constants, each rule evaluated at the sample rate `max_sr` (`--max-sample-rate`), and the calls of a `widest`
-/// entry whatever their arguments ([`box_consts`]). Another call with a run-time argument adds nothing. The one number
+/// entry and of a method whose rule counts its atoms whatever their arguments ([`box_consts`]). Another call with a run-time argument adds nothing. The one number
 /// of a box's heap, which the patch's minimum adds up ([`ExtClass::heap_minimum`]).
 pub fn box_heaps(
     boxes: &[super::QExt],
@@ -1031,7 +1031,8 @@ pub fn box_heaps(
 }
 
 /// The method calls of `calls` into instance `k` (a box of `cls` with the creation atoms `args`) whose arguments are all
-/// constants: (selector, atoms, runs once). A call of a `widest` entry into a box whose right operand is two or more
+/// constants, or whose heap rule reads no argument but their count (`limit`'s and `unmerge`'s copies of a message):
+/// (selector, atoms, runs once), the atoms 0 in the second case. A call of a `widest` entry into a box whose right operand is two or more
 /// floats is instead the `list` method's call of as many atoms as the rule sends (max(L, k), [`widest_heap_call`]),
 /// whatever its arguments.
 fn box_consts<'a>(
@@ -1048,6 +1049,12 @@ fn box_consts<'a>(
                 return Some(("list", vec![0.0; n], c.once));
             }
             let sel = method_selector(cls, c.method)?;
+            let counted = |m: &super::ext::MsgHeap| {
+                m.selector == sel && matches!(m.rule, SizeRule::Count { .. } | SizeRule::Const(_))
+            };
+            if cls.msgheap.iter().any(counted) {
+                return Some((sel, vec![0.0; c.args.len()], c.once));
+            }
             let atoms = c
                 .args
                 .iter()
@@ -1322,6 +1329,24 @@ pub(crate) fn list_arm_shapes(
     l: usize,
     connected: &dyn Fn(InletIdx) -> bool,
 ) -> Result<Vec<(usize, usize)>, &'static str> {
+    let mut shapes: Vec<(usize, usize)> = Vec::new();
+    for (o, atoms) in list_arm_atoms(cls, args, rule, l, connected)? {
+        if !shapes.contains(&(o, atoms.len())) {
+            shapes.push((o, atoms.len()));
+        }
+    }
+    Ok(shapes)
+}
+
+/// [`list_arm_shapes`]'s messages with the atoms of each ([`ListRule::calls`]), the same refusals: what the arms of a
+/// call with names are made of, each name at the atom the rule puts it at ([`ListAtom::In`]).
+fn list_arm_atoms(
+    cls: &ExtClass,
+    args: &[Arg],
+    rule: &ListRule,
+    l: usize,
+    connected: &dyn Fn(InletIdx) -> bool,
+) -> Result<Vec<(usize, Vec<ListAtom>)>, &'static str> {
     let runtime = match rule.kind {
         ListKind::Groups { inlet, .. } | ListKind::Split { inlet, .. } => l > 1 && connected(inlet),
         ListKind::Widest(_) => {
@@ -1332,20 +1357,43 @@ pub(crate) fn list_arm_shapes(
     if runtime {
         return Err(PD_EXT_LIST_RUNTIME_REFUSAL);
     }
-    let mut shapes: Vec<(usize, usize)> = Vec::new();
+    let calls = rule.calls(cls, args, l, &[])?;
     if let ListKind::Split { inlet, .. } = rule.kind {
         // the count's sign picks a float's outlet: with the count inlet fed, either outlet, as `one:`'s alternatives
         if l == 1 && connected(inlet) {
-            rule.calls(cls, args, l, &[])?;
-            return Ok(vec![(0, 1), (1, 1)]);
+            return Ok((0..2).map(|o| (o, vec![ListAtom::In(0)])).collect());
         }
     }
-    for (o, atoms) in rule.calls(cls, args, l, &[])? {
-        if !shapes.contains(&(o, atoms.len())) {
-            shapes.push((o, atoms.len()));
-        }
+    Ok(calls)
+}
+
+/// The arms on outlet `outlet` of a rule's message `atoms` out of a call whose atoms hold the names `syms`
+/// ([`QStmt::ExtCall::syms`]): the message under `list` with each name at its atom; one atom also under `float` or
+/// `symbol`, as a class may send either (`delace` a list of one atom, `unmerge` the atom).
+fn named_list_arms(outlet: usize, atoms: &[ListAtom], syms: &[Option<String>]) -> Vec<ArmShape> {
+    let mut names: Vec<Option<String>> = atoms
+        .iter()
+        .map(|a| match a {
+            ListAtom::In(i) => syms.get(*i).cloned().flatten(),
+            ListAtom::Made => None,
+        })
+        .collect();
+    let plain = match names.as_slice() {
+        [None] => Some("float"),
+        [Some(_)] => Some("symbol"),
+        _ => None,
+    };
+    if names.iter().all(Option::is_none) {
+        // an arm of floats alone holds no names: it matches a message with none
+        names.clear();
     }
-    Ok(shapes)
+    std::iter::once("list")
+        .chain(plain)
+        .map(|s| {
+            let sel = Some(QExtSel::Const(s.to_string()));
+            (outlet, atoms.len(), sel, names.clone())
+        })
+        .collect()
 }
 
 /// The refusal of a message `msg` into the first inlet of a box of `cls` in `p` that calls the class's `tables method`
@@ -1412,6 +1460,9 @@ fn resolve_in(
         return Ok(Some(call));
     }
     if echo.is_none() {
+        if let Some(call) = symbol_list_call(methods, msg, sym_atoms) {
+            return Ok(Some(call));
+        }
         if let Some(call) = default_any_call(methods, msg, sym_atoms) {
             return Ok(Some(call));
         }
@@ -1510,6 +1561,24 @@ fn slot_symbol_call(
     }
     plain(sel)?;
     Ok(Some((4, args, syms)))
+}
+
+/// The call Pd's `pd_defaultsymbol` (`src/m_class.c`) makes of `symbol <name>` into a class with a `list` method and no
+/// `symbol` one: the list of that name (`symbol` of no atom that of the empty symbol), where `sym_atoms` admits a name
+/// at the list's atom 0. `None` for every other message.
+fn symbol_list_call(
+    methods: &[String],
+    msg: &[QAtom],
+    sym_atoms: &dyn Fn(u32) -> Vec<usize>,
+) -> Option<ResolvedCall> {
+    let has = |s: &str| methods.iter().any(|m| m == s);
+    let name = match msg {
+        [QAtom::Sym(s)] if s == "symbol" => "",
+        [QAtom::Sym(s), QAtom::Sym(name)] if s == "symbol" => name.as_str(),
+        _ => return None,
+    };
+    let calls = has("list") && !has("symbol") && sym_atoms(3).contains(&0);
+    calls.then(|| (3, vec![QV::K(0.0)], vec![Some(name.to_string())]))
 }
 
 /// The call Pd's defaults make of a bang, a float, a symbol or a list into a class with an `anything` method and no
@@ -2148,7 +2217,8 @@ impl<'a> QSim<'a> {
     /// on as one message. A call of a method of a `listsends` entry (`list`: the rule and the call's float count,
     /// [`list_rule_of`]) has instead an arm per (outlet, length) the rule gives on each connected outlet
     /// ([`list_arm_shapes`]), whatever the outlet's token, and none on an outlet the call does not send from; such an
-    /// arm of no float sends the empty list on. On a method call (not a clock's callback nor a `perform`) a
+    /// arm of no float sends the empty list on. Such a call with names has the arms of the rule's messages with each
+    /// name at its atom ([`named_list_arms`]), for a rule that names its atoms ([`ListKind::names_atoms`]). On a method call (not a clock's callback nor a `perform`) a
     /// connected outlet with an `outshapes` entry (`call`: the method call; the box's entry: its `letshapes` row's or
     /// the class's, [`ExtClass::box_lets`]) has an arm per shape, whatever its token
     /// ([`shape_message`]); a shape the class makes a symbol of is refused ([`PD_EXT_OUTLET_MADE_REFUSAL`]). A shape
@@ -2191,16 +2261,35 @@ impl<'a> QSim<'a> {
                     .iter()
                     .any(|e| e.dst_node == node && e.dst_inlet == i)
             };
-            for (outlet, nfloats) in list_arm_shapes(cls, &n.args, rule, l, &connected)
-                .map_err(|why| cerr::<Diag>(n, why))?
-            {
-                if !wired(self, OutletIdx::new(outlet)) {
-                    continue;
+            let syms = call.map_or(&[][..], |c| c.syms);
+            if syms.iter().any(Option::is_some) {
+                // a rule that makes the atoms it sends says nothing of a name
+                if !rule.kind.names_atoms() {
+                    return Err(cerr(n, PD_EXT_MSG_REFUSAL));
                 }
-                if nfloats > LIST_OUTLET_MAX {
-                    return Err(cerr(n, PD_EXT_LIST_ARM_REFUSAL));
+                for (outlet, atoms) in list_arm_atoms(cls, &n.args, rule, l, &connected)
+                    .map_err(|why| cerr::<Diag>(n, why))?
+                {
+                    if !wired(self, OutletIdx::new(outlet)) {
+                        continue;
+                    }
+                    if atoms.len() > LIST_OUTLET_MAX {
+                        return Err(cerr(n, PD_EXT_LIST_ARM_REFUSAL));
+                    }
+                    shapes.extend(named_list_arms(outlet, &atoms, syms));
                 }
-                shapes.push((outlet, nfloats, None, Vec::new()));
+            } else {
+                for (outlet, nfloats) in list_arm_shapes(cls, &n.args, rule, l, &connected)
+                    .map_err(|why| cerr::<Diag>(n, why))?
+                {
+                    if !wired(self, OutletIdx::new(outlet)) {
+                        continue;
+                    }
+                    if nfloats > LIST_OUTLET_MAX {
+                        return Err(cerr(n, PD_EXT_LIST_ARM_REFUSAL));
+                    }
+                    shapes.push((outlet, nfloats, None, Vec::new()));
+                }
             }
         }
         // the names this call's arms may send on: the box's creation symbols, then the call's own, each once

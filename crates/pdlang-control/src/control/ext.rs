@@ -143,8 +143,12 @@ const KEYS: [(&str, u32); 40] = [
 /// it as malformed; format 19 `echoparts`: a reader of format 18 would drop the messages of an outlet that sends a
 /// call's names on; format 20 `stored`: a reader of format 19 would drop the messages of an outlet that sends one an
 /// earlier call kept; format 21 an `echoparts` line with `*` or `whole`: a reader of format 20 would refuse either as
-/// malformed, and a `stored bang` line: a reader of format 20 would refuse it so too.
-const FORMAT_MAX: u32 = 21;
+/// malformed, and a `stored bang` line: a reader of format 20 would refuse it so too; format 22 a `symatoms` entry of
+/// the `list` or `anything` slot beside a `listsends` rule that names the atoms it sends ([`ListKind::names_atoms`]): a
+/// reader of format 21 would build such a call's arms for floats and drop each message with a name.
+const FORMAT_MAX: u32 = 22;
+/// The format of a `symatoms` entry whose names a `listsends` rule places ([`ExtClass::list_sends`]).
+const SYMATOMS_DEALT_FORMAT: u32 = 22;
 /// The format of a `stored bang` line.
 const STORED_BANG_FORMAT: u32 = 21;
 /// The format of an `echoparts` line with `*` or `whole`.
@@ -1031,6 +1035,17 @@ pub enum ListKind {
     Deal,
 }
 
+impl ListKind {
+    /// Does the rule say which atom of the call each atom sent is ([`ListAtom::In`]), so that a name among them is
+    /// followed to its outlet?
+    pub fn names_atoms(&self) -> bool {
+        matches!(
+            self,
+            ListKind::Groups { .. } | ListKind::Split { .. } | ListKind::Deal
+        )
+    }
+}
+
 /// One entry of the `listsends` line (format 13), `<selector>=<rule>[@0=<outlet>:<atoms>]`: what a call of the method
 /// `selector` (`float` or `list`) sends, for a class that sends the list it got ([`ExtClass::sends_the_list_it_got`]),
 /// as the generator measured it over lists of every length it sends.
@@ -1897,12 +1912,18 @@ impl ExtClass {
 
     /// The `listsends` rule of the method `selector` (`float` or `list`) for a box with the creation atoms `args`:
     /// `None` when the line has no entry for it, or when the box does not send the list it got
-    /// ([`ExtClass::sends_the_list_it_got`]: the line is for such boxes only).
+    /// ([`ExtClass::sends_the_list_it_got`]: the line is for such boxes only). The `anything` slot of a class whose
+    /// `symatoms` line admits it beside a `list` rule that names its atoms ([`ListKind::names_atoms`]) has that rule,
+    /// the selector its atom 0 (`unmerge`'s `foo 1 2` is its list `foo 1 2`): the generator admits the slot only so.
     pub fn list_sends(&self, args: &[Arg], selector: &str) -> Option<&ListRule> {
         if !self.sends_the_list_it_got(args) {
             return None;
         }
-        self.listsends.iter().find(|r| r.selector == selector)
+        let of = |s: &str| self.listsends.iter().find(|r| r.selector == s);
+        if selector == "anything" && self.symatoms.iter().any(|(s, _)| s == "anything") {
+            return of("list").filter(|r| r.kind.names_atoms());
+        }
+        of(selector)
     }
 
     /// The most messages one call of any method sends into a box with the creation atoms `args`, the bound a lowering
@@ -3954,6 +3975,24 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
                 &format!(
                     "a `<slot>=*` entry is of format {}, and the descriptor declares format {}",
                     SYMATOMS_ALL_FORMAT, desc_format
+                ),
+            ));
+        }
+        let dealt = cls
+            .listsends
+            .iter()
+            .any(|r| r.selector == "list" && r.kind.names_atoms())
+            && cls
+                .symatoms
+                .iter()
+                .any(|(s, _)| s == "list" || s == "anything");
+        if desc_format < SYMATOMS_DEALT_FORMAT && dealt {
+            return Err(refuse(
+                "symatoms",
+                &format!(
+                    "a `list` or `anything` entry beside a `listsends` rule that names the atoms sent is of format \
+                     {}, and the descriptor declares format {}",
+                    SYMATOMS_DEALT_FORMAT, desc_format
                 ),
             ));
         }
