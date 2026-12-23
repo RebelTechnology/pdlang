@@ -61,8 +61,8 @@ has moved (`pd~` and `stdout` excluded, above): `lrshift~`, `bob~`, `loop~`, `ch
 creator `fiddle`), `bonk~` and `pique`. libpd and pdlang mode lower each by running the external's own C through the
 externals runtime (`lrshift~`, `bob~`, `loop~`, `sigmund~`, `fiddle~` and `bonk~` as signal units, their methods and
 `choice`'s and `pique`'s as calls on the run-time queue; `docs/DESIGN-externals.md`, `docs/DESIGN-extra-fft.md` for the
-FFT of `sigmund~` and `fiddle~` and the shapes they refuse, `docs/DESIGN-extra-bonk-pique.md` for `bonk~`'s default
-shape and the messages it refuses, and for `pique` on the constant tables its `list` message names), hvcc mode refuses
+FFT of `sigmund~` and `fiddle~` and the shapes they refuse, `docs/DESIGN-extra-bonk-pique.md` for `bonk~`'s creation
+flags and the values and messages it refuses, and for `pique` on the constant tables its `list` message names), hvcc mode refuses
 it.
 
 ## In scope (255 rows)
