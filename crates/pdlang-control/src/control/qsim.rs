@@ -1011,7 +1011,7 @@ pub(super) struct QSim<'a> {
     pub(super) name_cells: HashMap<NodeId, CellId>,
     /// Each name the pd-mode nameless `value`s take once at load -> its `vcommon`'s float cell and made flag
     /// (symvals.rs [`QSim::fold_cells`]).
-    pub(super) fold_cells: HashMap<String, (u32, u32)>,
+    pub(super) fold_cells: HashMap<String, (CellId, CellId)>,
     /// May this pass emit a [`QStmt::Loop`] / [`QStmt::Recur`] for a tail-recursive synchronous message loop
     /// (poly.pd's `pd count` through a `spigot`)? `true` on every real build ([`bq_sim`] sets it from
     /// `build_queue.rs`'s `loops_on`, which a unit test can force off), but [`QSim::send_loop`] forms a loop only for

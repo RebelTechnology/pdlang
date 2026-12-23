@@ -2042,10 +2042,10 @@ pub(crate) fn pd_value_fold_name(p: &super::Patch, n: &Node) -> Option<String> {
 
 /// The load-time fold of a pd-mode patch's nameless `value` switches: each switch and the name it takes once at load
 /// ([`pd_value_fold_name`]), when every switch of the patch takes one; `None` when one does not (or there is none).
-pub(crate) fn pd_value_folds(p: &super::Patch) -> Option<Vec<(usize, String)>> {
+pub(crate) fn pd_value_folds(p: &super::Patch) -> Option<Vec<(NodeId, String)>> {
     let mut v = Vec::new();
     for n in p.nodes.iter().filter(|n| is_pd_value_switch(p, n)) {
-        v.push((n.index.untyped(), pd_value_fold_name(p, n)?));
+        v.push((n.index, pd_value_fold_name(p, n)?));
     }
     (!v.is_empty()).then_some(v)
 }
@@ -2835,12 +2835,12 @@ impl<'a> QSim<'a> {
         // Folded: every nameless `value` shares the empty name's `vcommon` until it takes its name.
         let own = match (&folds, self.name_cells.get(&node)) {
             (Some(_), _) => self.fold_cells("").0,
-            (None, Some(c)) => (*c).untyped(),
+            (None, Some(c)) => *c,
             (None, None) => {
                 let c = CellId::new(self.cells.len() as u32);
                 self.cells.push(0.0);
                 self.name_cells.insert(node, c);
-                c.untyped()
+                c
             }
         };
         if inlet == InletIdx::new(1) && self.mkfn.probe {
@@ -2858,13 +2858,13 @@ impl<'a> QSim<'a> {
             // `value_symbol2` once, at load: the name's `vcommon` is made (or found) and kept.
             let name = f
                 .iter()
-                .find(|(i, _)| *i == node.untyped())
+                .find(|(i, _)| *i == node)
                 .map(|(_, s)| s.clone())
                 .unwrap_or_default();
             let v = self.sym_qv(&QAtom::Sym(name.clone()));
             self.push(out, QStmt::Store(sel, v))?;
             let flag = self.fold_cells(&name).1;
-            return self.push(out, QStmt::Store(CellId::new(flag), QV::K(1.0)));
+            return self.push(out, QStmt::Store(flag, QV::K(1.0)));
         }
         if inlet == InletIdx::new(1) {
             let a = match msg {
@@ -2876,7 +2876,7 @@ impl<'a> QSim<'a> {
             };
             let v = self.sym_qv(&a);
             self.push(out, QStmt::Store(sel, v))?;
-            return self.push(out, QStmt::Store(CellId::new(own), QV::K(0.0)));
+            return self.push(out, QStmt::Store(own, QV::K(0.0)));
         }
         if inlet != InletIdx::new(0) {
             return Err(
@@ -2915,15 +2915,15 @@ impl<'a> QSim<'a> {
             self.value_rebind_check(n, &rest, folds.is_some())?;
         }
         // The cell each case reads or writes, then the private cell.
-        let mut cells: Vec<(u32, u32)> = Vec::with_capacity(cases.len());
+        let mut cells: Vec<(u32, CellId)> = Vec::with_capacity(cases.len());
         for (k, s) in &cases {
             let c = if named.contains(s) {
                 let cn = super::pd_value_cell_node(self.p, s, node);
                 self.cell(cn, 0.0)
             } else {
-                CellId::from_untyped(self.fold_cells(s).0)
+                self.fold_cells(s).0
             };
-            cells.push((*k, c.untyped()));
+            cells.push((*k, c));
         }
         let op = |s: &mut Self, c: CellId| -> Result<Vec<QStmt>, Diag> {
             let mut b = Vec::new();
@@ -2938,25 +2938,24 @@ impl<'a> QSim<'a> {
         };
         let mut bodies = Vec::with_capacity(cells.len());
         for (k, c) in cells {
-            bodies.push((k, op(self, CellId::new(c))?));
+            bodies.push((k, op(self, c)?));
         }
-        let last = op(self, CellId::new(own))?;
+        let last = op(self, own)?;
         self.id_chain(&id, bodies, last, out)
     }
 
     /// The cells of the `vcommon` of `name` that a folded switch takes at load ([`pd_value_folds`]): its float (0 when
     /// made) and whether it exists yet (1 once a switch has taken the name). The empty name's is the one every
     /// nameless `value` shares until it takes its name.
-    pub(super) fn fold_cells(&mut self, name: &str) -> (u32, u32) {
+    pub(super) fn fold_cells(&mut self, name: &str) -> (CellId, CellId) {
         if let Some(c) = self.fold_cells.get(name) {
             return *c;
         }
         let c = CellId::new(self.cells.len() as u32);
         self.cells.push(0.0);
         self.cells.push(0.0);
-        self.fold_cells
-            .insert(name.to_string(), (c.untyped(), c.untyped() + 1));
-        (c.untyped(), c.untyped() + 1)
+        self.fold_cells.insert(name.to_string(), (c, c.offset(1)));
+        (c, c.offset(1))
     }
 
     /// A message to a folded name reaching its `vcommon` ([`PD_VFOLD`]): `vcommon_float` sets the float, once a
@@ -2978,13 +2977,13 @@ impl<'a> QSim<'a> {
             _ => return Ok(()),
         };
         let (c, flag) = self.fold_cells(&name);
-        let made = self.let_(out, QE::Load(CellId::new(flag)))?;
+        let made = self.let_(out, QE::Load(flag))?;
         self.nstmt += 1;
         self.push(
             out,
             QStmt::If(
                 super::QCond::BitsEq(made, 1.0f32.to_bits()),
-                vec![QStmt::Store(CellId::new(c), v)],
+                vec![QStmt::Store(c, v)],
                 Vec::new(),
             ),
         )
