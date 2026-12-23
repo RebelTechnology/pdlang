@@ -256,9 +256,15 @@ fn a_list_from_pack_into_line_tilde_builds_on_the_run_time_queue_as_before() {
 
 #[test]
 fn a_list_from_pack_into_a_signal_object_is_refused_in_the_pd_modes() {
-    // Pd's `obj_list` spreads `220 0.25` over `osc~`'s inlets (0.25 into its phase); hvcc reads element 0. The pd
-    // modes' own `sig~` in front of a message-fed signal inlet stands for that inlet, so a `sig~` is refused too.
-    for (target, inlet) in [("osc~ 100", 0), ("*~", 1), ("phasor~ 1", 0), ("sig~", 0)] {
+    // Pd's `obj_list` spreads `220 0.25` over the inlets of `osc~` and `phasor~` (0.25 into the phase), and the pd
+    // modes do it with a hidden `unpack` in front of the object: nothing to refuse. hvcc reads element 0. The pd modes'
+    // own `sig~` in front of a message-fed signal inlet stands for that inlet, so a `sig~` is refused too.
+    for (target, inlet, spread) in [
+        ("osc~ 100", 0, true),
+        ("*~", 1, false),
+        ("phasor~ 1", 0, true),
+        ("sig~", 0, false),
+    ] {
         let body = format!(
             "#X obj 0 0 loadbang;\n#X msg 0 0 220;\n#X obj 0 0 pack 0 0.25;\n#X obj 0 0 {};\n#X obj 0 0 dac~;\n\
              #X obj 0 0 osc~ 50;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 {};\n\
@@ -272,6 +278,23 @@ fn a_list_from_pack_into_a_signal_object_is_refused_in_the_pd_modes() {
         };
         for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
             let p = pt(&body, mode);
+            if spread {
+                let plan = lifted(&p).expect("lowers").expect("a plan");
+                // Pd sends the right inlet's float first.
+                let ops = &plan.root_ops;
+                let phase = ops
+                    .iter()
+                    .position(|o| matches!(o, CtlOp::PhasorPhase { .. }));
+                let freq = ops
+                    .iter()
+                    .position(|o| matches!(o, CtlOp::PhasorFreq { .. }));
+                assert!(
+                    phase.is_some() && phase < freq,
+                    "{mode:?} {target}: {ops:?}"
+                );
+                assert!(ControlPlan::build(&p).expect("lowers").is_some());
+                continue;
+            }
             let e = lifted(&p).unwrap_err();
             assert!(
                 e.text().contains(
