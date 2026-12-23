@@ -2062,8 +2062,11 @@ As built and measured:
    an atom of another type than its slot".
 
    Not exact:
-   - A word the walk does not know, such as `list foo 3` through `list trim`: the box takes the word's atoms as before.
-     `metro` starts on the 3, `+` prints 4; `swap` refuses it by name.
+   - A word the walk does not know: `list foo 3` through `list trim`, the `bar 3` a `route a` makes of `a bar 3`, a
+     message box's `$1 3` given a symbol. The box takes the word's atoms or drops the message with no post, by its class:
+     `metro` starts on the 3 of the first and posts `unpack: type mismatch` for the other two, `+` prints 4 for the first
+     and nothing for them, `stripnote` and `change` send values Pd does not; `swap` refuses the first by name.
+   - A bang from a signal object (`bang~`, `tabplay~`'s right outlet) into a float inlet: no post, the values are Pd's.
    - `value`'s `symbol2` (renames the box) and `send`: refused by name from a loadbang; from a host receive the
      `unsent-receive` warning carries the same text and the receive never fires.
    - In the console alone: a one-symbol list into a float inlet (`symbol abc` through `[t l]`) posts `got 'symbol'` for

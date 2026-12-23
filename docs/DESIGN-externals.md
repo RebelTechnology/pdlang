@@ -3462,7 +3462,9 @@ row, `EXTRT_ABI` 4.
    `anything` message (`msgheap anything count * 16 + 96 peak`), so a box's heap counts the atoms of a call whose
    arguments are run-time values too, for every rule that reads their count alone.
 
-   *What is refused.* A run-time symbol into any of the three. A list of two or more atoms into `unmerge` with its size
+   *What is refused.* A run-time symbol into any of the three. A word `delace` or `listspread` has no method for, with a
+   name among its atoms (`foo 1 a`), where Pd posts `no method for 'foo'`; with floats alone (`foo 1`) it is that post. A
+   list of two or more atoms into `unmerge` with its size
    inlet fed: the outlet of each atom is then known only at run time. Any name into `slice`, whose rule would place it:
    the manifest does not list it under `symatoms`. Any name into `routeall`: it sends the message whole out of the
    outlet of the creation atoms it begins with, so it needs an echo that keeps a one-atom list a list (`list 60`), which
