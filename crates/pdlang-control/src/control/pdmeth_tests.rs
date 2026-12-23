@@ -139,7 +139,7 @@ fn line_tilde_ramp_time_inlet_on_the_queue() {
         let c = q
             .line_cells
             .iter()
-            .find(|(n, _)| *n == 7)
+            .find(|(n, _)| *n == NodeId::new(7))
             .expect("line~ cells")
             .1;
         let (target, _) = q.run_cell(48000.0, 960, c.offset(3));

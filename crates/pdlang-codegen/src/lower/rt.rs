@@ -4149,10 +4149,8 @@ pub(super) fn build_ctl_rt<'ctx>(
                 }
             }
             for (node, c) in &q.sig_cells {
-                qr.sig_words.push((
-                    super::node_key(NodeId::from_untyped(*node)),
-                    qr.lay.cw((*c).index()),
-                ));
+                qr.sig_words
+                    .push((super::node_key(*node), qr.lay.cw((*c).index())));
             }
             // An osc~ / phasor~ whose phase the queue sets: its (value, flag) cells (both 0
             // at init). A pd-mode slot's value is the message's float (the queue's `phase_msg`).

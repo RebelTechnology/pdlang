@@ -270,7 +270,7 @@ fn an_env_beside_the_reader_is_lowered() {
         let q = queue(&tabw, mode);
         delr(&q);
         assert_eq!(q.envs.len(), 1, "{mode:?}");
-        assert_eq!(q.envs[0].node, 10, "{mode:?}");
+        assert_eq!(q.envs[0].node, NodeId::new(10), "{mode:?}");
         assert_eq!(
             q.tabw_cells.iter().map(|c| c.0).collect::<Vec<_>>(),
             vec![NodeId::new(12)],

@@ -131,7 +131,7 @@ fn line_target_cells_and_messages() {
     assert!(q_line_target(&p, p.node(NodeId::new(3)).unwrap()));
     assert!(!q_sig_target_c62(&p, p.node(NodeId::new(3)).unwrap()));
     let q = build_queue(&p).unwrap();
-    assert_eq!(q.line_cells, vec![(3, CellId::new(0))]);
+    assert_eq!(q.line_cells, vec![(NodeId::new(3), CellId::new(0))]);
     let s = all_stmts(&q);
     assert!(s
         .iter()

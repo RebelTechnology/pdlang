@@ -204,12 +204,9 @@ pub(in crate::lower) type TableData = (Rc<[f32]>, WriterSlot);
 fn tabsel_candidates(
     patch: &Patch,
     node: &pdparse::Node,
-    tabsel_names: &[(usize, Vec<String>)],
+    tabsel_names: &[(NodeId, Vec<String>)],
 ) -> Result<Vec<String>, Diag> {
-    if let Some((_, v)) = tabsel_names
-        .iter()
-        .find(|(n, _)| *n == node.index.untyped())
-    {
+    if let Some((_, v)) = tabsel_names.iter().find(|(n, _)| *n == node.index) {
         return Ok(v.clone());
     }
     Ok(pdlang_control::control::pd_tab_set_names_rt(patch, node, &|_| true, true)?.0)
@@ -219,7 +216,7 @@ pub(in crate::lower) fn pd_table_w(
     patch: &Patch,
     reader: &pdparse::Node,
     mtabs: &[(String, u32, u32)],
-    tabsel_names: &[(usize, Vec<String>)],
+    tabsel_names: &[(NodeId, Vec<String>)],
 ) -> Result<ReaderTable, Diag> {
     let name = match reader.args.as_slice() {
         [Arg::Sym(s)] if !s.is_empty() && !s.contains(' ') => s.clone(),
@@ -359,7 +356,7 @@ fn table_by_name(
     reader: &pdparse::Node,
     name: &str,
     mtabs: &[(String, u32, u32)],
-    tabsel_names: &[(usize, Vec<String>)],
+    tabsel_names: &[(NodeId, Vec<String>)],
 ) -> Result<TableData, Diag> {
     if let Some((_, _, len)) = mtabs.iter().find(|(t, _, _)| t == name) {
         return mtab_table(patch, reader, name, *len as usize);
@@ -1139,7 +1136,7 @@ pub(in crate::lower) fn tabw_table(
 pub(in crate::lower) fn tabw_alts(
     patch: &Patch,
     writer: &pdparse::Node,
-    tabsel_names: &[(usize, Vec<String>)],
+    tabsel_names: &[(NodeId, Vec<String>)],
 ) -> Result<WriterAlts, Diag> {
     // No `set` box wired to the writer: no candidates (keeps today's single-table writer unchanged).
     let has_set = patch.edges.iter().any(|e| {
@@ -1253,7 +1250,7 @@ fn tabw_writer(
     patch: &Patch,
     src: &pdparse::Node,
     name: &str,
-    tabsel_names: &[(usize, Vec<String>)],
+    tabsel_names: &[(NodeId, Vec<String>)],
 ) -> Result<WriterSlot, Diag> {
     let tw: Vec<&pdparse::Node> = patch
         .nodes
@@ -1392,7 +1389,7 @@ fn tabw_set_writer(
     patch: &Patch,
     src: &pdparse::Node,
     name: &str,
-    tabsel_names: &[(usize, Vec<String>)],
+    tabsel_names: &[(NodeId, Vec<String>)],
 ) -> Result<WriterSlot, Diag> {
     let mut hit: WriterSlot = None;
     for w in &patch.nodes {
@@ -1475,7 +1472,7 @@ fn table_of(
     patch: &Patch,
     reader: &pdparse::Node,
     name: &str,
-    tabsel_names: &[(usize, Vec<String>)],
+    tabsel_names: &[(NodeId, Vec<String>)],
 ) -> Result<TableData, Diag> {
     table_of_skip(patch, reader, name, tabsel_names, &[])
 }
@@ -1486,7 +1483,7 @@ fn table_of_skip(
     patch: &Patch,
     reader: &pdparse::Node,
     name: &str,
-    tabsel_names: &[(usize, Vec<String>)],
+    tabsel_names: &[(NodeId, Vec<String>)],
     sent_by: &[NodeId],
 ) -> Result<TableData, Diag> {
     let name = name.to_string();

@@ -97,7 +97,7 @@ struct SharedPlan {
 }
 
 type PassSide<'r> = (
-    &'r Vec<(usize, CellId)>,
+    &'r Vec<(NodeId, CellId)>,
     &'r Vec<(NodeId, CellId)>,
     &'r Vec<QEnv>,
     &'r Vec<QSnap>,
@@ -950,7 +950,7 @@ type BqMeta = HashMap<NodeId, (u32, Vec<usize>)>;
 /// One pass's sim and the per-pass lists `share_plan` compares (sig~ / osc~ cells, env~ and snapshot~ targets).
 type BqPass<'q> = (
     QSim<'q>,
-    Vec<(usize, CellId)>,
+    Vec<(NodeId, CellId)>,
     Vec<(NodeId, CellId)>,
     Vec<QEnv>,
     Vec<QSnap>,
@@ -1127,7 +1127,7 @@ fn build_queue_marked(
     // (`bq_host_targets`); were the plan then to fail later (a budget the arms spent), it is built without any of
     // them, so no plan that builds with floats only is refused for them.
     let build =
-        |c: &BqCtx, syms: super::SymTab, params: Vec<HostParam>, plain: Vec<(usize, String)>| {
+        |c: &BqCtx, syms: super::SymTab, params: Vec<HostParam>, plain: Vec<(NodeId, String)>| {
             let (pass0, shared) = bq_passes(patch, c, syms)?;
             bq_finish(patch, c, pass0, shared, params, plain)
         };
@@ -1438,7 +1438,7 @@ fn bq_host_recvs(
     b: &BqBuses,
     sent_host: bool,
     sent: &mut Vec<(usize, String)>,
-) -> (Vec<String>, HashSet<String>, Vec<(usize, String)>) {
+) -> (Vec<String>, HashSet<String>, Vec<(NodeId, String)>) {
     let BqGraph { p, origin, .. } = g;
     let BqBuses {
         bus, param_recv, ..
@@ -1472,7 +1472,7 @@ fn bq_host_recvs(
     // A plain `r NAME` that nothing in the patch sends to (the no-sender proof rule, `plain_host_recvs`) is a
     // HOST receiver too: hvcc keeps every connected receiver and a host addresses it by the hash of its name,
     // whether or not it is an extern. It takes the floats (1..=4) and a bang, as an `@hv_event` does.
-    let mut plain_host: Vec<(usize, String)> = Vec::new();
+    let mut plain_host: Vec<(NodeId, String)> = Vec::new();
     // The no-sender proof rule runs on the patch BEFORE the libs are expanded (`runtime_named_sender`). A pd-mode
     // `list store` whose `send` names are known before the run proves nothing away (`pd_list_store_sends_known_q`).
     let unproven = runtime_named_sender(patch)
@@ -1492,14 +1492,8 @@ fn bq_host_recvs(
         } else if !unproven && !host_names.contains(nm) {
             host_names.push(nm.clone());
             host_events.insert(nm.clone());
-            plain_host.push((
-                (origin
-                    .get(&NodeId::from_untyped(*i))
-                    .map(|o| o.0)
-                    .unwrap_or(NodeId::from_untyped(*i)))
-                .untyped(),
-                nm.clone(),
-            ));
+            let i = NodeId::from_untyped(*i);
+            plain_host.push((origin.get(&i).map_or(i, |o| o.0), nm.clone()));
         }
     }
     if sent_host {
@@ -2276,12 +2270,12 @@ fn bq_table_cells(sim: &mut QSim) {
 fn bq_sig_cells(
     patch: &Patch,
     sim: &mut QSim,
-) -> Result<(Vec<(usize, CellId)>, Vec<(NodeId, CellId)>), Diag> {
+) -> Result<(Vec<(NodeId, CellId)>, Vec<(NodeId, CellId)>), Diag> {
     let p = sim.p;
     // Every message-driven `sig~` / frequency-driven `osc~` (a control edge into it) gets
     // its state cell FIRST, in node order, so it exists even if no dispatch reaches it. Its init value:
     // the sig~'s arg; an osc~'s cell is a placeholder (its i32 increment is written by init).
-    let mut sig_cells: Vec<(usize, CellId)> = Vec::new();
+    let mut sig_cells: Vec<(NodeId, CellId)> = Vec::new();
     let mut osc_cells: Vec<(NodeId, CellId)> = Vec::new();
     let pd_osc_lo = pd_osc_lo_mode(patch);
     for n in &p.nodes {
@@ -2329,7 +2323,7 @@ fn bq_sig_cells(
             let k = n.args.first().and_then(|a| a.as_num()).unwrap_or(0.0);
             let c = sim.cell(n.index, c_float_literal(k));
             sim.sig_cell.insert(n.index, c);
-            sig_cells.push((n.index.untyped(), c));
+            sig_cells.push((n.index, c));
         } else {
             let c = sim.cell(n.index, 0.0);
             sim.osc_cell.insert(n.index, c);
@@ -3244,7 +3238,7 @@ fn bq_env_targets(sim: &mut QSim) -> Result<Vec<QEnv>, Diag> {
                 .filter(|b| b.n < 64)
                 .map_or(64, |b| b.n);
             envs.push(QEnv {
-                node: node.untyped(),
+                node,
                 window,
                 period,
                 target: t,
@@ -3295,7 +3289,7 @@ fn bq_snap_targets(sim: &mut QSim, snap_nodes: &[&Node]) -> Result<Vec<QSnap>, D
         });
         let cell = *sim.snap_cell.get(&node).expect("snapshot~ cell");
         snaps.push(QSnap {
-            node: node.untyped(),
+            node,
             cell,
             target: t,
             vsnap: p.node(node).is_some_and(|n| q_vsnap_class(p, n)),
@@ -3340,7 +3334,7 @@ fn bq_thr_targets(sim: &mut QSim, thr_nodes: &[&Node]) -> Result<(), Diag> {
             ..QTarget::default()
         });
         thrs.push(crate::control::QThr {
-            node: node.untyped(),
+            node,
             cell,
             target: t,
         });
@@ -3370,7 +3364,7 @@ fn bq_tabpd_targets(sim: &mut QSim, tabpd_nodes: &[(NodeId, CellId)]) -> Result<
             ..QTarget::default()
         });
         tabpd.push(crate::control::QTabDone {
-            node: node.untyped(),
+            node,
             cell,
             target: t,
         });
@@ -3410,7 +3404,7 @@ fn bq_bang_targets(sim: &mut QSim) -> Result<(), Diag> {
             ..QTarget::default()
         });
         bangs.push(crate::control::QBang {
-            node: node.index.untyped(),
+            node: node.index,
             target: t,
         });
     }
@@ -3572,7 +3566,7 @@ fn bq_finish(
     pass0: BqPass,
     shared: SharedPlan,
     params: Vec<HostParam>,
-    plain_host: Vec<(usize, String)>,
+    plain_host: Vec<(NodeId, String)>,
 ) -> Result<QueuePlan, Diag> {
     let p = &c.g.p;
     let (mut sim, sig_cells, osc_cells, envs, snaps) = pass0;
@@ -3643,7 +3637,7 @@ fn bq_finish(
     )
     .map(|q| QueuePlan {
         gui,
-        gui_first: gui_first.untyped(),
+        gui_first,
         gui_in,
         ..q
     })
@@ -3653,7 +3647,7 @@ fn bq_finish(
 fn bq_ext_cells(
     patch: &Patch,
     sim: &QSim,
-    sig_cells: &[(usize, CellId)],
+    sig_cells: &[(NodeId, CellId)],
     osc_cells: &[(NodeId, CellId)],
     snaps: &[QSnap],
 ) -> HashSet<CellId> {
@@ -4278,7 +4272,7 @@ fn bq_plan(
     delays: Vec<QDelay>,
     procs: Vec<QProc>,
     params: Vec<HostParam>,
-    plain_host: Vec<(usize, String)>,
+    plain_host: Vec<(NodeId, String)>,
     sr_floor: Option<f64>,
 ) -> Result<QueuePlan, Diag> {
     let (sim, sig_cells, osc_cells, envs, snaps) = pass0;
@@ -4313,15 +4307,12 @@ fn bq_plan(
         })
         .max()
         .unwrap_or(0);
-    let mut line_cells: Vec<(usize, CellId)> = sim
-        .line_cell
-        .iter()
-        .map(|(n, c)| ((*n).untyped(), *c))
-        .collect();
+    let mut line_cells: Vec<(NodeId, CellId)> =
+        sim.line_cell.iter().map(|(n, c)| (*n, *c)).collect();
     line_cells.sort_unstable();
     let line_blocks: Vec<(CellId, crate::control::LineBlock)> = line_cells
         .iter()
-        .filter_map(|(n, c)| crate::control::line_block(p, *n).map(|b| ((*c), b)))
+        .filter_map(|(n, c)| crate::control::line_block(p, n.untyped()).map(|b| (*c, b)))
         .collect();
     let mut vline_cells: Vec<(NodeId, CellId, u32)> = sim
         .vline_cell
@@ -4329,34 +4320,19 @@ fn bq_plan(
         .map(|(n, (c, cap))| (*n, *c, *cap))
         .collect();
     vline_cells.sort_unstable();
-    let mut bp_cells: Vec<(usize, CellId)> = sim
-        .bp_cell
-        .iter()
-        .map(|(n, c)| ((*n).untyped(), c.0))
-        .collect();
+    let mut bp_cells: Vec<(NodeId, CellId)> = sim.bp_cell.iter().map(|(n, c)| (*n, c.0)).collect();
     bp_cells.sort_unstable();
     let mut rand_cells = sim.rand_cells.clone();
     rand_cells.sort_unstable();
-    let mut lop_cells: Vec<(usize, CellId)> = sim
-        .lop_cell
-        .iter()
-        .map(|(n, c)| ((*n).untyped(), *c))
-        .collect();
+    let mut lop_cells: Vec<(NodeId, CellId)> = sim.lop_cell.iter().map(|(n, c)| (*n, *c)).collect();
     lop_cells.sort_unstable();
     let mut phase_cells: Vec<(NodeId, CellId)> =
         sim.phase_cell.iter().map(|(n, c)| (*n, *c)).collect();
     phase_cells.sort_unstable();
-    let mut vcf_cells: Vec<(usize, CellId)> = sim
-        .vcf_cell
-        .iter()
-        .map(|(n, c)| ((*n).untyped(), *c))
-        .collect();
+    let mut vcf_cells: Vec<(NodeId, CellId)> = sim.vcf_cell.iter().map(|(n, c)| (*n, *c)).collect();
     vcf_cells.sort_unstable();
-    let mut biquad_cells: Vec<(usize, CellId)> = sim
-        .biquad_cell
-        .iter()
-        .map(|(n, c)| ((*n).untyped(), *c))
-        .collect();
+    let mut biquad_cells: Vec<(NodeId, CellId)> =
+        sim.biquad_cell.iter().map(|(n, c)| (*n, *c)).collect();
     biquad_cells.sort_unstable();
     let mut tabw_cells: Vec<(NodeId, CellId)> =
         sim.tabw_cell.iter().map(|(n, c)| (*n, *c)).collect();
@@ -4377,10 +4353,10 @@ fn bq_plan(
     let mtabs = sim.mtabs.clone();
     // The narrowed candidate list per `set`-re-targeted signal table object, in node
     // order, the single source of truth codegen's reader / writer `alts` read instead of recomputing the id range.
-    let mut tabsel_names: Vec<(usize, Vec<String>)> = sim
+    let mut tabsel_names: Vec<(NodeId, Vec<String>)> = sim
         .tabsel_names
         .iter()
-        .map(|(n, v)| ((*n).untyped(), v.clone()))
+        .map(|(n, v)| (*n, v.clone()))
         .collect();
     tabsel_names.sort_by_key(|(n, _)| *n);
     let phasor_nodes: Vec<NodeId> = osc_cells
@@ -4437,7 +4413,7 @@ fn bq_plan(
         timer_units: sim.pdtimer_units,
         // `-fhost-gui`'s display entries are set by `bq_finish`.
         gui: Vec::new(),
-        gui_first: 0,
+        gui_first: CellId::new(0),
         gui_in: Vec::new(),
     })
 }

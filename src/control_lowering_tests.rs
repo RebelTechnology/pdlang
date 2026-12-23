@@ -9,6 +9,7 @@ mod arrq {
     use crate::control::*;
     use crate::pdparse::CompatMode;
     use crate::pdparse::Patch;
+    use pdlang_front::ids::NodeId;
 
     const H: &str = "#N canvas 0 0 400 300 10;\n";
     const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -72,7 +73,7 @@ mod arrq {
         let c = q
             .sig_cells
             .iter()
-            .find(|(m, _)| *m == node)
+            .find(|(m, _)| *m == NodeId::new(node))
             .map(|(_, c)| *c)
             .expect("a queue-driven sig~");
         q.run_cell(48000.0, n as u64, c).0
@@ -161,6 +162,7 @@ mod ctltr4 {
     use crate::control::*;
     use crate::pdparse::CompatMode;
     use crate::pdparse::Patch;
+    use pdlang_front::ids::NodeId;
 
     const H: &str = "#N canvas 0 0 400 300 10;\n";
     const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -224,7 +226,7 @@ mod ctltr4 {
         let c = q
             .sig_cells
             .iter()
-            .find(|(m, _)| *m == node)
+            .find(|(m, _)| *m == NodeId::new(node))
             .map(|(_, c)| *c)
             .expect("a queue-driven sig~");
         q.run_cell(48000.0, n as u64, c).0
@@ -323,6 +325,7 @@ mod mtab {
     use crate::control::*;
     use crate::pdparse::CompatMode;
     use crate::pdparse::Patch;
+    use pdlang_front::ids::NodeId;
 
     const H: &str = "#N canvas 0 0 400 300 10;\n";
     const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -404,7 +407,7 @@ mod mtab {
         let c = q
             .sig_cells
             .iter()
-            .find(|(m, _)| *m == node)
+            .find(|(m, _)| *m == NodeId::new(node))
             .map(|(_, c)| *c)
             .expect("a queue-driven sig~");
         q.run_cell(48000.0, n as u64, c).0
@@ -455,6 +458,7 @@ mod mtabrange {
     use crate::control::*;
     use crate::pdparse::CompatMode;
     use crate::pdparse::Patch;
+    use pdlang_front::ids::NodeId;
     use pdlang_front::ids::OutletIdx;
 
     const H: &str = "#N canvas 0 0 400 300 10;\n";
@@ -537,7 +541,7 @@ mod mtabrange {
         let c = q
             .sig_cells
             .iter()
-            .find(|(m, _)| *m == node)
+            .find(|(m, _)| *m == NodeId::new(node))
             .map(|(_, c)| *c)
             .expect("a queue-driven sig~");
         q.run_cell(48000.0, n as u64, c).0
@@ -1069,6 +1073,7 @@ mod pdfiltcoef {
 mod sclk441 {
     use crate::control::*;
     use crate::pdparse::{parse_patch, CompatMode};
+    use pdlang_front::ids::NodeId;
 
     const RATES: [f64; 5] = [22050.0, 44100.0, 48000.0, 88200.0, 96000.0];
 
@@ -1093,7 +1098,7 @@ mod sclk441 {
     fn sig_cell(q: &QueuePlan, node: usize) -> u32 {
         (q.sig_cells
             .iter()
-            .find(|(n, _)| *n == node)
+            .find(|(n, _)| *n == NodeId::new(node))
             .map(|(_, c)| *c)
             .expect("a queue-driven sig~"))
         .get()
@@ -1855,6 +1860,7 @@ mod vu {
     use crate::control::*;
     use crate::pdparse::CompatMode;
     use crate::pdparse::Patch;
+    use pdlang_front::ids::NodeId;
 
     const H: &str = "#N canvas 0 0 400 300 10;\n";
     const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -1924,7 +1930,7 @@ mod vu {
         let c = q
             .sig_cells
             .iter()
-            .find(|(m, _)| *m == node)
+            .find(|(m, _)| *m == NodeId::new(node))
             .map(|(_, c)| *c)
             .expect("a queue-driven sig~");
         q.run_cell(48000.0, n as u64, c).0
@@ -2004,6 +2010,7 @@ mod samplerate {
     use crate::control::*;
     use crate::pdparse::CompatMode;
     use crate::pdparse::Patch;
+    use pdlang_front::ids::NodeId;
 
     const H: &str = "#N canvas 0 0 400 300 10;\n";
     const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -2069,7 +2076,7 @@ mod samplerate {
         let c = q
             .sig_cells
             .iter()
-            .find(|(m, _)| *m == node)
+            .find(|(m, _)| *m == NodeId::new(node))
             .map(|(_, c)| *c)
             .expect("a queue-driven sig~");
         q.run_cell(sr, n as u64, c).0
@@ -2152,6 +2159,7 @@ mod tabreceive {
     use crate::control::*;
     use crate::pdparse::CompatMode;
     use crate::pdparse::Patch;
+    use pdlang_front::ids::NodeId;
 
     const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
     const POINTS: usize = 40;
@@ -2238,7 +2246,7 @@ mod tabreceive {
             let c = q
                 .sig_cells
                 .iter()
-                .find(|(n, _)| *n == 5)
+                .find(|(n, _)| *n == NodeId::new(5))
                 .map(|(_, c)| *c)
                 .expect("a queue-driven sig~");
             let gain = q.run_cell(48000.0, 512, c).0;
@@ -2314,6 +2322,7 @@ mod tabsend {
     use crate::control::*;
     use crate::pdparse::CompatMode;
     use crate::pdparse::Patch;
+    use pdlang_front::ids::NodeId;
 
     const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
     const POINTS: usize = 40;
@@ -2419,7 +2428,7 @@ mod tabsend {
                 let c = q
                     .sig_cells
                     .iter()
-                    .find(|(n, _)| *n == sig)
+                    .find(|(n, _)| *n == NodeId::new(sig))
                     .map(|(_, c)| *c)
                     .expect("a queue-driven sig~");
                 let x = q.run_cell(48000.0, 512, c).0;

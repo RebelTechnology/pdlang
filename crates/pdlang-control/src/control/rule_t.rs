@@ -290,12 +290,12 @@ fn range_facts_ex(
             .map(|c| TWalk::new(c.clone(), ti, targets[ti].delay))
     };
     let wild = range_wild_cells(targets, ext);
-    let mut init: HashMap<u32, Iv> = HashMap::new();
+    let mut init: HashMap<CellId, Iv> = HashMap::new();
     for (c, v) in cells.iter().enumerate() {
-        let c = c as u32;
+        let c = CellId::new(c as u32);
         init.insert(
             c,
-            if wild.contains(&CellId::from_untyped(c)) {
+            if wild.contains(&c) {
                 Iv::TOP
             } else {
                 Iv::k(*v)
@@ -328,7 +328,7 @@ fn range_facts_ex(
             })
             .collect()
     };
-    let mut stores: HashMap<u32, Iv> = HashMap::new();
+    let mut stores: HashMap<CellId, Iv> = HashMap::new();
     let mut pays = pays0.clone();
     let mut locs: Vec<HashMap<u32, Iv>> = vec![HashMap::new(); targets.len()];
     locs[0] = loc0;
@@ -338,7 +338,7 @@ fn range_facts_ex(
             let e = global.entry(*c).or_insert(*v);
             *e = e.join(v);
         }
-        let mut nstores: HashMap<u32, Iv> = HashMap::new();
+        let mut nstores: HashMap<CellId, Iv> = HashMap::new();
         let mut npays = pays0.clone();
         for (ti, t) in targets.iter().enumerate().skip(1) {
             let pay: Vec<Iv> = if t.host.is_some() {

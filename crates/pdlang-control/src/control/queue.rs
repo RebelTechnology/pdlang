@@ -30,7 +30,7 @@ pub enum QV {
 #[derive(Clone, Debug, PartialEq)]
 pub struct QHostLoad {
     /// The soundfiler box.
-    pub node: usize,
+    pub node: NodeId,
     pub read: crate::control::soundfiler::HostRead,
     /// The first of the [`HOST_LOAD_CELLS`] result cells: the return value, then `pdlang_load_result`'s frames,
     /// sample rate, header size, channels, bytes per sample and big-endian flag, each as an f32.
@@ -806,7 +806,7 @@ impl QTarget {
 /// (`n`, the hanning weights, the 2 * window buffer, in the queue block after every other word).
 #[derive(Clone, Debug, PartialEq)]
 pub struct QEnv {
-    pub node: usize,
+    pub node: NodeId,
     pub window: u32,
     pub period: u32,
     pub target: u32,
@@ -818,7 +818,7 @@ pub struct QEnv {
 impl Default for QEnv {
     fn default() -> Self {
         QEnv {
-            node: 0,
+            node: NodeId::new(0),
             window: 0,
             period: 0,
             target: 0,
@@ -831,7 +831,7 @@ impl Default for QEnv {
 /// its armed cell (f32 word, 0 = __HV_SAMPLE_NULL) and the target its queued float runs.
 #[derive(Clone, Debug, PartialEq)]
 pub struct QSnap {
-    pub node: usize,
+    pub node: NodeId,
     pub cell: CellId,
     pub target: u32,
     /// A pd-mode `vsnapshot~` (not a `snapshot~`): `cell` is the first of its [`VSNAP_CELLS`] cells (the stage the
@@ -904,7 +904,7 @@ pub fn pd_vsnap_index_sc(elapsed: i64, us: i64) -> usize {
 /// high, else out of outlet 1, read when the clock runs).
 #[derive(Clone, Debug, PartialEq)]
 pub struct QThr {
-    pub node: usize,
+    pub node: NodeId,
     pub cell: CellId,
     pub target: u32,
 }
@@ -914,9 +914,9 @@ pub struct QThr {
 /// clock's `tabplay_tilde_tick` bangs the right outlet at the next tick start. `cell`: one f32 queue cell, set by the
 /// signal side in that tick and cleared when the clock is queued at the tick's last sample (lower/queue_init.rs
 /// `build_pd_tabpdone_kernel`); `target`: the bang out of outlet 1.
-#[derive(Clone, Debug, PartialEq, Default)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct QTabDone {
-    pub node: usize,
+    pub node: NodeId,
     pub cell: CellId,
     pub target: u32,
 }
@@ -926,9 +926,9 @@ pub struct QTabDone {
 /// start, before that tick's samples. There is no state cell: the signal side queues `target` at every tick's last
 /// sample (lower/queue_init.rs `build_pd_bang_kernel`), in Pd's DSP order among the tick's other clocks; `target`:
 /// the bang out of outlet 0.
-#[derive(Clone, Debug, PartialEq, Default)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct QBang {
-    pub node: usize,
+    pub node: NodeId,
     pub target: u32,
 }
 
@@ -1104,7 +1104,7 @@ pub struct QueuePlan {
     /// name in the user's patch numbering, name). Each is a host target (floats 1..=4 and a bang) addressed by the hash of its
     /// name, and has a type-4 entry in `params` (hvcc's getParameterInfo lists externs only). Only the render ABI reads this
     /// list (a warning: it has no host input); no layout or code depends on it.
-    pub plain_host: Vec<(usize, String)>,
+    pub plain_host: Vec<(NodeId, String)>,
     /// Receives that HAVE an in-patch sender and that hvcc therefore also addresses by hash, but that this
     /// plan could NOT make host targets because the larger dispatch program broke a queue bound (the plan was built without
     /// them): (first receive of the name in the user's patch, name, the cause: the queue's refusal of the larger
@@ -1116,7 +1116,7 @@ pub struct QueuePlan {
     /// as (node, state cell): the cell holds the f32 value the signal loop reads each sample (after
     /// that sample's due messages, [Q2]); its init value is the sig~'s arg. Empty on every earlier
     /// queue plan (unchanged layout and IR).
-    pub sig_cells: Vec<(usize, CellId)>,
+    pub sig_cells: Vec<(NodeId, CellId)>,
     /// The message-driven `osc~` (control on its frequency inlet) the queue drives, as
     /// (node, state cell): the cell holds the i32 phase increment (init: the creation arg's, written by
     /// the signal lowering's init). Empty on every earlier queue plan.
@@ -1130,7 +1130,7 @@ pub struct QueuePlan {
     /// The queue-driven `line~` as (node, first of its four cells n x m t, all zero at
     /// init = sLine_init [L3]); the signal loop runs `__hv_line_f` on them each sample after the due
     /// messages. Empty on every earlier queue plan.
-    pub line_cells: Vec<(usize, CellId)>,
+    pub line_cells: Vec<(NodeId, CellId)>,
     /// libpd / pdlang mode: the `line~`s of `line_cells` in a reblocked canvas (a region, or a canvas below one tick,
     /// `n < 64`), as (first cell, block): a ramp's tick count is in runs of the canvas
     /// ([`crate::control::pd_line_nticks_at`]) and its kernel steps once a run. Empty for every patch without one.
@@ -1141,7 +1141,7 @@ pub struct QueuePlan {
     /// The `bp~` whose centre frequency the queue sets, as (node, first of its three
     /// coefficient cells b0 a1 a2; their init values are written by the signal lowering's init from the
     /// loadbang chain); the biquad reads them each sample. Empty on every earlier queue plan.
-    pub bp_cells: Vec<(usize, CellId)>,
+    pub bp_cells: Vec<(NodeId, CellId)>,
     /// The `env~`s whose message enters the queue, in hvcc's signal-function order
     /// ([Q5]: their equal-stamp messages are FIFO in that order). Empty on every earlier queue plan.
     pub envs: Vec<QEnv>,
@@ -1154,7 +1154,7 @@ pub struct QueuePlan {
     /// The queue-driven `lop~` / `hip~` cutoff, as (node, first of its three cells gain b
     /// fc: lop~'s k / hip~'s g, the rpole coefficient, the stored cutoff). gain and b start at the loadbang chain's
     /// values (written by the signal lowering's init); the filter reads them each sample. Empty on every earlier plan.
-    pub lop_cells: Vec<(usize, CellId)>,
+    pub lop_cells: Vec<(NodeId, CellId)>,
     /// The `osc~`s whose phase the queue sets, as (node, first of its two cells: the u32
     /// phase as bits, a pending flag); each sample, after its due messages, a set flag copies the bits into the
     /// oscillator's phase and clears. Empty on every earlier plan.
@@ -1162,12 +1162,12 @@ pub struct QueuePlan {
     /// The queue-driven `vcf~` q, as (node, first of its four cells: min~ right, invq, ampcorrect,
     /// the stored q), initialised to the creation q's folded chain; the signal reads the first three each sample
     /// after its due messages. Empty on every earlier plan.
-    pub vcf_cells: Vec<(usize, CellId)>,
+    pub vcf_cells: Vec<(NodeId, CellId)>,
     /// The queue-driven `biquad~` coefficients, as (node, first of its
     /// five cells fb1 fb2 ff1 ff2 ff3, Pd's `x_fb1` .. `x_ff3`), initialised to `sigbiquad_list` of the creation args;
     /// each list into the left inlet stores them ([`crate::control::pd_biquad_list`]); the signal reads all five each
     /// sample after its due messages. Empty on every earlier plan and in hvcc mode.
-    pub biquad_cells: Vec<(usize, CellId)>,
+    pub biquad_cells: Vec<(NodeId, CellId)>,
     /// The queue-driven `tabwrite~`s, as (node, first of its two cells:
     /// the `start` onset and a pending command, 0 none, 1 start (`bang` = `start 0`), 2 `stop`), both 0 at init. Each
     /// sample, after its due messages, the signal side applies a pending command to the writer's phase
@@ -1207,7 +1207,7 @@ pub struct QueuePlan {
     /// (lower/eval/tabsig.rs): index `k + 1` in the selector cell is the name at position `k`, so the queue and the
     /// signal side never diverge. A run-time `set $k` box fed a symbol id narrows the list to that id range; a box
     /// with only constant `set`s holds every declared table. Empty on every earlier plan and in hvcc mode.
-    pub tabsel_names: Vec<(usize, Vec<String>)>,
+    pub tabsel_names: Vec<(NodeId, Vec<String>)>,
     /// The queue-driven `tabplay~`s whose right (done) outlet is
     /// connected, in node order: each one's fired cell and the target its clock runs (`tabplay_tilde_tick`: a bang out
     /// of outlet 1). Empty on every earlier plan and in hvcc mode.
@@ -1276,7 +1276,7 @@ pub struct QueuePlan {
     pub gui: Vec<QGui>,
     /// `-fhost-gui`: the cell marking that the first `pdlang_process` call's report was made (0 at init, then 1);
     /// read only when [`QueuePlan::gui`] is not empty.
-    pub gui_first: u32,
+    pub gui_first: CellId,
     /// `-fhost-gui`: the input entry of each listed box whose user action the queue lowers (docs/DESIGN-host-gui.md
     /// section 4, "A GUI input is a host node"), in box-index order. Empty on every plan built without the flag.
     pub gui_in: Vec<QGuiIn>,

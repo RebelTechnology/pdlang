@@ -7,6 +7,7 @@
 //! output bit for bit (`QueuePlan::run_host_cell`, the machine master's per-sample loop matched in
 //! `pdsample_tests`), each message at its own sample. Declared from `abi.rs`.
 use super::super::*;
+use pdlang_front::ids::NodeId;
 use pdlang_front::pdparse::CompatMode;
 
 type Ev = pdlang_control::control::HostEvent;
@@ -79,7 +80,7 @@ fn reference(pd: &str, sr: f64, ev: &[Ev], node: usize) -> (Vec<f32>, Vec<i32>) 
     let c = q
         .sig_cells
         .iter()
-        .find(|(n, _)| *n == node)
+        .find(|(n, _)| *n == NodeId::new(node))
         .map(|(_, c)| *c)
         .expect("a queue-driven sig~");
     q.run_host_cell(sr, ev, c)

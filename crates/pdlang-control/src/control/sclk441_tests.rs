@@ -34,7 +34,7 @@ fn queue(pd: &str, mode: CompatMode) -> QueuePlan {
 fn sig_cell(q: &QueuePlan, node: usize) -> u32 {
     (q.sig_cells
         .iter()
-        .find(|(n, _)| *n == node)
+        .find(|(n, _)| *n == NodeId::new(node))
         .map(|(_, c)| *c)
         .expect("a queue-driven sig~"))
     .get()

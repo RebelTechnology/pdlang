@@ -52,7 +52,7 @@ fn build(p: &Patch) -> Result<QueuePlan, Diag> {
 fn loads(q: &QueuePlan) -> Vec<(usize, String, Vec<String>)> {
     q.host_loads
         .iter()
-        .map(|h| (h.node, h.read.file.clone(), h.read.tables.clone()))
+        .map(|h| (h.node.index(), h.read.file.clone(), h.read.tables.clone()))
         .collect()
 }
 

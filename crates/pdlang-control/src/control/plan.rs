@@ -3220,7 +3220,7 @@ pub(super) fn queue_only_plan(patch: &Patch, q: super::QueuePlan) -> ControlPlan
     let sigs = if patch.compat.rules().route_rules() == RouteRules::Pd {
         q.sig_cells
             .iter()
-            .map(|(node, c)| (NodeId::from_untyped(*node), q.cells[(*c).index()]))
+            .map(|(node, c)| (*node, q.cells[(*c).index()]))
             .collect()
     } else {
         Vec::new()
