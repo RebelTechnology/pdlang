@@ -2325,3 +2325,9 @@ p387_x_apright-libpd	refused	a list from `list append` whose stored list arrives
 p387_x_apright-pdlang	refused	a list from `list append` whose stored list arrives at run time: its length is known only then	docs/DESIGN-control-runtime.md 27
 p387_x_packs-libpd	refused	a list from `[pack 0 s 1]` into `bp~`: a symbol stored at run time does not pass the `unpack` that spreads the list	docs/DESIGN-control-runtime.md 27
 p387_x_packs-pdlang	refused	a list from `[pack 0 s 1]` into `bp~`: a symbol stored at run time does not pass the `unpack` that spreads the list	docs/DESIGN-control-runtime.md 27
+p388_x_tempo-libpd	refused	`[tempo 2 msec, 1 100(` into `metro`: the run-time time units of `tempo` are not lowered	docs/DESIGN-control-runtime.md 27
+p388_x_tempo-pdlang	refused	`[tempo 2 msec, 1 100(` into `metro`: the run-time time units of `tempo` are not lowered	docs/DESIGN-control-runtime.md 27
+p388_x_fexprset-libpd	refused	`[set 1, 0.3 0.25(` into `fexpr~`: no method of `fexpr~` is lowered from a source that also sends floats	docs/DESIGN-control-runtime.md 27
+p388_x_fexprset-pdlang	refused	`[set 1, 0.3 0.25(` into `fexpr~`: no method of `fexpr~` is lowered from a source that also sends floats	docs/DESIGN-control-runtime.md 27
+p388_x_fexprta-libpd	refused	`[set 1, 0.3 0.25(` through `[t a]` into `fexpr~`: as from the message box	docs/DESIGN-control-runtime.md 27
+p388_x_fexprta-pdlang	refused	`[set 1, 0.3 0.25(` through `[t a]` into `fexpr~`: as from the message box	docs/DESIGN-control-runtime.md 27

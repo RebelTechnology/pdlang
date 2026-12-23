@@ -324,6 +324,16 @@ fn a_message_pd_has_no_method_for_is_refused_with_its_own_text_and_the_old_text_
             ),
         ] {
             let p = pt(&three(class, msgs, OutletIdx::new(0)), mode);
+            // The pd modes spread a list over `swap`'s two inlets: its left outlet sends the right value, 4, each time.
+            if msgs[0].0 == "3 4" && mode.follows_pd() {
+                let node = NodeId::new(6);
+                for plan in [lifted(&p), ControlPlan::build(&p)] {
+                    let plan = plan.expect("lowers").expect("engaged");
+                    let want = vec![CtlOp::SigSet { node, v: 4.0 }; 3];
+                    assert_eq!(plan.root_ops, want, "{mode:?}");
+                }
+                continue;
+            }
             let e = lifted(&p).unwrap_err();
             assert!(
                 e.text().contains(why),

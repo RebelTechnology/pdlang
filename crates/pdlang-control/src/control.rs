@@ -112,7 +112,7 @@ pub use desugar::{
     cyclone_prefixed_external, desugar_gui, drop_cyclone_bitwise_messages, drop_extra_bus_words,
     drop_plain_inlet_messages, drop_plain_inlet_messages_named, else_knob_as_knob,
     expand_clip_controls, expand_clip_main_controls, expand_lop_controls, insert_binop_vars,
-    insert_cyclone_cmp_vars,
+    insert_cyclone_cmp_vars, spread_lists,
 };
 pub(in crate::control) use desugar::{expand_values, observable_values};
 pub(crate) use desugar::{

@@ -411,6 +411,7 @@ pub(crate) mod dial;
 pub(crate) mod iemmeth;
 
 mod mainlist;
+pub use self::mainlist::spread_lists;
 pub(crate) use self::mainlist::spread_main_lists;
 
 pub(crate) mod savestate;

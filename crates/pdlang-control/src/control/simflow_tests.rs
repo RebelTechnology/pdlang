@@ -346,6 +346,15 @@ fn a_message_pd_has_no_method_for_is_refused_with_its_own_text_and_the_old_text_
             ("spigot 1", "1 2", "a list or a symbol into `spigot`"),
         ] {
             let p = pt(&chain(class, msg, OutletIdx::new(0)), mode);
+            // The pd modes spread a list over `moses`'s two inlets: 2 is the new split point, and 1 is below it.
+            if class == "moses 3" && mode.follows_pd() {
+                let node = NodeId::new(3);
+                for plan in [lifted(&p), ControlPlan::build(&p)] {
+                    let plan = plan.expect("lowers").expect("engaged");
+                    assert_eq!(plan.root_ops, [CtlOp::SigSet { node, v: 1.0 }], "{mode:?}");
+                }
+                continue;
+            }
             let e = lifted(&p).unwrap_err();
             assert!(
                 e.text().contains(why),
