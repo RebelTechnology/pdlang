@@ -777,10 +777,7 @@ fn build_graph_module_inner<'ctx>(
     bgm_delay_lines(ir, &srp.delay, del, &mut del_rt);
     // A delay line written inside a `switch~` canvas writes and reads only while that canvas is on.
     super::switch::check_switched_delays(patch, &srp.delay)?;
-    del_rt.gates = super::switch::delay_gates(patch, &srp.delay, &del_rt.plan_tables)
-        .into_iter()
-        .map(|g| g.map(|f| f.untyped()))
-        .collect();
+    del_rt.gates = super::switch::delay_gates(patch, &srp.delay, &del_rt.plan_tables);
     let src = super::unit::ext::ExtSource {
         patch,
         queue: srp.ctl.as_ref().and_then(|c| c.queue.as_ref()),
@@ -4459,9 +4456,7 @@ fn bgm_delay_lines<'ctx>(
                 .expect("table used");
             let p = st.alloc(&builder, i32t.into(), &format!("delr{}_r", k));
             builder.build_store(p, r0s[k]).unwrap();
-            del_rt
-                .readers
-                .push((p, ti, rd.read_first, rd.node.untyped()));
+            del_rt.readers.push((p, ti, rd.read_first, rd.node));
             del_rt.pd_qrd.push(rd.pd.filter(|p| p.queued));
         }
         // Buffers: cap + 1 words each, zeroed.

@@ -688,7 +688,7 @@ pub(super) struct DelayRt<'ctx> {
     pub(super) tables: Vec<(PointerValue<'ctx>, PointerValue<'ctx>, IntValue<'ctx>)>,
     /// Per used reader (first-encounter order): (read head `r`, table index,
     /// read-before-write, delread~ node index).
-    pub(super) readers: Vec<(PointerValue<'ctx>, usize, bool, usize)>,
+    pub(super) readers: Vec<(PointerValue<'ctx>, usize, bool, NodeId)>,
     /// Per used reader (`readers` order): `Some` for a pd-mode reader the run-time queue drives
     /// (`PdRead::queued`), whose head [`super::delay::pd_delread_apply`] re-seeks at a tick start.
     pub(super) pd_qrd: Vec<Option<super::delay::PdRead>>,
@@ -698,7 +698,7 @@ pub(super) struct DelayRt<'ctx> {
     /// Per used table (`tables` order; empty without a `switch~`): `Some(flag)` for a line whose `delwrite~` is inside
     /// a switched sub-patch canvas, the hidden `sig~` node of that canvas (`switch::delay_gates`): the write and every
     /// read of the line, with their heads' steps, run only while the flag is on.
-    pub(super) gates: Vec<Option<usize>>,
+    pub(super) gates: Vec<Option<NodeId>>,
     /// vd~. Per used table (empty without vd~): `Some((table head
     /// cell, SZ, SZ - 1))` when a vd~ reads the table.
     #[allow(clippy::type_complexity)]
