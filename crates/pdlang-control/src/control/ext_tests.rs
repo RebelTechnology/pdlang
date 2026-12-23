@@ -1022,15 +1022,15 @@ fn a_format_value_that_is_not_a_positive_integer_is_refused() {
 #[test]
 fn a_newer_format_is_refused_before_any_key_check() {
     for (v, shown) in [
-        ("21", "21"),
-        ("0021", "0021"),
+        ("22", "22"),
+        ("0022", "0022"),
         ("99999999999999999999", "99999999999999999999"),
     ] {
         let text = format!("frobnicate 1\n{}format {}\n", text_of("pfxavg~"), v);
         assert_eq!(
             parse_descriptor(&text).unwrap_err().text(),
             format!(
-                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (20): a newer pdlang \
+                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (21): a newer pdlang \
                  reads it",
                 shown
             )
@@ -5447,6 +5447,8 @@ fn a_stored_line_gives_the_outlets_that_send_what_an_inlet_kept() {
         hot,
         Stored {
             clock: false,
+            on_bang: false,
+            args: false,
             map: None,
             bang: false,
             set: true,
@@ -5459,6 +5461,8 @@ fn a_stored_line_gives_the_outlets_that_send_what_an_inlet_kept() {
         limit,
         Stored {
             clock: true,
+            on_bang: false,
+            args: false,
             map: Some(vec![(1, 0)]),
             bang: true,
             set: false,
@@ -5481,7 +5485,7 @@ fn a_stored_line_gives_the_outlets_that_send_what_an_inlet_kept() {
             20,
             all,
             "stored             later *=*\n",
-            "the line starts with `call` or `clock`",
+            "the line starts with `call`, `clock` or `bang`",
         ),
         (
             20,
@@ -5551,6 +5555,130 @@ fn a_stored_line_gives_the_outlets_that_send_what_an_inlet_kept() {
             e.contains("key `stored`") && e.contains(why),
             "{}: {}",
             lines,
+            e
+        );
+    }
+}
+
+/// Format 21: an `echoparts` line of every outlet, `*`, those of the class's rows too, and of whole messages, `whole`; and
+/// a `stored bang` line, whose outlets may each send what several inlets kept, `args` for the creation atoms' message.
+/// Each is refused naming the key in a descriptor of format 20, and so is a word out of its place, `*` beside an
+/// index, `bang` for a class with no `bang` method or with a `list` one, and a flag of the other forms.
+#[test]
+fn format_21_lines_give_whole_messages_and_what_a_bang_sends() {
+    let text = |format: u32, methods: &str, lines: &str| {
+        format!(
+            "format             {}\nclass              changed\nsetup              changed_setup\n\
+             library            test\npd                 0.56-5 f009fd8d  extrt 1\ncreation           A_DEFFLOAT\n\
+             inlets             c c:float\noutlets            c:list1 c:list1\nmethods            {}\n\
+             size               80\nheap_ctor          const 0\nheap_msg           0\nclocks             0\n\
+             alloc_in_perform   no\nemits_from_perform no\nvariadic           none\n{}",
+            format, methods, lines
+        )
+    };
+    let all = "bang anything";
+    let of = |lines: &str| {
+        parse_descriptor(&text(21, all, lines)).unwrap_or_else(|e| panic!("{}: {}", lines, e))
+    };
+    for (line, outlets, whole) in [
+        ("* whole", vec![0, 1], true),
+        ("*", vec![0, 1], false),
+        ("1 whole", vec![1], true),
+        ("1", vec![1], false),
+    ] {
+        let c = of(&format!("echoparts          {}\n", line));
+        assert_eq!((c.echoparts, c.echowhole), (outlets, whole), "{}", line);
+    }
+    let rows = of(
+        "letvalues          arg0=<2\nletshapes          arg0=3..<4 in c c:float out c:list1 c:list1 c:list1 heap 0\n\
+         echoparts          * whole\n",
+    );
+    assert_eq!(rows.echoparts, vec![0, 1, 2]);
+    let st = of("echoparts          1 whole\nstored             bang 0=0,0=1 args\n")
+        .stored
+        .expect("the line");
+    assert_eq!(
+        st,
+        Stored {
+            clock: false,
+            on_bang: true,
+            args: true,
+            map: Some(vec![(0, 0), (0, 1)]),
+            bang: false,
+            set: false,
+            zero: false
+        }
+    );
+    assert_eq!((st.inlet_of(0), st.inlet_of(1)), (Some(0), None));
+    assert!(st.sends(0, 0) && st.sends(0, 1) && !st.sends(1, 0));
+    let plain = of("stored             bang *=*\n")
+        .stored
+        .expect("the line");
+    assert!(plain.on_bang && !plain.args && plain.sends(1, 1) && !plain.sends(1, 0));
+    for (format, methods, key, value, why) in [
+        (
+            20,
+            all,
+            "echoparts",
+            "* whole",
+            "of format 21, and the descriptor declares format 20",
+        ),
+        (
+            20,
+            all,
+            "echoparts",
+            "1 whole",
+            "of format 21, and the descriptor declares format 20",
+        ),
+        (
+            20,
+            all,
+            "stored",
+            "bang 0=0",
+            "of format 21, and the descriptor declares format 20",
+        ),
+        (21, all, "echoparts", "whole 1", ""),
+        (21, all, "echoparts", "* 1", ""),
+        (21, all, "echoparts", "whole", ""),
+        (
+            21,
+            "bang list anything",
+            "stored",
+            "bang 0=0",
+            "no `bang` method, or a `list` one",
+        ),
+        (
+            21,
+            "anything",
+            "stored",
+            "bang 0=0",
+            "no `bang` method, or a `list` one",
+        ),
+        (21, all, "stored", "bang 0=0,0=0", "outlet 0 is given twice"),
+        (
+            21,
+            all,
+            "stored",
+            "bang 0=0 zero",
+            "after the map of a `bang` line comes `args` or nothing",
+        ),
+        (
+            21,
+            all,
+            "stored",
+            "bang 0=0 args args",
+            "after the map of a `bang` line comes `args` or nothing",
+        ),
+        (21, all, "stored", "call 0=0 args", "at most once"),
+    ] {
+        let line = format!("{:<19}{}\n", key, value);
+        let e = parse_descriptor(&text(format, methods, &line))
+            .unwrap_err()
+            .into_text();
+        assert!(
+            e.contains(&format!("key `{}`", key)) && e.contains(why),
+            "{}: {}",
+            line,
             e
         );
     }

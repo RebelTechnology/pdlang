@@ -852,24 +852,27 @@ and gives each node its let shape. A descriptor class is consulted in `libpd` / 
 
 **The format.** A descriptor's optional `format <n>` line names the descriptor format it is written in; with no such line
 it is format 1, the format of every descriptor the generator writes without a `flags`, `heap_args`, `heap_sr`, `tables`,
-`close_sends`, `leaks`, `needs`, `heap_pow2`, `aliases`, `fft_points`, `words`, `heap_shape`, `letshapes`, `listsends` or `symatoms` line. The compiler reads formats 1 to its newest (`FORMAT_MAX`, 15), and pairs each key with the format
-that introduced it (`KEYS`, one table): format 2 added `flags`, format 3 `heap_args`, format 4 `heap_sr`, format 5
-`tables`, format 6 `close_sends`, format 7 `leaks`, format 8 `needs`, format 9 `heap_pow2` (and the `flags` line's
-`hangs` entry, which the parser refuses in a descriptor of an earlier format), format 10 `aliases`, `fft_points` and
+`close_sends`, `leaks`, `needs`, `heap_pow2`, `aliases`, `fft_points`, `words`, `heap_shape`, `letshapes`, `listsends`,
+`symatoms`, `outshapes`, `echoparts` or `stored` line. The compiler reads formats 1 to its newest (`FORMAT_MAX`, 21), and
+pairs each key with the format that introduced it (`KEYS`, one table): format 2 added `flags`, format 3 `heap_args`,
+format 4 `heap_sr`, format 5 `tables`, format 6 `close_sends`, format 7 `leaks`, format 8 `needs`, format 9
+`heap_pow2` (and the `flags` line's `hangs` entry, which the parser refuses in a descriptor of an earlier format), format 10 `aliases`, `fft_points` and
 `words` (and the `tables method <selector>` form and a `flags` entry's `ilog2` rule), format 11 `heap_shape`, format 12
 `letshapes` and format 13 `listsends` (both 2.11), format 14 the `tables method <selector> atoms <k>...` form
 (docs/DESIGN-extra-bonk-pique.md 5.5, P1), which an older reader would refuse as an unknown key, but whose
-`format` line it refuses first, and format 15 `symatoms` (2.12), the same way.
+`format` line it refuses first, and format 15 `symatoms` (2.12), the same way. The rest are 2.13's: format 16
+`outshapes`, format 17 its given selector, format 18 a `symatoms` slot's `*`, format 19 `echoparts`, format 20 `stored`
+and format 21 `echoparts`' `*` and `whole` and the `stored bang` line.
 The `format` line is read first,
 wherever it stands: a value above the newest is refused before any other key is looked at, ``descriptor of `<class>`: key
 `format`: format <n> is newer than this pdlang reads (<newest>): a newer pdlang reads it``, so a descriptor written for a
 newer pdlang names its format rather than the first key that format added; a value that is not a positive integer is
 refused as a malformed value, and a key of a later format than the descriptor declares by name. The format moves when a key
 is added whose meaning an older reader would miss; the generator writes the `format` line only for a descriptor that uses
-such a key (`ext_descgen.py` `LATER_KEYS`, the keys of formats 2 to 15 above, `HANGS_FORMAT`, `TABLES_METHOD_FORMAT` and
-`LOG2_FORMAT`; a key the generator writes before the reader's `KEYS` table holds it is listed in `UNREAD_KEYS`, none
-today). It is apart from the `pd` line, which names the runtime the measurements were made with and does not move with
-the format.
+such a key (`ext_descgen.py` `LATER_KEYS`, the keys of formats 2 to 20 above, and a constant per form of a line that an
+older reader of its key refuses, `HANGS_FORMAT` to `STORED_BANG_FORMAT`; a key the generator writes before the reader's
+`KEYS` table holds it is listed in `UNREAD_KEYS`, none today). It is apart from the `pd` line, which names the
+runtime the measurements were made with and does not move with the format.
 
 The parser refuses, with a text naming the class and the key, a missing, repeated or unknown key, a malformed value, a `pd`
 line other than `0.56-5 f009fd8d extrt 1`, `alloc_in_perform yes` and a `variadic` other than `none` and a `table` (1.4: a
@@ -2358,15 +2361,12 @@ list of 2) past it, part 3 fixed `quantizer`'s deviation measured above and part
    libpd running ELSE's C in both pd modes: the ELSE family's `pel_y_shift_refused_2`, `pel_y_selector_refused_3`,
    `pel_y_delace_refused_3`, `pel_y_unmerge_refused_3` become `pel_yl_shift_2`, `pel_yl_selector_3`,
    `pel_yl_delace_3` and `pel_yl_unmerge_3` (the last two with float inputs), and `pel_yl_robin_3`, `pel_yl_router_3`,
-   `pel_yl_router_5`, `pel_yl_selector_6`, `pel_yl_listspread_1` and `pel_yl_listspread_4` are new; `robin`'s and
-   `router`'s only data method is `anything` and `listspread`'s outlets send `anything`, which pdlang does not lower,
-   so their rows send `robin` a `set`, `router` its right inlet's float and `listspread` lists into unconnected
-   outlets, printing nothing of theirs. Refused rows: `pel_yl_unmerge_refused_list` (the long-list refusal) and
-   `pel_yl_router_refused_9` (past the grid, `check_shape`'s text). Moves the census's `router` (6: values 3 and 5)
-   and `selector` (1: value 6) boxes past the lets refusal, measured by rule (each value is in a row, and the rows of
-   those values build), and `unmerge`'s 5 to the long-list one (above). Where the moved boxes stop next is not
-   measured: a `router` box sent data reaches its `anything` method, refused by `PD_EXT_MSG_REFUSAL` (*hypothesis*
-   for the census's boxes: ELSE's abstractions route data through them).
+   `pel_yl_router_5`, `pel_yl_selector_6`, `pel_yl_listspread_1` and `pel_yl_listspread_4` are new; the
+   `listspread` rows leave its outlets unconnected, printing nothing of theirs. Refused rows:
+   `pel_yl_unmerge_refused_list` (the long-list refusal) and `pel_yl_router_refused_9` (past the grid,
+   `check_shape`'s text). Moves the census's `router` (6: values 3 and 5) and `selector` (1: value 6)
+   boxes past the lets refusal, measured by rule (each value is in a row, and the rows of those values build), and
+   `unmerge`'s 5 to the long-list one (above). Where the moved boxes stop next is not measured.
 3. *Signal classes* (built). pdlang-else: its manifest lists the 11 signal classes of one entry (`xfade~`,
    `rotate~`, `select~`, `unmerge~`, `xgate2~`, `xselect2~`, `pan~`, `autofade~`, `autofade2~`, `xgate~`,
    `xselect~`) under `letshapes`, their 11 descriptors regenerated with their rows (the other 255 byte for byte as
@@ -3162,8 +3162,7 @@ row, `EXTRT_ABI` 4.
    `anything` method and no `bang` / `list` one. For a class whose `symatoms` admits `anything=0` (and each name of the
    list), `resolve_in` calls slot 4 with `bang` or `list` as atom 0 and the list's atoms after it, which the runtime's
    `call_index` hands the method (`call_any`), as `pd_defaultbang` / `pd_defaultlist` do; a float and a one-atom list
-   keep their `float` / `symbol` calls. A class without the line keeps the refusal (`robin`, `router`, `changed`,
-   `selector`).
+   keep their `float` / `symbol` calls. A class without the line keeps the refusal (`selector`).
 
    *`break`'s arms: the parts.* On a method call of a box with an `echoparts` outlet, `ext_arms` builds one arm per
    distinct part of that call's message (k symbol atoms past the selector give at most (k+1)(k+2)/2: ten for `-a 1 2
@@ -3305,9 +3304,8 @@ row, `EXTRT_ABI` 4.
 
    What stays refused after both: a run-time symbol into either class (the run-time symbol pool, DESIGN-symbols.md S6),
    a call needing more than 64 arms on an outlet, and the census's other echo classes (`delace`, `unmerge`,
-   `routeall`, `listspread`'s symbols, `changed`, `routetype`), each lifted by its own manifest lines on A's `*`
-   and arms; `changed`, `robin` and `router` also need a float routed to `anything` under `float` (they have neither a
-   `float` nor a `list` method: `pd_defaultfloat`, m_class.c 338-352), a route beside B's that their own step adds.
+   `routeall`, `listspread`'s symbols, `routetype`), each lifted by its own manifest lines on A's `*` and arms;
+   `changed`, `robin` and `router` are built ("Echo classes built" below).
 4. *The clock and perform forms: `limit`.* `pdlang_ext_clock_fire_a` and `pdlang_ext_perform_a` in
    `externals/extrt/extrt.c`, `ext_clock_targets` (`control/ext_q.rs`) and the clock call in `lower/queue_gen/ext.rs`,
    `header.rs`, docs/STATE-ABI.md.
@@ -3380,6 +3378,60 @@ row, `EXTRT_ABI` 4.
    describe right: each word makes an outlet of one type (`f`, `b`, `s`, `l`, `a`), which sends the messages of that
    type alone, and the last outlet the rest. Its descriptor would need a line that maps a creation word to its outlet's
    kind and to the method whose message that outlet echoes, and arms that echo the call's own message on that outlet.
+
+   **Echo classes built (`robin`, `router`, `changed`).** *Pd, measured* (Pd 0.56-5 f009fd8d with ELSE ea4610c, both pd
+   modes). None of the three has a `float`, `symbol` or `list` method, so Pd's defaults (`src/m_class.c`) hand their
+   `anything` method every message: `5` as `float 5`, `symbol a` as itself, and a list through `pd_defaultlist`, which
+   gives a one-atom list to a `float` or `symbol` method and, with none, leaves it `list 5`; a bang goes to a `bang`
+   method (`changed`), else to `anything` under `bang`. `router` and `changed` send that message on as they got it,
+   `list 5` as `list 5`; `robin` sends a list of one atom or none as the float, the symbol or the bang it stands for.
+   `robin` sends each message from its next outlet, `router` from the one its right inlet names. `changed` sends a
+   message that differs from the last from its left outlet and one like it from its right (a float `5` and `list 5`
+   differ), a bang the last message from the left one; its right inlet keeps a message, a bang and the empty list too,
+   and sends nothing; a fresh box holds the message its creation atoms spell (`[changed foo 1]`: `foo 1`, `[changed 5]`:
+   `float 5`, `[changed 1 2]`: `list 1 2`, `[changed]`: the empty selector).
+
+   *The rule: `echoparts` for whole messages and every outlet, format 21.* `echoparts <outlet>...|* [whole]`. `whole`:
+   each message out of the line's outlets is the call's message whole, or for a list of one atom or none the message
+   that stands for, so an outlet has one arm, or two, per call where parts need one for each run of atoms, and a
+   message of many names builds. `*`: every outlet of every box, those of the `letshapes` rows with it (`robin 6`), for
+   which a list of indices has no form. The generator writes `whole` when every message it measured is whole, and `*`
+   for a class with rows when it saw each outlet of the class and of each row send and send only that; else no line, and
+   a note. The probes of an outlet's messages are the `sends` sequence, each method's probes, the forms Pd's defaults
+   make and, so that `robin` reaches every outlet, as many floats as the box has outlets, each probe twice in a row so
+   that `changed` reaches its second. A row's `sends` still leaves out an outlet the `sends` sequence does not end on
+   (`robin 6`'s 2 and 3); nothing reads those counts for an arm, and `robin 6` is exact on all six.
+
+   *The input.* `default_any_call` (`control/ext_q.rs`) calls slot 4 with `float`, `symbol` or `list` as atom 0 for a
+   class with no method for the message, where its `symatoms` admits a name there; a class without the line keeps
+   `PD_EXT_MSG_REFUSAL`. A box's `list 5` out of an arm stays a list to the box after it, as a message box's does: a
+   `changed` after another tells it from `5`.
+
+   *`changed`: `stored bang <map> [args]`, format 21.* `<when>` is `bang`: a bang into the first inlet, not kept, sends
+   from each outlet of the map the last message kept, whichever inlet got it (`0=0,0=1`: the map gives an outlet each of
+   its inlets); any other message into the first inlet is kept and sent itself or not at all; one into another inlet is
+   kept and sends nothing. `args`: a fresh box keeps its creation atoms' message. It is for a class with a `bang` method
+   and no `list` one, and it stands beside an `echoparts` line for the outlets that send only the call's own message:
+   `changed` is `echoparts 1 whole`, `stored bang 0=0,0=1 args`. So a bang has one arm per distinct message either inlet
+   can have kept (the walk of `stored`, which a message sent on from an `echoparts` outlet now crosses), another
+   message into the left inlet the arm of itself on each outlet, and one into the right inlet none. The generator writes
+   the line when that model gives every message of its probes, each into each inlet twice and before a bang, on a fresh
+   instance of each creation vector.
+
+   *What is refused.* A run-time symbol into any of the three, a message of more than 64 atoms, and for `changed` what
+   `stored` refuses: more than 64 distinct messages for a bang, a source whose messages are not all known at build
+   time, a feedback path into the box. `routetype`, `delace`, `unmerge`, `routeall`, `listspread`'s symbols and
+   `selector`'s main inlet stay refused, each for want of its own line: `selector` sends a message by its atom's value.
+
+   Rows: `pel_rob_*` (8), `pel_rou_*` (5) and `pel_chg_*` (9), exact and line-exact vs libpd running ELSE's C in both pd
+   modes, `pel_rob_mix` and `pel_chg_mix` also linked with the library, for wasm32 and thumbv7em too;
+   `pel_rob_refused_runsym` is refused. `pel_c_robin`, `pel_c_router` and `pel_c_changed` (a `metro`'s counter),
+   `pel_v_changed` and `pel_v_chg_out1` are exact too. No other descriptor of either library moves. Unit tests: the
+   lines' parse, formats and refusals (`ext_tests.rs`); the routes, the arms of a row's outlets, a bang's arms, a fresh
+   box's, one box after another, and a class without the lines as before (`ext_q_tests.rs`); the generator's lines for
+   four synthetic classes, two of which get none (`test_ext_descgen.py`). `else-ext` has 1,464 rows and 2,732 checks
+   (1,408 and 2,618 before), `cyclone-ext` at its pin 1,556 and 3,086, as before; the release irdiffs vs the base,
+   default rows, are `differing=0` in hvcc, libpd and pdlang mode (4,817, 6,501 and 6,461 comparisons).
 
 ## 3. Deviations and constraints
 

@@ -142,8 +142,13 @@ const KEYS: [(&str, u32); 40] = [
 /// selector, which no message matches; format 18 a `symatoms` entry `<slot>=*`: a reader of format 17 would refuse
 /// it as malformed; format 19 `echoparts`: a reader of format 18 would drop the messages of an outlet that sends a
 /// call's names on; format 20 `stored`: a reader of format 19 would drop the messages of an outlet that sends one an
-/// earlier call kept.
-const FORMAT_MAX: u32 = 20;
+/// earlier call kept; format 21 an `echoparts` line with `*` or `whole`: a reader of format 20 would refuse either as
+/// malformed, and a `stored bang` line: a reader of format 20 would refuse it so too.
+const FORMAT_MAX: u32 = 21;
+/// The format of a `stored bang` line.
+const STORED_BANG_FORMAT: u32 = 21;
+/// The format of an `echoparts` line with `*` or `whole`.
+const ECHOPARTS_WHOLE_FORMAT: u32 = 21;
 /// The format of an `outshapes` shape whose selector is `(s)` or `(n)`.
 const OUTSHAPES_SEL_FORMAT: u32 = 17;
 /// The format of a `symatoms` entry `<slot>=*` (every atom of the slot's messages).
@@ -1329,8 +1334,12 @@ pub struct ExtClass {
     /// The `echoparts` line (format 19): the outlets, ascending, each of whose messages on a method call is a part of
     /// the message the call got. That message is its atoms with the selector first (`list 1 2 -b 3`), a part a run of
     /// them that starts at the selector or a symbol atom and ends before a symbol atom or at the end, sent under its
-    /// first atom as the selector (ELSE's `break`). Empty when the descriptor has no such line.
+    /// first atom as the selector (ELSE's `break`). `*` (format 21) is every outlet of every box, those of the
+    /// `letshapes` rows too (`robin`). Empty when the descriptor has no such line.
     pub echoparts: Vec<usize>,
+    /// The `echoparts` line's `whole` (format 21): each of those messages is the call's message whole, a `list` of one
+    /// atom or none as it is or as the float, symbol or bang it stands for (`router`, `robin`).
+    pub echowhole: bool,
     /// The `stored` line (format 20): the outlets that send a message an earlier call kept ([`Stored`]); `None` when
     /// the descriptor has no such line.
     pub stored: Option<Stored>,
@@ -3852,6 +3861,7 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
         symatoms: Vec::new(),
         outshapes: Vec::new(),
         echoparts: Vec::new(),
+        echowhole: false,
         stored: None,
         msgheap,
         flags,
@@ -3904,12 +3914,32 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
         }
     }
     if vals.iter().any(|(k, _)| *k == "echoparts") {
-        cls.echoparts =
-            parse_echoparts(get("echoparts")?, &cls).map_err(|e| refuse("echoparts", e.text()))?;
+        let v = get("echoparts")?;
+        (cls.echoparts, cls.echowhole) =
+            parse_echoparts(v, &cls).map_err(|e| refuse("echoparts", e.text()))?;
+        let new = |w: &str| w == "*" || w == "whole";
+        if desc_format < ECHOPARTS_WHOLE_FORMAT && v.split_whitespace().any(new) {
+            return Err(refuse(
+                "echoparts",
+                &format!(
+                    "`*` and `whole` are of format {}, and the descriptor declares format {}",
+                    ECHOPARTS_WHOLE_FORMAT, desc_format
+                ),
+            ));
+        }
     }
     if vals.iter().any(|(k, _)| *k == "stored") {
-        cls.stored =
-            Some(parse_stored(get("stored")?, &cls).map_err(|e| refuse("stored", e.text()))?);
+        let st = parse_stored(get("stored")?, &cls).map_err(|e| refuse("stored", e.text()))?;
+        if desc_format < STORED_BANG_FORMAT && st.on_bang {
+            return Err(refuse(
+                "stored",
+                &format!(
+                    "`bang` as the line's first word is of format {}, and the descriptor declares format {}",
+                    STORED_BANG_FORMAT, desc_format
+                ),
+            ));
+        }
+        cls.stored = Some(st);
     }
     if vals.iter().any(|(k, _)| *k == "listsends") {
         cls.listsends =
@@ -4111,11 +4141,26 @@ fn parse_outshapes(v: &str, outlets: usize) -> Result<Vec<(usize, Vec<OutShape>)
 }
 
 /// Parse the `echoparts` value ([`ExtClass::echoparts`]) of the class `cls`, its `outshapes` and `letshapes` read:
-/// outlets separated by spaces, one or more. The refusals name the entry: one that is no plain index, an outlet past
-/// the class's, one given twice, or one an `outshapes` entry (the class's or a `letshapes` row's) gives too.
-fn parse_echoparts(v: &str, cls: &ExtClass) -> Result<Vec<usize>, Diag> {
+/// outlets separated by spaces, one or more, or `*` for every outlet of the class's line and of each `letshapes` row,
+/// then `whole` ([`ExtClass::echowhole`]) or nothing. The refusals name the entry: one that is no plain index, an
+/// outlet past the class's, one given twice, or one an `outshapes` entry (the class's or a `letshapes` row's) gives
+/// too.
+fn parse_echoparts(v: &str, cls: &ExtClass) -> Result<(Vec<usize>, bool), Diag> {
     let mut out: Vec<usize> = Vec::new();
-    for entry in v.split_whitespace() {
+    let mut words: Vec<&str> = v.split_whitespace().collect();
+    let whole = words.last() == Some(&"whole");
+    if whole {
+        words.pop();
+    }
+    let rows = cls.letshapes.iter().map(|r| r.outlets.len());
+    let most = rows.chain([cls.outlets.len()]).max().unwrap_or(0);
+    if words == ["*"] {
+        if !cls.outshapes.is_empty() {
+            return Err(diag!("`*`: the class has an `outshapes` line too"));
+        }
+        return Ok(((0..most).collect(), whole));
+    }
+    for entry in words {
         let o = plain_index(entry)
             .ok_or_else(|| diag!("`{}`: an entry is an outlet's index", entry))?;
         if o >= cls.outlets.len() {
@@ -4143,18 +4188,25 @@ fn parse_echoparts(v: &str, cls: &ExtClass) -> Result<Vec<usize>, Diag> {
         return Err(diag!("no outlet"));
     }
     out.sort_unstable();
-    Ok(out)
+    Ok((out, whole))
 }
 
 /// The `stored` line of a class that keeps the last message an inlet got and sends it later (docs/DESIGN-externals.md
-/// 2.13, "Messages stored and sent later"): `stored <when> <map> [bang] [set] [zero]`.
+/// 2.13, "Messages stored and sent later"): `stored <when> <map> [bang] [set] [zero]`, or `stored bang <map> [args]`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stored {
     /// `<when>` is `clock`: a method call sends its own message or nothing and the class's clocks what it kept (ELSE's
-    /// `limit`). Else it is `call`: every method call may send what each inlet kept (ELSE's `hot`).
+    /// `limit`). Else it is `call`, every method call may send what each inlet kept (ELSE's `hot`), or `bang`.
     pub clock: bool,
-    /// `<map>`: the (outlet, inlet) pairs, ascending, each outlet sending what the inlet kept; `None` for `*=*`, every
-    /// outlet the inlet of its number.
+    /// `<when>` is `bang` (format 21; ELSE's `changed`): a bang into the first inlet, which is not kept, sends the last
+    /// message kept, whichever inlet got it; any other message into the first inlet is kept and sent itself or not at
+    /// all; one into another inlet is kept and sends nothing. Each is kept as Pd's defaults hand it to an `anything`
+    /// method, a `list` of one atom as it is.
+    pub on_bang: bool,
+    /// `args`: until it gets a message a box of a `bang` line keeps the one its creation atoms spell.
+    pub args: bool,
+    /// `<map>`: the (outlet, inlet) pairs, ascending, each outlet sending what the inlet kept (of a `bang` line what any
+    /// of its inlets did); `None` for `*=*`, every outlet the inlet of its number.
     pub map: Option<Vec<(usize, usize)>>,
     /// `bang`: a bang is kept and sent as any message is; without it a bang is not kept.
     pub bang: bool,
@@ -4165,27 +4217,45 @@ pub struct Stored {
 }
 
 impl Stored {
-    /// The inlet whose kept message `outlet` sends, if the line gives the outlet.
+    /// The inlet whose kept message `outlet` sends, the first of them for a `bang` line, if the line gives the outlet.
     pub fn inlet_of(&self, outlet: usize) -> Option<usize> {
         match &self.map {
             None => Some(outlet),
             Some(m) => m.iter().find(|(o, _)| *o == outlet).map(|(_, i)| *i),
         }
     }
+
+    /// Does `outlet` send what the inlet `inlet` kept?
+    pub fn sends(&self, outlet: usize, inlet: usize) -> bool {
+        match &self.map {
+            None => outlet == inlet,
+            Some(m) => m.contains(&(outlet, inlet)),
+        }
+    }
 }
 
 /// Parse the `stored` value ([`Stored`]) of the class `cls`, its `outshapes`, `letshapes` and `echoparts` read. The
 /// refusals name the part: a `<when>` or a flag of another name, a map entry of another form, one past the class's lets,
-/// an outlet given twice or one another line gives the messages of, a flag out of order, and `clock` for a class with
-/// no clock.
+/// an outlet given twice (with one inlet, for `bang`) or one another line gives the messages of, a flag out of order,
+/// `clock` for a class with no clock, and `bang` for one with no `bang` method or with a `list` one.
 fn parse_stored(v: &str, cls: &ExtClass) -> Result<Stored, Diag> {
     let mut words = v.split_whitespace();
     let when = words.next().unwrap_or("");
-    if !matches!(when, "call" | "clock") {
-        return Err(diag!("`{}`: the line starts with `call` or `clock`", when));
+    if !matches!(when, "call" | "clock" | "bang") {
+        return Err(diag!(
+            "`{}`: the line starts with `call`, `clock` or `bang`",
+            when
+        ));
     }
     if when == "clock" && cls.clocks == 0 {
         return Err(diag!("`clock`: the class has no clock"));
+    }
+    let on_bang = when == "bang";
+    let has = |s: &str| cls.methods.iter().any(|m| m == s);
+    if on_bang && (!has("bang") || has("list")) {
+        return Err(diag!(
+            "`bang`: the class has no `bang` method, or a `list` one"
+        ));
     }
     let entries = words
         .next()
@@ -4212,7 +4282,7 @@ fn parse_stored(v: &str, cls: &ExtClass) -> Result<Stored, Diag> {
                     cls.inlets.len()
                 ));
             }
-            if m.iter().any(|(k, _)| *k == o) {
+            if m.iter().any(|(k, j)| *k == o && (!on_bang || *j == i)) {
                 return Err(diag!("`{}`: outlet {} is given twice", entry, o));
             }
             m.push((o, i));
@@ -4221,7 +4291,17 @@ fn parse_stored(v: &str, cls: &ExtClass) -> Result<Stored, Diag> {
         Some(m)
     };
     let flags: Vec<&str> = words.collect();
-    let known = ["bang", "set", "zero"];
+    if on_bang && !matches!(flags.as_slice(), [] | ["args"]) {
+        return Err(diag!(
+            "`{}`: after the map of a `bang` line comes `args` or nothing",
+            flags.join(" ")
+        ));
+    }
+    let known: &[&str] = if on_bang {
+        &["args"]
+    } else {
+        &["bang", "set", "zero"]
+    };
     let mut at = 0;
     for f in &flags {
         match known[at..].iter().position(|k| k == f) {
@@ -4236,6 +4316,8 @@ fn parse_stored(v: &str, cls: &ExtClass) -> Result<Stored, Diag> {
     }
     let st = Stored {
         clock: when == "clock",
+        on_bang,
+        args: flags.contains(&"args"),
         map,
         bang: flags.contains(&"bang"),
         set: flags.contains(&"set"),
