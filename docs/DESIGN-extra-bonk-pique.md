@@ -18,7 +18,7 @@ host blocks at 48 kHz, 94 blocks), whose traces are quoted.
 | Class | Decision | Why |
 |---|---|---|
 | `bonk~` | **built**, libpd and pdlang modes, as a signal unit with a raw list outlet per signal input and the cooked one, every creation flag included (section 4, steps B1-B4) | its analysis, `bang`, `print` and every threshold method run on the ABI; only `read` / `write` reach files and `learn` grows the heap at each hit, and those stay refused by name |
-| `pique` | **built after the run-time table names** (section 4, steps P1-P3) | a control class whose one analysis, the `list` method, reads two tables the message names; the runtime already has the table calls, but a table named by a message is not built (docs/DESIGN-extrt-tables.md E-T4) |
+| `pique` | **built**, libpd and pdlang modes, on tables its message names as constants, saved or filled by one `tabwrite~` (section 5, steps P1-P3) | a control class whose one analysis, the `list` method, reads two tables the message names; a name only the running patch knows and any other writer stay refused by name |
 | `stdout` | **excluded** (section 5) | it writes the host process's standard output (`printf`, `fwrite`, `putc`, `fflush` on `stdout`) and reads Pd's start-up flags (`pd_extraflags`); a compiled patch owns no stream of its host |
 | `pd~` | **excluded** (section 6) | it forks and runs a second Pd process (`fork`, `execv`, `pipe`, `waitpid`) and exchanges its audio and messages over pipes |
 

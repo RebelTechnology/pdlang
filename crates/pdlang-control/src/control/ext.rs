@@ -6110,16 +6110,16 @@ impl ExtClass {
     }
 
     /// The object pool bytes the runtime takes for tables of `points` points each (extrt.c `add_table`): a record
-    /// (`struct _garray`, a pointer, a pointer and an int, rounded up to 16) per table and, on a 64-bit host where a
-    /// `t_word` is 8 bytes, a `t_word` copy of its points (rounded up to 16); on wasm32 and thumbv7em a `t_word` is a
-    /// float and the record points at the module's cells.
+    /// (`struct _garray`, a pointer, a pointer, an int and a pointer, rounded up to 16) per table and, on a 64-bit host
+    /// where a `t_word` is 8 bytes, a `t_word` copy of its points (rounded up to 16); on wasm32 and thumbv7em a `t_word`
+    /// is a float and the record points at the module's cells.
     pub fn table_obj_bytes(points: &[usize], target: ExtrtTarget) -> u64 {
         let round16 = |n: u64| n.div_ceil(16) * 16;
         points
             .iter()
             .map(|&n| match target {
-                ExtrtTarget::Native => round16(24) + round16(n as u64 * 8),
-                ExtrtTarget::Wasm32 | ExtrtTarget::Thumbv7em => round16(12),
+                ExtrtTarget::Native => round16(32) + round16(n as u64 * 8),
+                ExtrtTarget::Wasm32 | ExtrtTarget::Thumbv7em => round16(16),
             })
             .sum()
     }

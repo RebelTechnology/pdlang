@@ -50,7 +50,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `sigmund~` | pitch and envelope by sinusoidal analysis over Pd's FFT, a C external run by the externals runtime (an analysis of 4096 points or more not for thumbv7em) | subset | pd only | pd only |
 | `fiddle~` `fiddle` | pitch, attack and envelope by Puckette's fiddle analysis over Pd's FFT, a C external run by the externals runtime (not for thumbv7em) | subset | pd only | pd only |
 | `bonk~` | attack detection over a filter bank, a C external run by the externals runtime (every creation flag) | subset | pd only | pd only |
-| `pique` | the peaks of a spectrum two tables hold, a C external run by the externals runtime (tables a message names as constants, which nothing writes at run time) | subset | pd only | pd only |
+| `pique` | the peaks of a spectrum two tables hold, a C external run by the externals runtime (tables a message names as constants, saved or filled by one `tabwrite~`) | subset | pd only | pd only |
 | `atodb~` | amplitude to dB, floored at -999, cyclone's C via --ext-path | subset | via audio | — |
 | `dbtoa~` | dB to amplitude, cyclone's C via --ext-path | subset | via audio | — |
 | `delta~` | difference from the previous sample, kept across ticks, cyclone's C via --ext-path | subset | via audio | — |
@@ -457,7 +457,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | That word made in the patch: out of `list trim`, `route`, `$1`, `symbol`, `makefilename`, a text's line; a list led by a symbol (pd modes) | PASS |
 | That word out of `list trim` after `pack s`, `list prepend`'s right inlet or a text the patch writes (pd modes) | refused |
 | A name made at run time that is a control box's method, `tempo` say: posted as no method, not run (pd modes) | FAIL trace |
-| A selector with a `$1` inside its name (`x$1 3`, `st$1`) into a control box: the message's atoms are taken, no post (pd modes) | FAIL trace |
+| A selector with a `$1` inside its name (`x$1 3`, `st$1`) into a control box, as the name Pd builds (pd modes) | PASS |
+| That selector from a message without the atom (a bang, so a host receive straight into the box) (pd modes) | refused |
 | A word made in the patch into a signal binop, oscillator or filter: Pd's console line and nothing else (pd modes) | PASS |
 | `metro`'s `tempo`, or a method of `fexpr~`, beside a list from one source (pd modes) | refused |
 | A list into `threshold~`'s main inlet; one source's `clear` and list into `lop~`, `set` and list into `slop~` or `tabread4~` (pd modes) | refused |
@@ -475,7 +476,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `fiddle~` `fiddle` in hvcc mode (hvcc has no such object; libpd / pdlang mode run its own C through the externals runtime) | refused |
 | `bonk~` in hvcc mode (hvcc has no such object; libpd / pdlang mode run its own C through the externals runtime) | refused |
 | `pique` in hvcc mode (hvcc has no such object; libpd / pdlang mode run its own C through the externals runtime) | refused |
-| `pique` with a table name only the running patch knows (a `$1`, a list built at run time) or a table written at run time | refused |
+| `pique` with a table name only the running patch knows (a `$1`, a run-time list) or a table written by more than one `tabwrite~` | refused |
 | `atodb~` `dbtoa~` `delta~` `phasewrap~` `trunc~` in hvcc mode (an unknown class there; libpd / pdlang mode run the cyclone C through the runtime) | refused |
 | `maximum~` `minimum~` `rdiv~` `rminus~` `modulo~` `Pow~` `downsamp~` `Clip~` `thresh~` `degrade~` `zerox~` in hvcc mode (an unknown class there) | refused |
 | `avg~` in hvcc mode (an unknown class there; libpd / pdlang mode run the cyclone C through the externals runtime) | refused |
@@ -508,7 +509,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `sigmund~` as Pd's own C over Pd's FFT through the runtime: 8 rows exact vs libpd, traces line-exact, both pd modes; an analysis of 4096 points or more refused on thumbv7em, its stack buffer (`tests/cases/extfft.mk`) | PASS |
 | `fiddle~` as Pd's own C over Pd's FFT through the runtime: 11 rows exact vs libpd (a loadbang `npoints` direct and via `[delay 0]`), traces line-exact, both pd modes; sizes outside 128..8192 and thumbv7em refused (`tests/cases/extfft.mk`) | PASS |
 | `bonk~` as Pd's own C through the runtime: 21 rows exact vs libpd, 20 traces line-exact, both pd modes (`tests/cases/extbonk.mk`) | PASS |
-| `pique` as Pd's own C through the runtime, its `list` naming two constant tables: 5 rows exact vs libpd, traces line-exact, both pd modes (`tests/cases/extpique.mk`) | PASS |
+| `pique` as Pd's own C through the runtime, its `list` naming two saved tables: 6 rows exact vs libpd, traces line-exact, both pd modes | PASS |
+| `pique` on tables a `tabwrite~` fills: 8 rows exact and line-exact in libpd mode; pdlang mode's 1 audio 141.73 dB, 6 traces to 1e-5 (`fft-float`) | PASS |
 | A class from an `--ext-path` descriptor (`byogain~`): 5 rows exact vs libpd with its C linked, a method call, traces line-exact, both pd modes | PASS |
 | `zerox~` as cyclone's own C: 21 rows inf dB vs libpd running the real C, both outlets, a first-sample hit, volumes, both pd modes (`cyclone-ext`) | PASS |
 | `avg~` as cyclone's own C, a sink unit called by a `bang`: 16 rows inf dB vs libpd, bang timing, outlet order, beside `choice`, both pd modes | PASS |
