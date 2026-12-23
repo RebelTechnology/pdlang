@@ -2621,7 +2621,8 @@ and `docs/OBJECTS.md`.
 
 **Stays refused**, each by its own text naming both blocks: a block that is no power of two (`block~ 192` in `block~ 8`:
 Pd's `& (P - 1)` phase with `P = 24`); resampling and an offset inside such a canvas (as at the root); a hop below the
-owner's block (`H < N`, Pd's `frequency > 1` within a run of the owner, the root's "hop below one tick"); a delay line
+owner's block (`H < N`, Pd's `frequency > 1` within a run of the owner, the root's "hop below one tick"; its own text
+since NB2, naming the hop); a `line~` in a nested region whose block or hop is below one tick (NB2 built); a delay line
 beside a nested region (the cut tick, as beside a lagged `inlet~`; NB1 built takes a `tabsend~` window or a transform
 of the owner beside it, as beside a lagged `inlet~`), and a nested region whose owner is or is inside a lagged canvas;
 `bang~` and every class `check_sub_tick` refuses in the canvas or below it (the inner canvas holds the
@@ -2650,8 +2651,8 @@ and `docs/STATUS.md` / `docs/OBJECTS.md` moved together).
 - **NB2. An overlap: `block~ M O` in `block~ N`, `O` 2 or 4, `H >= N`.** The pieces as NB1; the body runs once every
   `P = H / N` owner runs (`H = N`: every run), its window the newest `M` words oldest first (Pd's shifting ring), the
   add head `k H mod M` for run `k` (`voutlet_perform`'s hop); outlet rings of `max(M, N)` words, so `M < 64`
-  (`block~ 32 2`) is a ring shorter than a tick, read per piece. `params` takes a block and a hop below 64 for a
-  nested region only; the rate is `O` (`Shape::rate`, the `osc~` at 96 kHz of `p385_ovg`). Rows: `p385_ov32`,
+  (`block~ 32 2`) is a ring shorter than a tick, read per piece. A nested region's block and hop below 64 are taken
+  apart from `params` (`nested_params`); the rate is `O` (`Shape::rate`, the `osc~` at 96 kHz of `p385_ovg`). Rows: `p385_ov32`,
   `p385_ovg`, `block~ 256 2` in `block~ 16` (`H = 128`) and `block~ 128 4` in `block~ 32` (`H = 32 = N`). Moves:
   that test's second assertion (`block~ 16 2` in `block~ 8`, `H = 8 = N`, now built: its fixture becomes
   `block~ 16 4`, `H = 4 < N`, and its assertion the hop text). Done when the rows pass.
@@ -2698,6 +2699,33 @@ For the later steps: NB2 with a hop `H < 64` (`H = N` among them) runs more than
 its store is split per owner run (store piece `i`, run, read piece `i`) and its slot counts owner runs as designed
 above; NB4's on at a misaligned tick runs at a piece past the first too, so it needs that owner-run slot as well.
 
+**NB2 built.** A `block~ M O` (`M` a power of two, `O` 2 or 4, no resampling, no offset) whose hop `H = M / O` is at
+least its owner's `N` is a nested region (`nest::nest_region_m`, `nest::region_owner_hop`; `region.rs`
+`nested_params`), for any `M`, below 64 too (`block~ 32 2`). `Shape` gains `hop` (`H`; `64 period` for every other
+region), and `Shape::overlap` is `N / hop` (it was `N / 64 period`, which is 0 at `M = 32`), so `Shape::rate`, an
+existing method and no field, gives the `O` that `osc~` and the filters take (`p385_ovg`'s 96 kHz, `p385_ov128`'s
+192 kHz); `Shape::runs` is 1 for every region that does not resample (it gave 2 at `M = 32`). No control-crate and no
+`unit.rs` change. Two cases in `emit`. A hop of at least 64 (`block~ 256 2` in `block~ 16`) runs at the owner's
+first run of a due tick, every `H / 64` ticks, and is NB1's split store with the root region's overlap-add: no new
+code. A hop below 64 runs `64 / H` times a tick; as `H` divides 64 the due owner runs are the same pieces every tick
+(those starting at a multiple of `H`), so, unlike NB1's forecast above, the slot still counts ticks (modulo
+`max(M, 64) / 64`, 0 for `M <= 64`) and no owner-run cell is needed. The tick is a loop over groups of `H` samples:
+store the group's first `N` input samples at ring word `w = (64 t + g H) mod M`, run (window from `(w + N) mod M`,
+oldest first; add head `w`), store the group's other `H - N`, read and zero the group's `H` output words at `w`.
+That is Pd's shifting `inlet~` ring and the hop-advanced `outlet~` head of the rule above, and a ring shorter than a
+tick wraps per group. A `line~` in a nested region whose block or hop is below one tick is refused by its own text
+(`control::line_block` takes neither: its ramp's rate there is not modelled). Refusals: a hop below the owner's block
+(`H < N`, `p385_ovh`'s `block~ 16 4` in `block~ 8`) names the hop and both blocks, "its hop of 4 samples is below its
+owner's block, so Pd runs it 2 times within one run of its owner"; `nest::delay_refusal` says "at every run of its
+owner" for `H = N`. Rows (`tests/cases/nestreg.mk`, both pd modes, `exact` + `trace`, all bit-exact vs libpd):
+`p385_ov32`, `p385_ovg`, `p385_ov256`, `p385_ov128`; the other `p385_` rows, `nestmn.mk`, `swnest.mk` and
+`subtick.mk` pass unchanged. Unit tests (`unit/subtick_tests.rs`): a pass-through `block~ 16 2` in `block~ 8` gives
+`2 4 6 ...` from sample 8 (`p385_ovn`, a probe kept outside this tree, renders that in libpd); the refusal test's
+second assertion is now `block~ 16 4` in `block~ 8` and the hop text. For NB4: the group loop is the run-several-
+times-a-tick addressing a `switch~ M` with `M <= 64` needs (`H = M`, groups of `M / N` owner runs); a misaligned on
+moves the due piece within the group, which the group loop does not yet model (a phase cell choosing the piece, and
+the ring read from that piece's word, as `p385_swr`'s rotated window).
+
 Not designed here, each refused by its own text today and named with what it needs: a delay line beside a lagged
 `inlet~` or a nested region (the cut tick's segments read every line before any is written: each line's ring would be
 written in the segment of its `delwrite~` and read in a later one, by Pd's sort order across the cut); a message into a
@@ -2717,7 +2745,7 @@ canvas's boxes: a control edge beside the lag unit); and a `bang~` in a nested r
 | Resampling with overlap above 1, or inside a `switch~` | no corpus row; the ring heads of 9.2 and the resampler state interact untested |
 | An offset argument (`region.rs:698-699`) | no corpus row; shifts the phase of the bash (`d_ugen.c:1130-1158`) |
 | A root-canvas `block~` / `switch~` | the root is the patch's own tick (`BLOCK_REBLOCK_REFUSAL`, `switch.rs:306`) |
-| Two `switch~` / `block~` in a canvas, nested reblocks | as today (`region.rs` `check`); inside a canvas below one tick, a `block~ M > 64` that is a power of two with overlap 1 is built (9.7, NB1), an overlap and a `switch~` are designed there (NB2-NB4) |
+| Two `switch~` / `block~` in a canvas, nested reblocks | as today (`region.rs` `check`); inside a canvas below one tick, a `block~ M > 64` that is a power of two with overlap 1 is built (9.7, NB1), and a power-of-two `block~ M O` with `O` 2 or 4 and a hop `M / O` at least the owner's block (NB2); a hop below it keeps its own refusal, and a `switch~` is designed there (NB3, NB4) |
 
 ### 9.5 Risks
 

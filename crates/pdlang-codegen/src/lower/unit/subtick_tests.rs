@@ -426,6 +426,33 @@ fn a_larger_block_above_one_tick_inside_a_canvas_below_one_tick_reads_its_inlet_
 }
 
 #[test]
+fn an_overlapping_block_inside_a_canvas_below_one_tick_adds_its_windows() {
+    // `block~ 16 2` inside `block~ 8` (hop 8, the owner's block): Pd runs it at every run of its owner, its `inlet~`
+    // window the newest 16 samples (8 samples late) and its `outlet~` the sum of two windows, so the counter
+    // `[sig~ 1] -> [rpole~ 1]` (1, 2, 3, ... from sample 0) through a pass-through is `2 4 6 ...` from sample 8, as
+    // libpd renders it.
+    let inner = format!(
+        "#X obj 10 10 inlet~;\n#X obj 10 40 outlet~;\n#X obj 100 10 block~ 8;\n{}#X connect 0 0 3 0;\n\
+         #X connect 3 0 1 0;\n",
+        pass_sub("q", "block~ 16 2")
+    );
+    let t = text(
+        "#X obj 10 10 sig~ 1;\n#X obj 10 40 rpole~ 1;\n",
+        &inner,
+        "#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+         #X connect 2 0 3 1;\n",
+    );
+    for mode in MODES {
+        let (l, r) = render(&t, mode, 600);
+        let want: Vec<f32> = (0..600)
+            .map(|k| if k < 8 { 0.0 } else { 2.0 * (k as f32 - 7.0) })
+            .collect();
+        assert_eq!(l, want, "{:?}", mode);
+        assert_eq!(r, want, "{:?}", mode);
+    }
+}
+
+#[test]
 fn a_nested_region_beside_a_delay_line_or_in_a_lagged_canvas_is_refused() {
     // The nested region is a block unit, which cuts its owner's tick: a delay line beside it is refused as beside a
     // lagged `inlet~`. An owner that Pd runs less often than its own owner runs its pieces back to back, off the grid
@@ -472,8 +499,8 @@ fn a_nested_region_beside_a_delay_line_or_in_a_lagged_canvas_is_refused() {
 #[test]
 fn a_larger_block_inside_a_canvas_below_one_tick_is_refused() {
     // A block above 64 that is no power of two has no period of Pd's phase mask; a delay line beside a lagged `inlet~`
-    // sits in a cut tick; an overlap is not Pd's plain period. Each names both block sizes; a `switch~` keeps the plain
-    // text.
+    // sits in a cut tick; a hop below the owner's block runs the canvas several times within one run of its owner.
+    // Each names both block sizes; a `switch~` keeps the plain text.
     for mode in MODES {
         let e = refusal(&nested("block~ 8", &pass_sub("q", "block~ 192")), mode);
         assert!(
@@ -485,9 +512,12 @@ fn a_larger_block_inside_a_canvas_below_one_tick_is_refused() {
             mode,
             e
         );
-        let e = refusal(&nested("block~ 8", &pass_sub("q", "block~ 16 2")), mode);
+        let e = refusal(&nested("block~ 8", &pass_sub("q", "block~ 16 4")), mode);
         assert!(
-            e.contains("`block~ 16` canvas inside a canvas below one tick (`block~ 8`)"),
+            e.contains(
+                "`block~ 16 4` canvas inside a canvas below one tick (`block~ 8`): its hop of 4 samples is below its \
+                 owner's block, so Pd runs it 2 times within one run of its owner"
+            ),
             "{:?}: {}",
             mode,
             e

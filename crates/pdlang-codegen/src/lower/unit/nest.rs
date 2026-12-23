@@ -18,7 +18,10 @@
 //! region (`super::region`, a block unit at its place in the tick) whose owner runs at `N` ([`region_owner`]). Pd runs
 //! it at the first run of its owner on a tick `t` with `t mod (M / 64) = 0`, after that tick's messages, so its value
 //! cells are read at the region's call as at the root; its `inlet~` rings hold the owner's first `N` samples of that
-//! tick before the run and the rest after it, so the input is `M - N` samples late (`super::region::emit`).
+//! tick before the run and the rest after it, so the input is `M - N` samples late (`super::region::emit`). A
+//! `block~ M O` with an overlap `O` of 2 or 4 and a hop `H = M / O` of at least `N` is a nested region too: Pd runs it
+//! once every `H / N` runs of its owner, which below one tick (`H < 64`) is several times a tick, at the owner's runs
+//! whose piece of the tick is a multiple of `H` ([`region_owner_hop`]).
 
 use super::super::switch::args_ok;
 use super::super::{Patch, CTX_SLOT_BYTES};
@@ -47,10 +50,23 @@ pub(in crate::lower) fn nest_block_n(o: &pdparse::Node) -> Option<usize> {
     })
 }
 
-/// The block `M` of the `block~` box `o` of a canvas inside a canvas below one tick, when Pd runs that canvas over
-/// `M > 64` samples once every `M / N` runs of its owner and the canvas lowers as a nested region: a power of two,
-/// overlap 1, no resampling, no offset.
+/// The block `M` of the `block~` box `o` of a canvas inside a canvas below one tick, when the canvas lowers as a nested
+/// region: a power of two, no resampling, no offset, and overlap 1 with `M > 64` (Pd runs it once every `M / N` runs
+/// of its owner) or an overlap `O` of 2 or 4 ([`nest_region_overlap`]; Pd runs it once every `M / (O N)` runs, which
+/// [`region_owner_hop`] holds to at least 1).
 pub(in crate::lower) fn nest_region_m(o: &pdparse::Node) -> Option<usize> {
+    let (m, ov) = nest_region_args(o)?;
+    (ov > 1 || m > TICK as usize).then_some(m)
+}
+
+/// The overlap `O` of a nested region's `block~` box `o` ([`nest_region_m`]): 1, 2 or 4.
+pub(in crate::lower) fn nest_region_overlap(o: &pdparse::Node) -> usize {
+    nest_region_args(o).map_or(1, |(_, ov)| ov)
+}
+
+/// The block and overlap of a `block~` box whose arguments are a power-of-two block, an overlap of 0, 1, 2 or 4 (0
+/// is 1), no resampling and no offset.
+fn nest_region_args(o: &pdparse::Node) -> Option<(usize, usize)> {
     if o.kind != NodeKind::Object || o.name != "block~" || o.args.is_empty() || o.args.len() > 4 {
         return None;
     }
@@ -62,9 +78,28 @@ pub(in crate::lower) fn nest_region_m(o: &pdparse::Node) -> Option<usize> {
         }
     }
     let m = v[0];
-    let plain = (v[1] == 0.0 || v[1] == 1.0) && (v[2] == 0.0 || v[2] == 1.0) && v[3] == 0.0;
-    (plain && m.fract() == 0.0 && m > TICK as f64 && (m as u64).is_power_of_two())
-        .then_some(m as usize)
+    let ov = match v[1] {
+        x if x == 0.0 || x == 1.0 => 1,
+        x if x == 2.0 || x == 4.0 => x as usize,
+        _ => return None,
+    };
+    let plain = (v[2] == 0.0 || v[2] == 1.0) && v[3] == 0.0;
+    (plain && m.fract() == 0.0 && m >= 1.0 && (m as u64).is_power_of_two())
+        .then_some((m as usize, ov))
+}
+
+/// The hop `H = M / O` of the nested region canvas `c` and its owner's block `N`, when `H >= N`: Pd runs the canvas
+/// once every `H / N` runs of its owner. `None` when `c` is no nested region or its hop is below its owner's block
+/// (Pd's `frequency` above 1 there runs it several times within one run of its owner).
+pub(in crate::lower) fn region_owner_hop(p: &Patch, c: usize) -> Option<(usize, usize)> {
+    let o = match blocks_of(p, c).as_slice() {
+        [o] => *o,
+        _ => return None,
+    };
+    let m = nest_region_m(o)?;
+    let n = region_owner(p, c)?;
+    let h = m / nest_region_overlap(o);
+    (h >= n).then_some((h, n))
 }
 
 /// The block `N < 64` of the owner of region canvas `c` ([`nest_region_m`]): the block its parent runs at
@@ -233,15 +268,20 @@ pub(in crate::lower) fn delay_refusal(
         .iter()
         .filter(|i| i.name == pdparse::SIG_LET_IN && within(canvas_of(i.index)))
         .find_map(|i| canvas_nest(p, canvas_of(i.index)));
+    // A nested region runs once every `H / N` runs of its owner (`H = M` at overlap 1), at each one when `H = N`.
     let (m, n, region) = match lagged {
-        Some((m, n)) => (m, n, false),
+        Some((m, n)) => (m, n, None),
         None => {
-            let (m, n) = p
+            let (m, n, h) = p
                 .nodes
                 .iter()
                 .filter(|b| within(canvas_of(b.index)))
-                .find_map(|b| canvas_region_nest(p, canvas_of(b.index)))?;
-            (m, n, true)
+                .find_map(|b| {
+                    let k = canvas_of(b.index);
+                    let (m, n) = canvas_region_nest(p, k)?;
+                    Some((m, n, region_owner_hop(p, k).map_or(m, |(h, _)| h)))
+                })?;
+            (m, n, Some(h / n))
         }
     };
     let d = p
@@ -249,17 +289,17 @@ pub(in crate::lower) fn delay_refusal(
         .iter()
         .filter(|d| delay_box(d) && within(canvas_of(d.index)))
         .min_by_key(|d| d.index)?;
-    if region {
+    if let Some(period) = region {
+        let runs = match period {
+            1 => "at every run of its owner".to_string(),
+            k => format!("once every {} runs of its owner", k),
+        };
         return Some((
             format!(
                 "`{}` (node {}) is a delay line beside a `block~ {}` canvas inside a canvas of a smaller block \
-                 (`block~ {}`): that canvas runs once every {} runs of its owner as a block unit, which cuts the tick, \
-                 and a delay line in a cut tick below one tick is not built",
-                d.name,
-                d.index,
-                m,
-                n,
-                m / n
+                 (`block~ {}`): that canvas runs {} as a block unit, which cuts the tick, and a delay line in a cut \
+                 tick below one tick is not built",
+                d.name, d.index, m, n, runs
             ),
             d.index,
         ));
