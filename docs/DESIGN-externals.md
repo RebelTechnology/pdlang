@@ -3524,8 +3524,9 @@ row, `EXTRT_ABI` 4.
    list's as without the lines, a word no method takes (`ext_q_tests.rs`); the names compared on both outlets, a float
    list's IR as without the lines (`queue_gen/ext_tests.rs`); the generator's lines for a synthetic class, and its
    refusal of one that sends another selector from an outlet (`test_ext_descgen.py`). With `slice`'s rows and the
-   post's, `else-ext` has 1,547 rows and 2,894 checks; of the two libraries' descriptors only `slice`'s and
-   `routeall`'s move.
+   post's, `else-ext` has 1,547 rows and 2,894 checks (1,505 and 2,812 before), `cyclone-ext` at its pin 1,556 and
+   3,086, as before; of the two libraries' descriptors only `slice`'s and `routeall`'s move. The release irdiffs vs the
+   base, default rows, are `differing=0` in hvcc, libpd and pdlang mode (4,817, 6,695 and 6,655 comparisons).
 
 ## 3. Deviations and constraints
 
