@@ -2054,7 +2054,9 @@ As built and measured:
    through `list trim`, `[$1 3(` given `symbol foo`. `bang`, `float`, `symbol` and `list` made so are Pd's own selectors.
    Where the name is made at run time, the `route` names the class's methods (each led to the box by an arm of its own,
    `Checked::method`) and Pd's own selectors, and its last outlet leads to `[symbol]` -> `[makefilename <class>: no method
-   for '%s']` -> the post, so the line carries the name.
+   for '%s']` -> the post, so the line carries the name. Into a signal object of `main_list_inlets` such a word, from any
+   box but a plain message box, takes the `route` of `spread_lists` to its post, which the static schedule builds too;
+   `sig~` keeps its refusal there and `line~` has no post.
 
    **A list led by a symbol** (`list foo 3`) is Pd's `obj_list`: atoms 2.. set inlets 1.., then atom 1 is a `symbol`
    message, for most classes `<class>: no method for 'symbol'` (`Checked::headed`: an `unpack` of the list's types, its
@@ -2090,6 +2092,9 @@ As built and measured:
    | `pack s 3` or `list prepend`'s right inlet, through `list trim` | not built, by the `list` box's text |
 
    Not exact:
+   - A selector with a `$1` inside its name (`[x$1 3(`, `[st$1(`, `[$1-a 3(`): the walk reads the text of the box as the
+     name, so the class takes the message's atoms (`metro` starts on the 3, `stripnote` and `swap` send values) and
+     nothing is posted.
    - A symbol `pack` stores, or a word into `list prepend`'s right inlet, through `list trim`: the run-time queue does not
      lower the `list` box ("a run-time symbol ... into this object", "a run-time right inlet is not lowered"). An error for
      a patch with a `metro`; else the `unsent-receive` warning carries the text and the receive never fires. So is a list

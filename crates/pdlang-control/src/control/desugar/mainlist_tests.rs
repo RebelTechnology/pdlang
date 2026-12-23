@@ -705,6 +705,38 @@ fn a_name_made_at_run_time_is_posted_as_it_comes() {
     assert_eq!(spread_main_lists(&hv), hv);
 }
 
+/// A word made in the patch into a signal object, with no list beside it, is Pd's post; the same word from a plain
+/// message box keeps its edge.
+#[test]
+fn a_word_made_in_the_patch_is_posted_at_a_signal_object() {
+    let one = &[(0, 0, 1, 0)];
+    let sources: [Source; 3] = [
+        (&["msg a bar 2", "obj route a"], one, (1, 0)),
+        (&["msg list bar 2", "obj list trim"], one, (1, 0)),
+        (&["msg symbol bar", "msg \\$1 2"], one, (1, 0)),
+    ];
+    for src in sources {
+        for (obj, class) in [("+~ 3", "+~"), ("osc~ 330", "osc~"), ("lop~ 100", "lop~")] {
+            for mode in PD_MODES {
+                let q = spread_main_lists(&into_box(mode, src, obj, 0));
+                let lines: Vec<String> = posts(&q).into_iter().map(|p| p.1).collect();
+                assert_eq!(
+                    lines,
+                    [format!("{class}: no method for 'bar'")],
+                    "{mode:?} {src:?} {obj}"
+                );
+                assert_eq!(spread_main_lists(&q), q, "{mode:?} {src:?} {obj}: once");
+            }
+            let hv = into_box(CompatMode::Hvcc, src, obj, 0);
+            assert_eq!(spread_main_lists(&hv), hv, "hvcc {src:?} {obj}");
+        }
+    }
+    for mode in PD_MODES {
+        let p = into_box(mode, (&["msg bar 2"], &[], (0, 0)), "+~ 3", 0);
+        assert_eq!(spread_main_lists(&p), p, "{mode:?}");
+    }
+}
+
 /// A source the walk does not follow keeps its edge: what it sends is not known to be a word.
 #[test]
 fn a_source_not_followed_is_left_as_it_is() {

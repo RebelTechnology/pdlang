@@ -1561,7 +1561,17 @@ pub fn spread_lists(patch: &Patch, inlets: &dyn Fn(&Node) -> Option<usize>) -> P
         let sent = walk
             .get_or_insert_with(|| Walk::new(patch))
             .sent(e.src_node, e.src_outlet);
-        if sent.has_list() {
+        // At a signal object, a word's message from a plain message box is the schedule's own to post; from any other
+        // box it takes the `route`. `int`'s lowering posts both.
+        let made = ctl_class(d).is_none()
+            && patch
+                .node(e.src_node)
+                .is_some_and(|s| s.name != "msg" || s.body.iter().any(|t| t.contains('$')));
+        let posted = |s: &Shape| {
+            let w = s.word.as_deref().filter(|w| !matches!(*w, "" | "symbol"));
+            !s.syms.is_empty() && w.is_some_and(|w| matches!(word_to(d, w), WordTo::Post(_)))
+        };
+        if sent.has_list() || made && sent.shapes.iter().any(posted) {
             todo.push((e, k, sent));
         }
     }

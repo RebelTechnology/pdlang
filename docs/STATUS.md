@@ -457,6 +457,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | That word made in the patch: out of `list trim`, `route`, `$1`, `symbol`, `makefilename`, a text's line; a list led by a symbol (pd modes) | PASS |
 | That word out of `list trim` after `pack s`, `list prepend`'s right inlet or a text the patch writes (pd modes) | refused |
 | A name made at run time that is a control box's method, `tempo` say: posted as no method, not run (pd modes) | FAIL trace |
+| A selector with a `$1` inside its name (`x$1 3`, `st$1`) into a control box: the message's atoms are taken, no post (pd modes) | FAIL trace |
+| A word made in the patch into a signal binop, oscillator or filter: Pd's console line and nothing else (pd modes) | PASS |
 | `metro`'s `tempo`, or a method of `fexpr~`, beside a list from one source (pd modes) | refused |
 | A list into `threshold~`'s main inlet; one source's `clear` and list into `lop~`, `set` and list into `slop~` or `tabread4~` (pd modes) | refused |
 | A one-float list (`[list 0.5(`, `[t l]`, `[list append]`) into any inlet of a signal object is that float, static, timed and queue (libpd / pdlang) | PASS |

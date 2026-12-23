@@ -35,10 +35,13 @@ atyp_b_list-libpd atyp_b_list-pdlang: golden/libpd/atyp_b_list.out
 	exact $@ $^
 	trace $@ $^
 
-# A symbol `inf` reaching a value box: `[symbol inf(` -> `[$1 2(` (its list into `+~` is unpacked), `[list inf 2(`
-# -> `[unpack f f]`; `[2 inf(` -> `[pack 0 0]` and `[inf(` -> `[f]` build (below).
-atyp_e_dollar-libpd atyp_e_dollar-pdlang:
-	refused $@ $^ '`unpack` (a box the compiler adds): value computation is not modelled by the static loadbang schedule'
+# `[symbol inf(` -> `[$1 2(` into `+~`: the message `inf 2`, Pd's `+~: no method for 'inf'`.
+atyp_e_dollar-libpd atyp_e_dollar-pdlang: golden/libpd/atyp_e_dollar.out
+	exact $@ $^
+	trace $@ $^
+
+# A symbol `inf` reaching a value box: `[list inf 2(` -> `[unpack f f]`; `[2 inf(` -> `[pack 0 0]` and `[inf(` -> `[f]`
+# build (below).
 
 atyp_f_unpack-libpd atyp_f_unpack-pdlang:
 	refused $@ $^ '`unpack` (object 2): value computation is not modelled by the static loadbang schedule'

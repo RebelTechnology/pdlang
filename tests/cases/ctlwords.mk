@@ -269,7 +269,7 @@ p389_x_value-libpd p389_x_value-pdlang:
 
 # A word that becomes a message's selector only inside the patch, and a list headed by a symbol. `p390_s_`: one row per
 # source of the word, into inlets 0 and 1 of `+`, `metro`, `stripnote`, `swap` and `makenote`; `p390_l_`: the same fired
-# by a `loadbang`; `p390_c_`: one row per class, from `route a`, a name `makefilename` makes and `list foo 3`; `p390_x_`:
+# by a `loadbang`; `p390_g_`: into a signal object; `p390_c_`: one row per class, from `route a`, a name `makefilename` makes and `list foo 3`; `p390_x_`:
 # refused, or built with a receive the warning says never fires.
 p390_s_route-libpd p390_s_route-pdlang: golden/libpd/p390_s_route.out
 	exact $@ $^
@@ -371,6 +371,14 @@ p390_l_head-libpd p390_l_head-pdlang: golden/libpd/p390_l_head.out
 	exact $@ $^
 	trace $@ $^
 
+p390_g_route-libpd p390_g_route-pdlang: golden/libpd/p390_g_route.out
+	exact $@ $^
+	trace $@ $^
+
+p390_g_trim-libpd p390_g_trim-pdlang: golden/libpd/p390_g_trim.out
+	exact $@ $^
+	trace $@ $^
+
 p390_c_rem-libpd p390_c_rem-pdlang: golden/libpd/p390_c_rem.out
 	exact $@ $^
 	trace $@ $^
@@ -435,12 +443,15 @@ p390_c_bag-libpd p390_c_bag-pdlang: golden/libpd/p390_c_bag.out
 	exact $@ $^
 	trace $@ $^
 
+# The word comes from a receive, which is built only where it is exposed. A `+` keeps the patch buildable without it.
+RECEIVE_ALL.p390_x_pack_metro := 1
+RECEIVE_ALL.p390_x_pack_plus := 1
+RECEIVE_ALL.p390_x_prepr_metro := 1
+RECEIVE_ALL.p390_x_prepr_plus := 1
+RECEIVE_ALL.p390_x_write_metro := 1
+
 p390_x_pack_metro-libpd p390_x_pack_metro-pdlang:
 	refused $@ $^ '`list` (object 7): a run-time symbol (a `symbol` box'
-
-# A `+` keeps the patch buildable without the receive, which the host is told of only where it is exposed.
-RECEIVE_ALL.p390_x_pack_plus := 1
-RECEIVE_ALL.p390_x_prepr_plus := 1
 
 p390_x_pack_plus-libpd p390_x_pack_plus-pdlang:
 	warned $@ $^ 'is not lowered by the run-time queue (under -fcompat=libpd or pdlang it is lowered into `symbol`'
