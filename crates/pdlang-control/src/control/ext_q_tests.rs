@@ -4586,6 +4586,396 @@ fn a_class_that_keeps_for_its_clock_has_the_union_on_the_clock_alone() {
     }
 }
 
+/// Descriptors as ELSE's `robin` and `changed` (pdlang-else's `descriptors/`), registered once per process: `robin` and
+/// `changed` with their `echoparts` and `stored` lines, `robparts` with the outlets' parts not whole, `robplain` and
+/// `chgplain` with no such line.
+fn echo_classes() {
+    static DONE: std::sync::Once = std::sync::Once::new();
+    DONE.call_once(|| {
+        let d = std::env::temp_dir().join(format!("pdlang_ext_q_echo_{}", std::process::id()));
+        std::fs::create_dir_all(&d).expect("temp dir");
+        let head = |class: &str, setup: &str, creation: &str, lets: &str| {
+            format!(
+                "class              {}\nsetup              {}_setup\nlibrary            test\n\
+                 pd                 0.56-5 f009fd8d  extrt 1\ncreation           {}\n{}size               64\n\
+                 heap_ctor          const 16\nheap_msg           0\nclocks             0\nalloc_in_perform   no\n\
+                 emits_from_perform no\nvariadic           none\n",
+                class, setup, creation, lets
+            )
+        };
+        let robin = "sends              anything=0:1 set=none\nletvalues          arg0=<2\n\
+                     letshapes          arg0=3..<4 in c out c:list1 c:list1 c:list1 heap 32 sends \
+                     anything=0:1,1:1,2:1 set=none\n";
+        let changed = "proxy_inlets       1=changed\\x20proxy:anything\n\
+                       sends              bang=0:1 anything=0:1,1:1 1:anything=none\n";
+        let classes = [
+            ("robin", "symatoms           anything=*\nechoparts          * whole\n"),
+            ("robparts", "symatoms           anything=*\nechoparts          *\n"),
+            ("robplain", ""),
+            (
+                "changed",
+                "symatoms           anything=*\nechoparts          1 whole\n\
+                 stored             bang 0=0,0=1 args\n",
+            ),
+            ("chgplain", ""),
+        ];
+        for (class, lines) in classes {
+            let format = if lines.is_empty() { 12 } else { 21 };
+            let body = if class.starts_with("rob") {
+                let lets = "inlets             c\noutlets            c:list1\nmethods            anything set(f)\n";
+                head(class, "robin", "A_DEFFLOAT", lets) + robin
+            } else {
+                let lets = "inlets             c c\noutlets            c:list1 c:anything\n\
+                            methods            bang anything\n";
+                head(class, "changed", "A_GIMME", lets) + changed
+            };
+            let text = format!("format             {}\n{}{}", format, body, lines);
+            std::fs::write(d.join(format!("{}.desc", class)), text).expect("write");
+        }
+        let names: Vec<&str> = classes.iter().map(|c| c.0).collect();
+        ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], &names).expect("loads");
+    });
+}
+
+/// `robin` or `changed` run as their C runs (ELSE's `robin.c`, `changed.c`).
+enum Echo {
+    /// The outlets of the box and the next to send.
+    Robin(usize, usize),
+    /// The message kept, the one the creation atoms spell at first.
+    Changed(HotKept),
+}
+
+impl ExtHost for Echo {
+    fn call(&mut self, inst: u32, method: u32, args: &[f32]) -> Vec<(u32, Vec<f32>)> {
+        self.call_atoms(inst, method, args, &[])
+    }
+
+    fn call_atoms(
+        &mut self,
+        inst: u32,
+        method: u32,
+        args: &[f32],
+        syms: &[Option<String>],
+    ) -> Vec<(u32, Vec<f32>)> {
+        self.call_msg(inst, method, args, syms)
+            .into_iter()
+            .map(|m| (m.0, m.2))
+            .collect()
+    }
+
+    fn call_msg(
+        &mut self,
+        _inst: u32,
+        method: u32,
+        args: &[f32],
+        syms: &[Option<String>],
+    ) -> Vec<crate::control::ExtMsg> {
+        let named = |s: &[Option<String>]| {
+            if s.iter().any(Option::is_some) {
+                s.to_vec()
+            } else {
+                Vec::new()
+            }
+        };
+        let send = |o: u32, m: &HotKept| vec![(o, Some(m.0.clone()), m.1.clone(), named(&m.2))];
+        let (right, slot) = if method >= EXT_INLET_METHOD {
+            (true, ((method - EXT_INLET_METHOD) >> EXT_PROXY_SHIFT) - 1)
+        } else {
+            (false, method)
+        };
+        if slot == 0 {
+            let Echo::Changed(kept) = self else {
+                panic!("robin has no `bang` method");
+            };
+            assert!(!right, "the proxy has no `bang` method");
+            return send(0, kept);
+        }
+        assert_eq!(slot, 4, "neither class has a call {}", method);
+        let msg = (
+            syms[0].clone().expect("a selector"),
+            args[1..].to_vec(),
+            syms[1..].to_vec(),
+        );
+        match self {
+            Echo::Robin(n, at) => {
+                let o = *at;
+                *at = (o + 1) % *n;
+                send(o as u32, &msg)
+            }
+            Echo::Changed(kept) => {
+                let same = *kept == msg;
+                *kept = msg;
+                if right {
+                    return Vec::new();
+                }
+                send(same as u32, kept)
+            }
+        }
+    }
+}
+
+/// The prints of the reference machine running `q` against `host`, `<label>: <atoms>`.
+fn echo_prints(q: &QueuePlan, mut host: Echo) -> Vec<String> {
+    q.run_ext(48000.0, 64, &mut host)
+        .into_iter()
+        .map(|(_, label, atoms)| {
+            let v = atoms.iter().map(|a| match a {
+                TVal::F(f) => format!(" {}", f),
+                TVal::S(s) => format!(" {}", s),
+                TVal::Bang => " bang".to_string(),
+            });
+            format!("{}:{}", label, v.collect::<String>())
+        })
+        .collect()
+}
+
+/// `[loadbang] -> [<msg>( -> [<class_box>]`, its first three outlets into `[print a]`, `[print b]` and `[print c]`.
+fn robin_patch(msg: &str, class_box: &str) -> String {
+    format!(
+        "#X obj 0 0 loadbang;\n#X msg 0 0 {};\n#X obj 0 0 {};\n#X obj 0 0 print a;\n#X obj 0 0 print b;\n\
+         #X obj 0 0 print c;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 1 4 0;\n\
+         #X connect 2 2 5 0;\n",
+        msg, class_box
+    )
+}
+
+/// The names of an arm's atoms, `f` a float.
+fn atom_names(s: &str) -> Vec<Option<String>> {
+    s.split_whitespace()
+        .map(|w| (w != "f").then(|| w.to_string()))
+        .collect()
+}
+
+/// Each outlet of a box of an `echoparts * whole` class, a `letshapes` row's three outlets among them, has the arm of the
+/// call's message whole and none of its parts, so a message of many names builds that a class sending parts refuses.
+/// The reference machine prints what ELSE's C prints under libpd: a float, a symbol, a bang and lists, each from the
+/// next outlet. In both pd modes.
+#[test]
+fn a_class_that_sends_its_message_whole_has_that_arm_on_each_outlet_of_its_row() {
+    echo_classes();
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let build = |msg: &str, class_box: &str| {
+            queue(&pt(&robin_patch(msg, class_box), mode))
+                .unwrap_or_else(|e| panic!("{:?}: `{}`: {}", mode, msg, e))
+        };
+        let q = build("foo 1 x -b 2", "robin 3");
+        for o in 0..3 {
+            assert_eq!(
+                outlet_arms(&q, o),
+                vec![vec![(Some("foo".to_string()), 4, atom_names("f x -b f"))]],
+                "{:?}: outlet {}",
+                mode,
+                o
+            );
+        }
+        let q = build(
+            "5 \\, symbol a \\, bang \\, 1 2 \\, foo 1 x \\, list b \\, foo",
+            "robin 3",
+        );
+        assert_eq!(
+            echo_prints(&q, Echo::Robin(3, 0)),
+            [
+                "a: 5",
+                "b: symbol a",
+                "c: bang",
+                "a: 1 2",
+                "b: foo 1 x",
+                "c: symbol b",
+                "a: foo"
+            ],
+            "{:?}",
+            mode
+        );
+        let names: Vec<String> = (0..60).map(|i| format!("n{}", i)).collect();
+        let many = format!("z {}", names.join(" "));
+        assert_eq!(outlet_arms(&build(&many, "robin 3"), 2)[0].len(), 1);
+        let e = refusal(&pt(&robin_patch(&many, "robparts 3"), mode));
+        assert!(e.contains(PD_EXT_ECHO_REFUSAL), "{:?}: {}", mode, e);
+        for msg in ["5", "foo 1", "symbol a"] {
+            let e = refusal(&pt(&robin_patch(msg, "robplain 3"), mode));
+            assert!(
+                e.contains("`robplain`") && e.contains(PD_EXT_MSG_REFUSAL),
+                "{:?}: `{}`: {}",
+                mode,
+                msg,
+                e
+            );
+        }
+    }
+}
+
+/// Pd's defaults hand a float, a symbol and their one-atom lists to the `anything` method of a class with no method for
+/// them nor `list`, as they are spelt, where the descriptor admits a name there; without the lines the refusal stays.
+#[test]
+fn a_float_and_a_symbol_reach_the_anything_method_by_pds_defaults() {
+    use super::resolve_ext_atoms;
+    echo_classes();
+    let f = |x: f32| QAtom::F(QV::K(x));
+    let s = |t: &str| QAtom::Sym(t.to_string());
+    let name = |t: &str| Some(t.to_string());
+    let of = |class: &str, msg: &[QAtom]| {
+        resolve_ext_atoms(ext_class(class).expect("described"), &[], msg)
+    };
+    for (msg, args, syms) in [
+        (vec![f(5.0)], vec![0.0, 5.0], vec![name("float"), None]),
+        (
+            vec![s("float"), f(5.0)],
+            vec![0.0, 5.0],
+            vec![name("float"), None],
+        ),
+        (
+            vec![s("list"), f(5.0)],
+            vec![0.0, 5.0],
+            vec![name("list"), None],
+        ),
+        (
+            vec![s("symbol"), s("a")],
+            vec![0.0, 0.0],
+            vec![name("symbol"), name("a")],
+        ),
+        (
+            vec![s("list"), s("a")],
+            vec![0.0, 0.0],
+            vec![name("list"), name("a")],
+        ),
+    ] {
+        let want = Ok(Some((4, args.into_iter().map(QV::K).collect(), syms)));
+        assert_eq!(of("robin", &msg), want, "{:?}", msg);
+        assert_eq!(of("changed", &msg), want, "{:?}", msg);
+        assert_eq!(of("robplain", &msg), Err(PD_EXT_MSG_REFUSAL), "{:?}", msg);
+    }
+}
+
+/// A box of a `stored bang` class: a bang has one arm per message either inlet can have kept, the creation atoms' first,
+/// on the outlet it sends from alone; another message into the first inlet has the arm of itself on both outlets; one
+/// into the right inlet has none. A list of one atom stays a list. The reference machine prints what ELSE's C prints
+/// under libpd, a message sent twice from the second outlet. In both pd modes.
+#[test]
+fn a_bang_into_a_stored_bang_class_sends_any_message_either_inlet_kept() {
+    echo_classes();
+    let arm = |sel: &str, n: u32, atoms: &str| (Some(sel.to_string()), n, atom_names(atoms));
+    let foo = ("foo".to_string(), vec![7.0], vec![None]);
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let left = "bang \\, x 1 y \\, x 1 y \\, 5 \\, list 5 \\, bang";
+        let q = queue(&pt(&hot_patch("changed foo 7", left, "r z \\, bang"), mode))
+            .unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
+        let (a, b) = (outlet_arms(&q, 0), outlet_arms(&q, 1));
+        assert_eq!((a.len(), b.len()), (8, 8), "{:?}", mode);
+        let mut bangs = 0;
+        for (a, b) in a.iter().zip(&b) {
+            if a.len() > 1 {
+                bangs += 1;
+                assert!(b.is_empty(), "{:?}: {:?}", mode, b);
+                assert_eq!(a.len(), 6, "{:?}: {:?}", mode, a);
+                for want in [
+                    arm("foo", 1, ""),
+                    arm("x", 2, "f y"),
+                    arm("float", 1, ""),
+                    arm("list", 1, ""),
+                    arm("r", 1, "z"),
+                    arm("bang", 0, ""),
+                ] {
+                    assert!(a.contains(&want), "{:?}: {:?} in {:?}", mode, want, a);
+                }
+            } else {
+                assert_eq!(a.is_empty(), b.is_empty(), "{:?}: {:?} {:?}", mode, a, b);
+            }
+        }
+        assert_eq!(bangs, 2, "{:?}", mode);
+        let none = a.iter().filter(|a| a.is_empty()).count();
+        assert_eq!(none, 2, "{:?}: the right inlet's calls", mode);
+        assert_eq!(
+            echo_prints(&q, Echo::Changed(foo.clone())),
+            ["a: bang", "a: x 1 y", "b: x 1 y", "a: 5", "a: 5", "a: 5"],
+            "{:?}",
+            mode
+        );
+        let q = queue(&pt(&hot_patch("changed foo 7", "bang", "r z"), mode)).expect("lowers");
+        assert_eq!(
+            echo_prints(&q, Echo::Changed(foo.clone())),
+            ["a: r z"],
+            "{:?}",
+            mode
+        );
+        let e = refusal(&pt(&hot_patch("chgplain", "foo 1", "3"), mode));
+        assert!(e.contains(PD_EXT_MSG_REFUSAL), "{:?}: {}", mode, e);
+    }
+}
+
+/// What a box of a `stored bang` class keeps first is the message its creation atoms spell: led by a name that name's,
+/// one float a float, more a list, none the empty selector.
+#[test]
+fn a_fresh_box_of_a_stored_bang_class_keeps_its_creation_atoms() {
+    echo_classes();
+    let text = |atoms: &str| {
+        format!(
+            "#X obj 0 0 loadbang;\n#X obj 0 0 changed{};\n#X obj 0 0 print a;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+            atoms
+        )
+    };
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        for (atoms, sel, n, names) in [
+            ("", Some(""), 0, ""),
+            (" 5", None, 1, ""),
+            (" foo", Some("foo"), 0, ""),
+            (" foo 1", Some("foo"), 1, ""),
+            (" 1 2", None, 2, ""),
+            (" 1 a 2", Some("list"), 3, "f a f"),
+        ] {
+            let q = queue(&pt(&text(atoms), mode))
+                .unwrap_or_else(|e| panic!("{:?}: `{}`: {}", mode, atoms, e));
+            assert_eq!(
+                outlet_arms(&q, 0),
+                vec![vec![(sel.map(str::to_string), n, atom_names(names))]],
+                "{:?}: `{}`",
+                mode,
+                atoms
+            );
+        }
+    }
+}
+
+/// A message a box of a `stored bang` class sends on itself reaches the boxes after it, those of its `echoparts` outlet
+/// too: `[changed]` after another's second outlet can keep what the first got. A list of one float is one to the box
+/// after it, not its float. A name made from a number is refused by name.
+#[test]
+fn a_stored_bang_box_after_another_can_keep_what_it_sends() {
+    echo_classes();
+    let text = "#X obj 0 0 loadbang;\n#X msg 0 0 k 1 \\, k 1;\n#X obj 0 0 changed;\n#X obj 0 0 changed z;\n\
+                #X msg 0 0 bang;\n#X obj 0 0 print a;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 1 3 0;\n\
+                #X connect 0 0 4 0;\n#X connect 4 0 3 0;\n#X connect 3 0 5 0;\n";
+    let made = "#X obj 0 0 loadbang;\n#X msg 0 0 3;\n#X msg 0 0 tone\\$1;\n#X obj 0 0 changed;\n#X obj 0 0 print a;\n\
+                #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n";
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let q = queue(&pt(text, mode)).unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
+        let both = outlet_arms(&q, 0).into_iter().find(|a| {
+            let sels: Vec<_> = a.iter().filter_map(|m| m.0.as_deref()).collect();
+            sels.contains(&"z") && sels.contains(&"k") && sels.len() == 2
+        });
+        assert!(both.is_some(), "{:?}: {:?}", mode, outlet_arms(&q, 0));
+        let one = text
+            .replace("k 1 \\, k 1", "list 5")
+            .replace("connect 2 1 3 0", "connect 2 0 3 0");
+        let q = queue(&pt(&one, mode)).unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
+        let list = (Some("list".to_string()), 1, Vec::new());
+        assert!(
+            outlet_arms(&q, 0)
+                .iter()
+                .any(|a| a.len() == 3 && a.contains(&list)),
+            "{:?}: {:?}",
+            mode,
+            outlet_arms(&q, 0)
+        );
+        let e = refusal(&pt(made, mode));
+        assert!(
+            e.contains("`changed`") && e.contains(PD_EXT_STORED_REFUSAL),
+            "{:?}: {}",
+            mode,
+            e
+        );
+    }
+}
+
 /// An arm takes a message by its names: an arm of floats one of no name, an arm of names one whose names are its
 /// own, at each atom ([`QExtArm::takes`]).
 #[test]

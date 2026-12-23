@@ -154,8 +154,8 @@ pub(crate) const PD_EXT_STORED_REFUSAL: &str =
 /// The message a shape arm of the selector `sel` and `natoms` atoms sends downstream, as a message box sends the same
 /// constant message: atom `i` the name `syms[i]` where that is not `None` (`syms` empty: every atom a float), else
 /// the float bound to the local `param + i`; `bang` of no atom a bang, `float` of one float a float, `list` its atoms
-/// (the empty list for none, `list` kept before a name first: `[list foo 1(`), any other selector `QAtom::Sym(sel)`
-/// then the atoms (`[mantissa 0 1 ...(`).
+/// (the empty list for none, `list` kept before a name first, `[list foo 1(`, and before one float, `[list 5(`, which
+/// `[changed]` tells from `[5(`), any other selector `QAtom::Sym(sel)` then the atoms (`[mantissa 0 1 ...(`).
 fn shape_message(sel: &str, natoms: usize, syms: &[Option<String>], param: u32) -> Vec<QAtom> {
     let name = |i: usize| syms.get(i).and_then(Option::as_ref);
     let atoms = (0..natoms).map(|i| match name(i) {
@@ -165,7 +165,7 @@ fn shape_message(sel: &str, natoms: usize, syms: &[Option<String>], param: u32) 
     match (sel, natoms) {
         ("bang", 0) => vec![QAtom::Bang],
         ("list", 0) => vec![QAtom::Sym("list".to_string())],
-        ("float", 1) | ("list", _) if name(0).is_none() => atoms.collect(),
+        ("float", 1) | ("list", 2..) if name(0).is_none() => atoms.collect(),
         _ => std::iter::once(QAtom::Sym(sel.to_string()))
             .chain(atoms)
             .collect(),
@@ -347,6 +347,72 @@ fn kept_message(st: &Stored, msg: &[QAtom]) -> Result<Option<EchoPart>, ()> {
     }
 }
 
+/// [`kept_message`] for an inlet of a class of a `stored bang` line ([`Stored::on_bang`]) whose methods are `methods`:
+/// the message as Pd's defaults hand it to an `anything` method. A bang and the empty list are kept only where no
+/// `bang` method takes them, and a `list` of one atom stays one (`pd_defaultlist`, src/m_class.c).
+fn kept_whole(methods: &[String], msg: &[QAtom]) -> Result<Option<EchoPart>, ()> {
+    let banged = methods.iter().any(|m| m == "bang");
+    let atoms = |a: &[QAtom]| -> Result<Vec<Option<String>>, ()> {
+        a.iter()
+            .map(|x| match x {
+                QAtom::F(_) => Ok(None),
+                QAtom::Sym(s) => Ok(Some(s.clone())),
+                QAtom::Bang => Ok(Some("bang".to_string())),
+                QAtom::Id(_) => Err(()),
+            })
+            .collect()
+    };
+    let (sel, a) = match msg {
+        [] | [QAtom::Bang, ..] => ("bang", Vec::new()),
+        [QAtom::Id(_), ..] => return Err(()),
+        [QAtom::F(_)] => ("float", vec![None]),
+        [QAtom::F(_), ..] => ("list", atoms(msg)?),
+        [QAtom::Sym(s), rest @ ..] => match (s.as_str(), atoms(rest)?) {
+            ("bang", _) => ("bang", Vec::new()),
+            ("float", _) => ("float", vec![None]),
+            ("symbol", a) if a.is_empty() => ("symbol", vec![Some(String::new())]),
+            ("symbol", a) if a.len() != 1 || a[0].is_none() => return Err(()),
+            (s, a) => (s, a),
+        },
+    };
+    if banged && a.is_empty() && matches!(sel, "bang" | "list") {
+        return Ok(None);
+    }
+    Ok(Some((sel.to_string(), a)))
+}
+
+/// What the message `msg` into inlet `inlet` makes a box of `cls` with the creation atoms `args`, a class of the
+/// `stored` line `st`, keep: [`kept_message`], or [`kept_whole`] for a `bang` line.
+fn kept_at(
+    cls: &ExtClass,
+    st: &Stored,
+    args: &[Arg],
+    inlet: InletIdx,
+    msg: &[QAtom],
+) -> Result<Option<EchoPart>, ()> {
+    if !st.on_bang {
+        return kept_message(st, msg);
+    }
+    let methods = cls.proxy(inlet, args).map_or(&cls.methods, |p| &p.methods);
+    kept_whole(methods, msg)
+}
+
+/// The message the creation atoms `args` of a box spell, as a class of a `stored bang ... args` line keeps it before any
+/// other: led by a name that name's, one float a float, more a list, no atom the empty selector.
+fn created_message(args: &[Arg]) -> EchoPart {
+    let atom = |a: &Arg| match a {
+        Arg::Sym(s) => Some(s.clone()),
+        Arg::Num(_) => None,
+    };
+    let all: Vec<Option<String>> = args.iter().map(atom).collect();
+    match all.as_slice() {
+        [] => (String::new(), all),
+        [Some(s), rest @ ..] => (s.clone(), rest.to_vec()),
+        [None] => ("float".to_string(), all),
+        _ => ("list".to_string(), all),
+    }
+}
+
 /// `symbol <name>` into a class of a `stored` line with a `list` method and no `symbol` one is a list of that name
 /// (`pd_defaultsymbol`, src/m_class.c), whose atoms the `list` slot takes; any other message is itself, the word `bang`
 /// after its first atom the name it is there (`set bang`).
@@ -421,15 +487,16 @@ fn shape_atoms(shape: &[QShape]) -> Vec<QAtom> {
 }
 
 /// The arms of the outlet `outlet` that sends one of the kept messages `msgs`: one per message, matched by its
-/// selector and names; when all are floats and lists of floats, one per count, matched by it alone as an outlet
-/// token's are. `None` past [`EXT_ECHO_ARMS_MAX`] messages, or for one of more than [`LIST_OUTLET_MAX`] atoms, which
+/// selector and names; when all are floats and lists of two or more floats, one per count, matched by it alone as an
+/// outlet token's are (a list of one float is no float to a box after it that keeps what it gets). `None` past [`EXT_ECHO_ARMS_MAX`] messages, or for one of more than [`LIST_OUTLET_MAX`] atoms, which
 /// the outlet hook clips.
 fn stored_shapes(outlet: usize, msgs: Vec<EchoPart>) -> Option<Vec<ArmShape>> {
     if msgs.len() > EXT_ECHO_ARMS_MAX || msgs.iter().any(|(_, a)| a.len() > LIST_OUTLET_MAX) {
         return None;
     }
     let floats = |(sel, a): &EchoPart| {
-        matches!(sel.as_str(), "float" | "list") && !a.is_empty() && a.iter().all(Option::is_none)
+        (sel == "float" && a.len() == 1 || sel == "list" && a.len() > 1)
+            && a.iter().all(Option::is_none)
     };
     let counted = msgs.iter().all(floats);
     let mut arms: Vec<ArmShape> = Vec::new();
@@ -1873,13 +1940,13 @@ impl<'a> QSim<'a> {
         let i = inlet.index();
         let sent = (0..cls.box_outlets(&n.args).len()).any(|o| {
             let wires = self.out.get(&(node, OutletIdx::new(o)));
-            st.inlet_of(o) == Some(i) && wires.is_some_and(|d| !d.is_empty())
+            st.sends(o, i) && wires.is_some_and(|d| !d.is_empty())
         });
         if !sent {
             return Ok(None);
         }
         let refuse = || cerr::<Diag>(n, PD_EXT_STORED_REFUSAL);
-        let Some(kept) = kept_message(st, msg).map_err(|()| refuse())? else {
+        let Some(kept) = kept_at(cls, st, &n.args, inlet, msg).map_err(|()| refuse())? else {
             return Ok(None);
         };
         if self
@@ -1956,16 +2023,22 @@ impl<'a> QSim<'a> {
                 }
                 let msg = shape_atoms(&shape);
                 if let Some((cls, st)) = stored_class(n) {
-                    let Ok(Some(k)) = kept_message(st, &msg) else {
+                    let Ok(Some(k)) = kept_at(cls, st, &n.args, i, &msg) else {
                         continue;
                     };
+                    let m = shape_message(&k.0, k.1.len(), &k.1, 0);
+                    if i == InletIdx::new(0) {
+                        // the call's own message, out of the outlets of an `echoparts` line beside this one
+                        for o in &cls.echoparts {
+                            todo.push_back((d, OutletIdx::new(*o), m.clone()));
+                        }
+                    }
                     let set = sets.entry((d, i.index())).or_default();
                     if !set.contains(&k) {
-                        for o in (0..cls.box_outlets(&n.args).len())
-                            .filter(|o| st.inlet_of(*o) == Some(i.index()))
+                        for o in
+                            (0..cls.box_outlets(&n.args).len()).filter(|o| st.sends(*o, i.index()))
                         {
-                            let m = shape_message(&k.0, k.1.len(), &k.1, 0);
-                            todo.push_back((d, OutletIdx::new(o), m));
+                            todo.push_back((d, OutletIdx::new(o), m.clone()));
                         }
                         set.push(k);
                     }
@@ -2013,6 +2086,15 @@ impl<'a> QSim<'a> {
                         set.push(zero);
                     }
                     v.push((src, outlet, floats(1)));
+                }
+                if let Some(i) = st.inlet_of(outlet.index()).filter(|_| st.args) {
+                    let made = created_message(&n.args);
+                    v.push((
+                        src,
+                        outlet,
+                        shape_message(&made.0, made.1.len(), &made.1, 0),
+                    ));
+                    sets.entry((src, i)).or_default().push(made);
                 }
             } else if is_pd_ext_box(n) {
                 let cls = ext_class(&n.name)
@@ -2082,7 +2164,9 @@ impl<'a> QSim<'a> {
     /// forms ([`echo_whole`]), [`PD_EXT_ECHO_REFUSAL`] past its bounds; a
     /// float call, whose one part is that float, keeps the outlet token's arm. A connected outlet of the `stored` line
     /// ([`Stored`]) has the arms of the messages its inlet can keep ([`Self::kept_messages`], [`stored_shapes`]), or on
-    /// a method call of a class that sends them from its clock the arm of the call's own message.
+    /// a method call of a class that sends them from its clock the arm of the call's own message; of a `stored bang`
+    /// line ([`Stored::on_bang`]) a bang has the arms of every inlet the outlet sends from, any other message into the
+    /// first inlet the arm of itself, one into another inlet none.
     fn ext_arms(
         &mut self,
         node: NodeId,
@@ -2141,6 +2225,26 @@ impl<'a> QSim<'a> {
                 .and_then(|s| s.inlet_of(outlet).map(|i| (s, i)))
             {
                 let msgs = match call {
+                    // a bang sends the last message kept, whichever of the outlet's inlets got it
+                    Some(c) if st.on_bang && c.method == Some(0) => {
+                        let sets = self.kept_messages();
+                        let mut msgs: Vec<EchoPart> = Vec::new();
+                        for ((_, i), set) in sets.range((node, 0)..=(node, usize::MAX)) {
+                            for m in set.iter().filter(|_| st.sends(outlet, *i)) {
+                                if !msgs.contains(m) {
+                                    msgs.push(m.clone());
+                                }
+                            }
+                        }
+                        msgs
+                    }
+                    // any other message into the first inlet is sent itself, one into another sends nothing
+                    Some(c) if st.on_bang => c
+                        .kept
+                        .filter(|(i, _)| *i == 0)
+                        .map(|(_, k)| k.clone())
+                        .into_iter()
+                        .collect(),
                     // the class sends the call's own message now, or keeps it for its clock
                     Some(c) if st.clock => c
                         .kept
@@ -2158,6 +2262,12 @@ impl<'a> QSim<'a> {
                     stored_shapes(outlet, msgs)
                         .ok_or_else(|| cerr::<Diag>(n, PD_EXT_ECHO_REFUSAL))?,
                 );
+                continue;
+            }
+            let kept_only = |c: ExtCallMsg| c.method.is_none_or(|m| m == 0);
+            if cls.stored.as_ref().is_some_and(|s| s.on_bang) && call.is_some_and(kept_only) {
+                // a `stored bang` line's bang and its messages into another inlet send from the line's outlets or
+                // nothing
                 continue;
             }
             if let Some((_, os)) = cls
