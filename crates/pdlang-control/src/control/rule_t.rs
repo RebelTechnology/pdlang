@@ -29,14 +29,14 @@ pub(super) fn rule_t_loop_refusal(body: &[QStmt]) -> Option<Diag> {
 // Rule I's own analysis (pass 1) runs range_walk with `tw = None`.
 
 /// The cells stored before on SOME path / on EVERY path of a body, after one `If` arm.
-pub(super) type PathSets = (HashSet<u32>, HashSet<u32>);
+pub(super) type PathSets = (HashSet<CellId>, HashSet<CellId>);
 
 /// T2's configuration: the TIMESTAMP cells (cell -> (the delay P whose bodies store / load it, q_lo = the lower bound
 /// in ms of `(Now - Load(c)) / (sr / 1000)` in P's bodies, an f32 value)) and the sr-cell recognizer (Rule R's).
 struct TCfg {
-    tscells: HashMap<u32, (u32, f64)>,
-    sr_ok: HashMap<u32, bool>,
-    sr_t0: HashSet<u32>,
+    tscells: HashMap<CellId, (u32, f64)>,
+    sr_ok: HashMap<CellId, bool>,
+    sr_t0: HashSet<CellId>,
 }
 
 /// The per-body state of the pass-2 walk: the cells stored before on SOME path (`any`) / on EVERY path (`all`) of this
@@ -45,16 +45,16 @@ pub(super) struct TWalk {
     cfg: std::rc::Rc<TCfg>,
     ti: usize,
     delay: Option<u32>,
-    pub(super) any: HashSet<u32>,
-    pub(super) all: HashSet<u32>,
+    pub(super) any: HashSet<CellId>,
+    pub(super) all: HashSet<CellId>,
     now: HashSet<u32>,
     sr_raw: HashSet<u32>,
     /// locals holding f32(f32(sr) / 1000)
     srl: HashSet<u32>,
     /// local -> timestamp cell it loaded while the cell was stored on NO path of this body before
-    fresh: HashMap<u32, u32>,
+    fresh: HashMap<u32, CellId>,
     /// local -> timestamp cell of `Now - (fresh load)`
-    elapsed: HashMap<u32, u32>,
+    elapsed: HashMap<u32, CellId>,
 }
 
 impl TWalk {
@@ -92,15 +92,14 @@ impl TWalk {
                 None
             }
             QE::Load(c) => {
-                if self.cfg.sr_ok.get(&c.untyped()) == Some(&true)
-                    && (self.all.contains(&c.untyped())
-                        || (self.ti != 0 && self.cfg.sr_t0.contains(&c.untyped())))
+                if self.cfg.sr_ok.get(c) == Some(&true)
+                    && (self.all.contains(c) || (self.ti != 0 && self.cfg.sr_t0.contains(c)))
                 {
                     self.srl.insert(l);
                 }
-                if let Some((p, _)) = self.cfg.tscells.get(&c.untyped()) {
-                    if self.delay == Some(*p) && !self.any.contains(&c.untyped()) {
-                        self.fresh.insert(l, (*c).untyped());
+                if let Some((p, _)) = self.cfg.tscells.get(c) {
+                    if self.delay == Some(*p) && !self.any.contains(c) {
+                        self.fresh.insert(l, *c);
                     }
                 }
                 None
@@ -244,12 +243,12 @@ pub(super) fn decide_cond(c: &QCond, loc: &HashMap<u32, Iv>) -> Option<bool> {
 /// After an `If`: a cell is stored on SOME path if it is on some arm's, on EVERY path if it is on every walked arm's.
 pub(super) fn meet_paths(tw: &mut Option<TWalk>, pa: Option<PathSets>, pb: Option<PathSets>) {
     let Some(w) = tw.as_mut() else { return };
-    let arms: Vec<(HashSet<u32>, HashSet<u32>)> = pa.into_iter().chain(pb).collect();
+    let arms: Vec<PathSets> = pa.into_iter().chain(pb).collect();
     if arms.is_empty() {
         return;
     }
     let mut any = HashSet::new();
-    let mut all: Option<HashSet<u32>> = None;
+    let mut all: Option<HashSet<CellId>> = None;
     for (a, l) in arms {
         any.extend(a);
         all = Some(match all {
@@ -409,7 +408,7 @@ fn range_facts_ex(
 pub(super) fn sr_cells(
     targets: &[QTarget],
     lets_of: &[HashMap<u32, QE>],
-) -> (HashMap<u32, bool>, HashSet<u32>) {
+) -> (HashMap<CellId, bool>, HashSet<CellId>) {
     let is_sr_div = |v: &QV, lets: &HashMap<u32, QE>| -> bool {
         if let QV::L(q) = v {
             if let Some(QE::Bin(BinOp::Div, QV::L(r), QV::K(k))) = lets.get(q) {
@@ -418,23 +417,23 @@ pub(super) fn sr_cells(
         }
         false
     };
-    let mut ok: HashMap<u32, bool> = HashMap::new();
+    let mut ok: HashMap<CellId, bool> = HashMap::new();
     for (t, lets) in targets.iter().zip(lets_of) {
         let mut all = Vec::new();
         walk_stmts(&t.body, true, &mut all);
         for (s, _) in all {
             if let QStmt::Store(c, v) = s {
                 let good = is_sr_div(v, lets);
-                let e = ok.entry((*c).untyped()).or_insert(true);
+                let e = ok.entry(*c).or_insert(true);
                 *e = *e && good;
             }
         }
     }
-    let t0: HashSet<u32> = targets[0]
+    let t0: HashSet<CellId> = targets[0]
         .body
         .iter()
         .filter_map(|s| match s {
-            QStmt::Store(c, _) if ok.get(&c.untyped()) == Some(&true) => Some(c.untyped()),
+            QStmt::Store(c, _) if ok.get(c) == Some(&true) => Some(*c),
             _ => None,
         })
         .collect();
@@ -460,29 +459,29 @@ pub(super) fn range_writes(
     ti: usize,
     top: bool,
     lets: &HashMap<u32, QE>,
-    sr_ok: &HashMap<u32, bool>,
-    sr_t0: &HashSet<u32>,
-    sr_ready: &mut HashSet<u32>,
+    sr_ok: &HashMap<CellId, bool>,
+    sr_t0: &HashSet<CellId>,
+    sr_ready: &mut HashSet<CellId>,
     out: &mut Vec<RWrite>,
 ) {
-    let is_s = |v: &QV, ready: &HashSet<u32>| -> bool {
+    let is_s = |v: &QV, ready: &HashSet<CellId>| -> bool {
         let QV::L(l) = v else { return false };
         match lets.get(l) {
             Some(QE::Bin(BinOp::Div, QV::L(r), QV::K(k))) => {
                 *k == 1000.0 && matches!(lets.get(r), Some(QE::Sr))
             }
             Some(QE::Load(c)) => {
-                sr_ok.get(&c.untyped()) == Some(&true)
+                sr_ok.get(c) == Some(&true)
                     && if ti == 0 {
-                        ready.contains(&c.untyped())
+                        ready.contains(c)
                     } else {
-                        sr_t0.contains(&c.untyped())
+                        sr_t0.contains(c)
                     }
             }
             _ => false,
         }
     };
-    let metro = |v: &QV, ready: &HashSet<u32>| -> Option<QV> {
+    let metro = |v: &QV, ready: &HashSet<CellId>| -> Option<QV> {
         let QV::L(l) = v else { return None };
         let p = match lets.get(l) {
             Some(QE::Bin(BinOp::Max, p, QV::K(one))) | Some(QE::Bin(BinOp::Max, QV::K(one), p))
@@ -508,8 +507,8 @@ pub(super) fn range_writes(
     };
     for s in body {
         match s {
-            QStmt::Store(c, _) if ti == 0 && top && sr_ok.get(&c.untyped()) == Some(&true) => {
-                sr_ready.insert((*c).untyped());
+            QStmt::Store(c, _) if ti == 0 && top && sr_ok.get(c) == Some(&true) => {
+                sr_ready.insert(*c);
             }
             QStmt::SetMs { delay, ms } => out.push(RWrite {
                 target: ti,
@@ -548,7 +547,7 @@ pub(super) fn timing_bound_range(
     cells: &[f32],
     delays: &[QDelay],
     x: usize,
-    pairs: &HashMap<u32, Vec<u32>>,
+    pairs: &HashMap<CellId, Vec<CellId>>,
     ext: &HashSet<CellId>,
     ranges: &HashMap<u32, (f32, f32)>,
     pd: Option<bool>,
@@ -780,7 +779,7 @@ fn timing_bound_feeder_why(
     cells: &[f32],
     delays: &[QDelay],
     x: usize,
-    pairs: &HashMap<u32, Vec<u32>>,
+    pairs: &HashMap<CellId, Vec<CellId>>,
     ext: &HashSet<CellId>,
     ranges: &HashMap<u32, (f32, f32)>,
 ) -> Result<u32, Diag> {
@@ -864,24 +863,23 @@ fn timing_bound_feeder_why(
     // T2: the timestamp cells and their metro P.
     let r_f = TIMED_SR_FLOOR_HZ / 1000.0;
     let wild = range_wild_cells(targets, ext);
-    let mut st: HashMap<u32, (bool, HashSet<usize>)> = HashMap::new();
+    let mut st: HashMap<CellId, (bool, HashSet<usize>)> = HashMap::new();
     for (ti, t) in targets.iter().enumerate() {
         let mut all = Vec::new();
         walk_stmts(&t.body, true, &mut all);
         for (s, _) in all {
             if let QStmt::Store(c, v) = s {
                 let is_now = matches!(v, QV::L(l) if matches!(lets_of[ti].get(l), Some(QE::Now)));
-                let e = st.entry((*c).untyped()).or_insert((true, HashSet::new()));
+                let e = st.entry(*c).or_insert((true, HashSet::new()));
                 e.0 &= is_now;
                 e.1.insert(ti);
             }
         }
     }
-    let mut tscells: HashMap<u32, (u32, f64)> = HashMap::new();
+    let mut tscells: HashMap<CellId, (u32, f64)> = HashMap::new();
     for (c, (all_now, tis)) in &st {
-        let init = cells.get(*c as usize).cloned().unwrap_or(f32::NAN);
-        if !*all_now || wild.contains(&CellId::from_untyped(*c)) || !init.is_finite() || init > 0.0
-        {
+        let init = cells.get(c.index()).cloned().unwrap_or(f32::NAN);
+        if !*all_now || wild.contains(c) || !init.is_finite() || init > 0.0 {
             continue;
         }
         let ps: HashSet<Option<u32>> = tis
@@ -1045,7 +1043,7 @@ pub(super) fn timing_bound_feeder(
     cells: &[f32],
     delays: &[QDelay],
     x: usize,
-    pairs: &HashMap<u32, Vec<u32>>,
+    pairs: &HashMap<CellId, Vec<CellId>>,
     ext: &HashSet<CellId>,
     ranges: &HashMap<u32, (f32, f32)>,
 ) -> Option<u32> {

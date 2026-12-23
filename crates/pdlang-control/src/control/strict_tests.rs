@@ -417,7 +417,7 @@ fn b77_rule_r_needs_both_delays_from_one_value() {
 /// either cell between the two halves, init values not both nonzero.
 #[test]
 fn b77_rule_p_exclusive_pairs_unit() {
-    let gates: HashSet<u32> = [0u32, 1, 2].into_iter().collect();
+    let gates: HashSet<CellId> = [0, 1, 2].into_iter().map(CellId::new).collect();
     let t = |body: Vec<QStmt>| QTarget {
         body,
         ..Default::default()
@@ -432,7 +432,7 @@ fn b77_rule_p_exclusive_pairs_unit() {
         QStmt::Store(CellId::new(1), QV::L(3)),
     ];
     let p = exclusive_pairs(&[t(good.clone())], &[1.0, 0.0, 0.0], &gates);
-    assert_eq!(p.get(&0), Some(&vec![1]));
+    assert_eq!(p.get(&CellId::new(0)), Some(&vec![CellId::new(1)]));
     // Both initially nonzero: not exclusive.
     assert!(exclusive_pairs(&[t(good.clone())], &[1.0, 1.0, 0.0], &gates).is_empty());
     // The constants 1 / 1: not exclusive; 0 / 1: exclusive.
@@ -459,7 +459,7 @@ fn b77_rule_p_exclusive_pairs_unit() {
     )
     .is_empty());
     // A cell that is not an `__if` gate: never paired.
-    let only01: HashSet<u32> = [0u32].into_iter().collect();
+    let only01: HashSet<CellId> = [CellId::new(0)].into_iter().collect();
     assert!(exclusive_pairs(&[t(k(0.0, 1.0))], &[1.0, 0.0, 0.0], &only01).is_empty());
     // The count: sibling Ifs on an exclusive pair, each with 3 Scheds -> 3 on one path (6 path-insensitive).
     let arm = || {
@@ -1009,18 +1009,18 @@ fn b78_t4_probe_bounds() {
 fn t4run(
     body: &[QStmt],
     tracked: &[u32],
-    pairs: &HashMap<u32, Vec<u32>>,
+    pairs: &HashMap<CellId, Vec<CellId>>,
 ) -> (
     Option<String>,
-    Vec<Option<(u32, f64)>>,
-    Vec<Option<(u32, i32, i32)>>,
+    Vec<Option<(CellId, f64)>>,
+    Vec<Option<(CellId, i32, i32)>>,
     u32,
 ) {
     let iv = HashMap::new();
     let mut w = T4Walk {
         x: 2,
         m: 1,
-        tracked: tracked.iter().cloned().collect(),
+        tracked: tracked.iter().map(|c| CellId::new(*c)).collect(),
         iv: &iv,
         pairs,
         loc: HashMap::new(),
@@ -1071,13 +1071,13 @@ fn b78_t4_walk_gate_and_rearm() {
     let mut direct = head.clone();
     direct.push(QStmt::If(QCond::BitsEq(l(7), h3), vec![sched(2)], vec![]));
     // (a witness is recorded per path-state that reaches the Sched: the re-arm If leaves two states here)
-    let all = |v: &[Option<(u32, i32, i32)>], w: Option<(u32, i32, i32)>| {
+    let all = |v: &[Option<(CellId, i32, i32)>], w: Option<(CellId, i32, i32)>| {
         !v.is_empty() && v.iter().all(|x| *x == w)
     };
     let (e, re, xw, sx) = t4run(&direct, &[10, 11], &np);
     assert_eq!(e, None);
-    assert_eq!(re, vec![Some((10, 5.0))]);
-    assert!(all(&xw, Some((11, 4, 3))), "{:?}", xw);
+    assert_eq!(re, vec![Some((CellId::new(10), 5.0))]);
+    assert!(all(&xw, Some((CellId::new(11), 4, 3))), "{:?}", xw);
     assert_eq!(sx, 1);
     // swinger4's spigot form: sel 3 stores the two spigot cells, a later If on one of them sends
     let mut spig = head.clone();
@@ -1100,8 +1100,8 @@ fn b78_t4_walk_gate_and_rearm() {
     spig.push(QStmt::If(QCond::NonZero(l(8)), vec![sched(2)], vec![]));
     let (e, re, xw, sx) = t4run(&spig, &[10, 11], &np);
     assert_eq!(e, None);
-    assert_eq!(re, vec![Some((10, 5.0))]);
-    assert!(all(&xw, Some((11, 4, 3))), "{:?}", xw);
+    assert_eq!(re, vec![Some((CellId::new(10), 5.0))]);
+    assert!(all(&xw, Some((CellId::new(11), 4, 3))), "{:?}", xw);
     assert_eq!(sx, 1);
     // a Sched(X) on the MISS arm has no witness
     let mut miss = head.clone();
@@ -1146,10 +1146,12 @@ fn b78_t4_walk_gate_and_rearm() {
         QStmt::Let(31, QE::Load(CellId::new(21))),
         QStmt::If(QCond::NonZero(l(31)), copy(50), vec![]),
     ];
-    let pairs: HashMap<u32, Vec<u32>> = [(20, vec![21]), (21, vec![20])].into_iter().collect();
+    let pairs: HashMap<CellId, Vec<CellId>> = [(20, 21), (21, 20)]
+        .map(|(a, b)| (CellId::new(a), vec![CellId::new(b)]))
+        .into();
     let (e, _, xw, sx) = t4run(&sib, &[11], &pairs);
     assert_eq!(e, None);
-    assert!(all(&xw, Some((11, 4, 3))), "{:?}", xw);
+    assert!(all(&xw, Some((CellId::new(11), 4, 3))), "{:?}", xw);
     assert_eq!(sx, 1);
     // without the pair facts both copies may run on one path: a second increment, refused
     assert!(t4run(&sib, &[11], &np).0.is_some());

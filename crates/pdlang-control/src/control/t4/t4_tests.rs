@@ -13,12 +13,12 @@ use crate::pdparse::CompatMode;
 fn walk_of<'a>(
     tracked: &[u32],
     iv: &'a HashMap<u32, Iv>,
-    pairs: &'a HashMap<u32, Vec<u32>>,
+    pairs: &'a HashMap<CellId, Vec<CellId>>,
 ) -> T4Walk<'a> {
     T4Walk {
         x: 2,
         m: 1,
-        tracked: tracked.iter().cloned().collect(),
+        tracked: tracked.iter().map(|c| CellId::new(*c)).collect(),
         iv,
         pairs,
         loc: HashMap::new(),
@@ -59,54 +59,60 @@ fn t4_on_let_values() {
         .collect();
     let np = HashMap::new();
     let mut w = walk_of(&[], &iv, &np);
-    let lit = T4Lit::Le(10, 5.0);
+    let lit = T4Lit::Le(CellId::new(10), 5.0);
     with_locals(
         &mut w,
         &[
-            (1, T4V::Old(10)),
-            (2, T4V::Inc(10)),
+            (1, T4V::Old(CellId::new(10))),
+            (2, T4V::Inc(CellId::new(10))),
             (3, T4V::Bool(Some(lit), true)),
             (4, T4V::Top),
         ],
     );
     let mut st = T4St::new();
-    st.env.insert(30, T4Cell::Stored(T4V::K(4.0)));
-    st.env.insert(31, T4Cell::Maybe);
+    st.env.insert(CellId::new(30), T4Cell::Stored(T4V::K(4.0)));
+    st.env.insert(CellId::new(31), T4Cell::Maybe);
     let l = QV::L;
     let k = QV::K;
     let cases: Vec<(QE, T4V)> = vec![
         (QE::Load(CellId::new(30)), T4V::K(4.0)),
         (QE::Load(CellId::new(31)), T4V::Top),
-        (QE::Load(CellId::new(32)), T4V::Old(32)),
-        (bin(BinOp::Add, l(1), k(1.0)), T4V::Inc(10)),
-        (bin(BinOp::Add, k(1.0), l(1)), T4V::Inc(10)),
+        (QE::Load(CellId::new(32)), T4V::Old(CellId::new(32))),
+        (bin(BinOp::Add, l(1), k(1.0)), T4V::Inc(CellId::new(10))),
+        (bin(BinOp::Add, k(1.0), l(1)), T4V::Inc(CellId::new(10))),
         (bin(BinOp::Add, l(1), k(2.0)), T4V::Top),
-        (bin(BinOp::ModBi, l(2), k(4.0)), T4V::Phase(10, 4)),
-        (bin(BinOp::ModBi, l(2), k(-3.0)), T4V::Phase(10, -3)),
+        (
+            bin(BinOp::ModBi, l(2), k(4.0)),
+            T4V::Phase(CellId::new(10), 4),
+        ),
+        (
+            bin(BinOp::ModBi, l(2), k(-3.0)),
+            T4V::Phase(CellId::new(10), -3),
+        ),
         (bin(BinOp::ModBi, l(2), k(0.0)), T4V::Top),
         (bin(BinOp::ModBi, l(2), k(2.5)), T4V::Top),
         (bin(BinOp::ModBi, l(2), k(16777216.0)), T4V::Top),
         (bin(BinOp::ModBi, l(1), k(4.0)), T4V::Top),
         (
             bin(BinOp::Lte, l(2), k(5.0)),
-            T4V::Bool(Some(T4Lit::Le(10, 5.0)), true),
+            T4V::Bool(Some(T4Lit::Le(CellId::new(10), 5.0)), true),
         ),
         (
             bin(BinOp::Lt, l(2), k(6.0)),
-            T4V::Bool(Some(T4Lit::Le(10, 6.0)), true),
+            T4V::Bool(Some(T4Lit::Le(CellId::new(10), 6.0)), true),
         ),
         (
             bin(BinOp::Gte, k(9.0), l(2)),
-            T4V::Bool(Some(T4Lit::Le(10, 9.0)), true),
+            T4V::Bool(Some(T4Lit::Le(CellId::new(10), 9.0)), true),
         ),
         (
             bin(BinOp::Gt, k(3.0), l(2)),
-            T4V::Bool(Some(T4Lit::Le(10, 3.0)), true),
+            T4V::Bool(Some(T4Lit::Le(CellId::new(10), 3.0)), true),
         ),
         // R a local: its pass-1 interval's hi; an unbounded or unknown interval gives no literal
         (
             bin(BinOp::Lte, l(2), l(20)),
-            T4V::Bool(Some(T4Lit::Le(10, 7.5)), true),
+            T4V::Bool(Some(T4Lit::Le(CellId::new(10), 7.5)), true),
         ),
         (bin(BinOp::Lte, l(2), l(21)), T4V::Bool(None, true)),
         (bin(BinOp::Lte, l(2), l(22)), T4V::Bool(None, true)),
@@ -143,7 +149,7 @@ fn t4_on_let_path_dependence() {
     let np = HashMap::new();
     let w = walk_of(&[], &iv, &np);
     let mut st = T4St::new();
-    st.env.insert(30, T4Cell::Stored(T4V::K(4.0)));
+    st.env.insert(CellId::new(30), T4Cell::Stored(T4V::K(4.0)));
     st.sloc.insert(5, T4V::K(1.0));
     let l = QV::L;
     let k = QV::K;
@@ -183,7 +189,7 @@ fn t4_on_let_path_dependence() {
         .step(&QStmt::Let(7, QE::Load(CellId::new(31))), st)
         .expect("step");
     assert!(!st.sloc.contains_key(&7));
-    assert_eq!(w.loc.get(&7), Some(&T4V::Old(31)));
+    assert_eq!(w.loc.get(&7), Some(&T4V::Old(CellId::new(31))));
 }
 
 fn dec(d: T4Dec) -> String {
@@ -200,19 +206,21 @@ fn dec(d: T4Dec) -> String {
 #[test]
 fn t4_decide_conditions() {
     let iv = HashMap::new();
-    let pairs: HashMap<u32, Vec<u32>> = [(40, vec![41])].into_iter().collect();
+    let pairs: HashMap<CellId, Vec<CellId>> = [(CellId::new(40), vec![CellId::new(41)])]
+        .into_iter()
+        .collect();
     let mut w = walk_of(&[], &iv, &pairs);
-    let lit = T4Lit::Le(10, 5.0);
+    let lit = T4Lit::Le(CellId::new(10), 5.0);
     with_locals(
         &mut w,
         &[
             (1, T4V::K(0.0)),
             (2, T4V::K(2.0)),
             (3, T4V::Bool(Some(lit), true)),
-            (4, T4V::Old(40)),
-            (5, T4V::Old(50)),
-            (6, T4V::Phase(11, 4)),
-            (7, T4V::Phase(11, -4)),
+            (4, T4V::Old(CellId::new(40))),
+            (5, T4V::Old(CellId::new(50))),
+            (6, T4V::Phase(CellId::new(11), 4)),
+            (7, T4V::Phase(CellId::new(11), -4)),
             (8, T4V::Bool(None, true)),
             (9, T4V::Top),
             (12, T4V::Bool(Some(lit), false)),
@@ -220,10 +228,10 @@ fn t4_decide_conditions() {
     );
     let st = T4St::new();
     let mut known = T4St::new();
-    known.pt.insert(40, false);
+    known.pt.insert(CellId::new(40), false);
     let l = QV::L;
     let b = |x: f32| x.to_bits();
-    let hit = |m: i32, v: i32, p: bool| Some((T4Lit::Hit(11, m, v), p));
+    let hit = |m: i32, v: i32, p: bool| Some((T4Lit::Hit(CellId::new(11), m, v), p));
     let cases: Vec<(QCond, &T4St, String)> = vec![
         (QCond::NonZero(l(1)), &st, "Taken(false)".into()),
         (QCond::NonZero(l(2)), &st, "Taken(true)".into()),
@@ -344,39 +352,44 @@ fn t4_decide_conditions() {
 fn t4_join_states() {
     let mut a = T4St::new();
     let mut b = T4St::new();
-    a.env.insert(10, T4Cell::Stored(T4V::K(1.0)));
-    b.env.insert(10, T4Cell::Stored(T4V::K(1.0)));
-    a.env.insert(11, T4Cell::Stored(T4V::K(1.0)));
-    b.env.insert(11, T4Cell::Stored(T4V::K(2.0)));
-    a.env.insert(12, T4Cell::Stored(T4V::Inc(12)));
-    b.env.insert(13, T4Cell::Maybe);
-    a.env.insert(14, T4Cell::Maybe);
-    b.env.insert(14, T4Cell::Stored(T4V::K(0.0)));
-    a.env.insert(15, T4Cell::Maybe);
-    b.env.insert(15, T4Cell::Maybe);
-    let (l1, l2, l3) = (T4Lit::Le(10, 5.0), T4Lit::Hit(11, 4, 3), T4Lit::Le(12, 2.0));
+    a.env.insert(CellId::new(10), T4Cell::Stored(T4V::K(1.0)));
+    b.env.insert(CellId::new(10), T4Cell::Stored(T4V::K(1.0)));
+    a.env.insert(CellId::new(11), T4Cell::Stored(T4V::K(1.0)));
+    b.env.insert(CellId::new(11), T4Cell::Stored(T4V::K(2.0)));
+    a.env
+        .insert(CellId::new(12), T4Cell::Stored(T4V::Inc(CellId::new(12))));
+    b.env.insert(CellId::new(13), T4Cell::Maybe);
+    a.env.insert(CellId::new(14), T4Cell::Maybe);
+    b.env.insert(CellId::new(14), T4Cell::Stored(T4V::K(0.0)));
+    a.env.insert(CellId::new(15), T4Cell::Maybe);
+    b.env.insert(CellId::new(15), T4Cell::Maybe);
+    let (l1, l2, l3) = (
+        T4Lit::Le(CellId::new(10), 5.0),
+        T4Lit::Hit(CellId::new(11), 4, 3),
+        T4Lit::Le(CellId::new(12), 2.0),
+    );
     a.lits = vec![(l1, true), (l2, true), (l3, true)];
     b.lits = vec![(l2, true), (l1, false), (l3, true)];
     a.sloc.insert(1, T4V::K(1.0));
     b.sloc.insert(1, T4V::K(1.0));
     a.sloc.insert(2, T4V::K(1.0));
     b.sloc.insert(2, T4V::K(3.0));
-    a.sloc.insert(3, T4V::Inc(10));
-    a.pt.insert(40, true);
-    b.pt.insert(40, true);
-    a.pt.insert(41, false);
-    b.pt.insert(41, true);
-    a.pt.insert(42, false);
+    a.sloc.insert(3, T4V::Inc(CellId::new(10)));
+    a.pt.insert(CellId::new(40), true);
+    b.pt.insert(CellId::new(40), true);
+    a.pt.insert(CellId::new(41), false);
+    b.pt.insert(CellId::new(41), true);
+    a.pt.insert(CellId::new(42), false);
     a.sx = 2;
     b.sx = 3;
     let j = T4Walk::join(a.clone(), b.clone());
-    let env: HashMap<u32, T4Cell> = [
-        (10, T4Cell::Stored(T4V::K(1.0))),
-        (11, T4Cell::Stored(T4V::Top)),
-        (12, T4Cell::Maybe),
-        (13, T4Cell::Maybe),
-        (14, T4Cell::Maybe),
-        (15, T4Cell::Maybe),
+    let env: HashMap<CellId, T4Cell> = [
+        (CellId::new(10), T4Cell::Stored(T4V::K(1.0))),
+        (CellId::new(11), T4Cell::Stored(T4V::Top)),
+        (CellId::new(12), T4Cell::Maybe),
+        (CellId::new(13), T4Cell::Maybe),
+        (CellId::new(14), T4Cell::Maybe),
+        (CellId::new(15), T4Cell::Maybe),
     ]
     .into_iter()
     .collect();
@@ -387,7 +400,7 @@ fn t4_join_states() {
         .into_iter()
         .collect();
     assert_eq!(j.sloc, sloc);
-    let pt: HashMap<u32, bool> = [(40, true)].into_iter().collect();
+    let pt: HashMap<CellId, bool> = [(CellId::new(40), true)].into_iter().collect();
     assert_eq!(j.pt, pt);
     assert_eq!(j.sx, 3);
     // symmetric up to the literals' order
@@ -404,7 +417,7 @@ fn t4_norm_merges_and_caps() {
     let mut b = a.clone();
     b.sx = 4;
     let mut c = a.clone();
-    c.env.insert(10, T4Cell::Stored(T4V::K(1.0)));
+    c.env.insert(CellId::new(10), T4Cell::Stored(T4V::K(1.0)));
     let out = T4Walk::norm(vec![a.clone(), c.clone(), b]);
     assert_eq!(out.len(), 2);
     assert_eq!(out[0].sx, 4);
@@ -414,7 +427,7 @@ fn t4_norm_merges_and_caps() {
             .map(|i| {
                 let mut s = T4St::new();
                 s.sloc.insert(1, T4V::K(i as f32));
-                s.env.insert(10, T4Cell::Stored(T4V::K(1.0)));
+                s.env.insert(CellId::new(10), T4Cell::Stored(T4V::K(1.0)));
                 s.sx = (i % 7) as u32;
                 s
             })
@@ -424,7 +437,10 @@ fn t4_norm_merges_and_caps() {
     let one = T4Walk::norm(many(T4_MAX_STATES + 1));
     assert_eq!(one.len(), 1);
     assert_eq!(one[0].sloc.get(&1), Some(&T4V::Top));
-    assert_eq!(one[0].env.get(&10), Some(&T4Cell::Stored(T4V::K(1.0))));
+    assert_eq!(
+        one[0].env.get(&CellId::new(10)),
+        Some(&T4Cell::Stored(T4V::K(1.0)))
+    );
     assert_eq!(one[0].sx, 6);
 }
 
@@ -486,7 +502,7 @@ fn t4_step_non_store_writes() {
         let mut w = walk_of(&[], &iv, &np);
         let st = w.step(s, T4St::new()).expect("untracked");
         assert_eq!(w.err, None, "{:?}", s);
-        let mut got: Vec<u32> = st.env.keys().cloned().collect();
+        let mut got: Vec<u32> = st.env.keys().map(|c| c.get()).collect();
         got.sort();
         assert_eq!(&got, cells, "{:?}", s);
         assert!(st.env.values().all(|c| *c == T4Cell::Stored(T4V::Top)));
@@ -555,30 +571,38 @@ fn t4_step_witnesses() {
     let iv = HashMap::new();
     let np = HashMap::new();
     let mut st = T4St::new();
-    st.env.insert(10, T4Cell::Stored(T4V::Inc(10)));
-    st.env.insert(11, T4Cell::Stored(T4V::Inc(11)));
-    st.env.insert(12, T4Cell::Stored(T4V::K(3.0)));
+    st.env
+        .insert(CellId::new(10), T4Cell::Stored(T4V::Inc(CellId::new(10))));
+    st.env
+        .insert(CellId::new(11), T4Cell::Stored(T4V::Inc(CellId::new(11))));
+    st.env.insert(CellId::new(12), T4Cell::Stored(T4V::K(3.0)));
     st.lits = vec![
-        (T4Lit::Le(10, 9.0), true),
-        (T4Lit::Le(11, 3.0), true),
-        (T4Lit::Le(12, 1.0), true),
-        (T4Lit::Le(10, 2.0), false),
-        (T4Lit::Hit(12, 4, 1), true),
-        (T4Lit::Hit(11, 8, 2), false),
-        (T4Lit::Hit(10, 4, 3), true),
-        (T4Lit::Hit(11, 4, 2), true),
+        (T4Lit::Le(CellId::new(10), 9.0), true),
+        (T4Lit::Le(CellId::new(11), 3.0), true),
+        (T4Lit::Le(CellId::new(12), 1.0), true),
+        (T4Lit::Le(CellId::new(10), 2.0), false),
+        (T4Lit::Hit(CellId::new(12), 4, 1), true),
+        (T4Lit::Hit(CellId::new(11), 8, 2), false),
+        (T4Lit::Hit(CellId::new(10), 4, 3), true),
+        (T4Lit::Hit(CellId::new(11), 4, 2), true),
     ];
     let mut w = walk_of(&[], &iv, &np);
     let st = w.step(&sched(1), st).expect("re-arm");
-    assert_eq!(w.rearm, vec![Some((11, 3.0))]);
+    assert_eq!(w.rearm, vec![Some((CellId::new(11), 3.0))]);
     let st = w.step(&sched(2), st).expect("send");
     let st = w.step(&sched(2), st).expect("send");
-    assert_eq!(w.xw, vec![Some((10, 4, 3)), Some((10, 4, 3))]);
+    assert_eq!(
+        w.xw,
+        vec![Some((CellId::new(10), 4, 3)), Some((CellId::new(10), 4, 3))]
+    );
     assert_eq!(st.sx, 2);
     // no usable literal: None witnesses
     let mut w = walk_of(&[], &iv, &np);
     let mut bare = T4St::new();
-    bare.lits = vec![(T4Lit::Le(10, 9.0), true), (T4Lit::Hit(10, 4, 3), true)];
+    bare.lits = vec![
+        (T4Lit::Le(CellId::new(10), 9.0), true),
+        (T4Lit::Hit(CellId::new(10), 4, 3), true),
+    ];
     let bare = w.step(&sched(1), bare).expect("re-arm");
     let bare = w.step(&sched(2), bare).expect("send");
     assert_eq!(w.rearm, vec![None]);
@@ -587,8 +611,9 @@ fn t4_step_witnesses() {
     // the enforcing pass: a tracked counter stored twice on one path, or stored with anything but its increment
     let mut w = walk_of(&[10], &iv, &np);
     let mut st = T4St::new();
-    st.env.insert(10, T4Cell::Stored(T4V::Inc(10)));
-    w.loc.insert(1, T4V::Inc(10));
+    st.env
+        .insert(CellId::new(10), T4Cell::Stored(T4V::Inc(CellId::new(10))));
+    w.loc.insert(1, T4V::Inc(CellId::new(10)));
     assert!(w
         .step(&QStmt::Store(CellId::new(10), QV::L(1)), st)
         .is_none());
@@ -597,11 +622,14 @@ fn t4_step_witnesses() {
         Some("T4: c10 is stored other than by one increment per dispatch")
     );
     let mut w = walk_of(&[10], &iv, &np);
-    w.loc.insert(1, T4V::Inc(10));
+    w.loc.insert(1, T4V::Inc(CellId::new(10)));
     let st = w
         .step(&QStmt::Store(CellId::new(10), QV::L(1)), T4St::new())
         .expect("one increment");
-    assert_eq!(st.env.get(&10), Some(&T4Cell::Stored(T4V::Inc(10))));
+    assert_eq!(
+        st.env.get(&CellId::new(10)),
+        Some(&T4Cell::Stored(T4V::Inc(CellId::new(10))))
+    );
     assert!(w
         .step(&QStmt::Store(CellId::new(10), QV::K(1.0)), T4St::new())
         .is_none());
@@ -716,8 +744,8 @@ struct P78 {
     x: u32,
     m: u32,
     p: u32,
-    c: u32,
-    g: u32,
+    c: CellId,
+    g: CellId,
 }
 
 fn p78_ids(q: &QueuePlan) -> P78 {
@@ -796,7 +824,7 @@ fn err_of(q: &QueuePlan, r: &HashMap<u32, (f32, f32)>) -> String {
 fn t4_p78a_bound_hvcc() {
     let (q, r) = p78a(CompatMode::Hvcc);
     let id = p78_ids(&q);
-    assert_eq!(q.cells[id.c as usize], 0.0);
+    assert_eq!(q.cells[id.c.index()], 0.0);
     assert_eq!(t4(&q, &r, None), Ok((3, true)));
     assert_eq!(
         timing_bound_count(
@@ -867,7 +895,7 @@ fn t4_p78a_target0_only_resets() {
         // P's body keeps re-arming itself but no longer resets C or schedules M
         let (c, m) = (id.c, id.m);
         q.targets[pb].body = rewrite(&q.targets[pb].body, &|s| match s {
-            QStmt::Store(k, _) if *k == CellId::new(c) => Some(vec![]),
+            QStmt::Store(k, _) if *k == c => Some(vec![]),
             QStmt::Sched { delay, .. } if *delay == m => Some(vec![]),
             _ => None,
         });
@@ -1000,9 +1028,7 @@ fn t4_p78a_counter_refusals() {
     assert_eq!(err_of(&b3, &r), "T4: two counters guard M's re-arms");
     // the enforcing pass: a second store of C on M's path
     let mut b4 = q.clone();
-    b4.targets[mb]
-        .body
-        .push(QStmt::Store(CellId::new(c), QV::K(0.0)));
+    b4.targets[mb].body.push(QStmt::Store(c, QV::K(0.0)));
     assert_eq!(
         err_of(&b4, &r),
         format!(
@@ -1012,7 +1038,7 @@ fn t4_p78a_counter_refusals() {
     );
     // C (or G) range-wild: in ext, or written by a non-Store anywhere (here a host body's SetBits of C)
     for k in [c, g] {
-        let ext: HashSet<CellId> = [CellId::new(k)].into_iter().collect();
+        let ext: HashSet<CellId> = [k].into_iter().collect();
         let e = timing_bound_count_why(
             &q.targets,
             &q.cells,
@@ -1032,14 +1058,12 @@ fn t4_p78a_counter_refusals() {
     // C's init not an integer / above 2^20
     for v in [0.5f32, 2097152.0, f32::NAN] {
         let mut d = q.clone();
-        d.cells[c as usize] = v;
+        d.cells[c.index()] = v;
         assert_eq!(err_of(&d, &r), format!("T4: counter c{}'s init {}", c, v));
     }
     // G stored outside M's bodies
     let mut e = q.clone();
-    e.targets[0]
-        .body
-        .push(QStmt::Store(CellId::new(g), QV::K(0.0)));
+    e.targets[0].body.push(QStmt::Store(g, QV::K(0.0)));
     assert_eq!(
         err_of(&e, &r),
         format!("T4: the gate counter c{} is stored outside M's bodies", g)
@@ -1051,9 +1075,7 @@ fn t4_p78a_counter_refusals() {
         .position(|t| t.host.is_some())
         .expect("host");
     let mut f = q.clone();
-    f.targets[host]
-        .body
-        .push(QStmt::Store(CellId::new(c), QV::K(0.0)));
+    f.targets[host].body.push(QStmt::Store(c, QV::K(0.0)));
     assert_eq!(
         err_of(&f, &r),
         format!(
@@ -1086,7 +1108,7 @@ fn t4_p78a_counter_refusals() {
             continue;
         }
         h.targets[ti].body = rewrite(&h.targets[ti].body, &|s| match s {
-            QStmt::Store(k, _) if *k == CellId::new(c) => Some(vec![]),
+            QStmt::Store(k, _) if *k == c => Some(vec![]),
             QStmt::Sched { delay, .. } if *delay == m => Some(vec![]),
             QStmt::Clear(k) if *k == m => Some(vec![]),
             _ => None,
@@ -1129,14 +1151,14 @@ fn t4_p78a_gate_refusals() {
     let g = id.g;
     for v in [0.5f32, 16777218.0] {
         let mut a = q.clone();
-        a.cells[g as usize] = v;
+        a.cells[g.index()] = v;
         assert_eq!(
             err_of(&a, &r),
             format!("T4: gate counter c{}'s init {}", g, v)
         );
     }
     let mut a = q.clone();
-    a.cells[g as usize] = 16777216.0;
+    a.cells[g.index()] = 16777216.0;
     assert_eq!(t4(&a, &r, None), Ok((3, true)));
     let sel = |v: f32| {
         let mut b = q.clone();
@@ -1356,7 +1378,7 @@ fn t4_eq_nonzero_is_not_a_negation() {
     let iv = HashMap::new();
     let np = HashMap::new();
     let mut w = walk_of(&[], &iv, &np);
-    let lit = T4Lit::Le(10, 5.0);
+    let lit = T4Lit::Le(CellId::new(10), 5.0);
     with_locals(&mut w, &[(3, T4V::Bool(Some(lit), true))]);
     let st = T4St::new();
     for e in [
@@ -1445,7 +1467,7 @@ fn t4_p78a_counter_init_edge() {
     let id = p78_ids(&q);
     for v in [1048576.0f32, -1048576.0] {
         let mut a = q.clone();
-        a.cells[id.c as usize] = v;
+        a.cells[id.c.index()] = v;
         assert_eq!(t4(&a, &r, None), Ok((3, true)), "init {}", v);
     }
 }
@@ -1464,14 +1486,12 @@ fn t4_p78a_reset_bodies() {
     );
     // X's body resets C (P's resets kept: X is a second reset delay)
     let mut a = q.clone();
-    a.targets[xb]
-        .body
-        .push(QStmt::Store(CellId::new(c), QV::K(0.0)));
+    a.targets[xb].body.push(QStmt::Store(c, QV::K(0.0)));
     assert_eq!(err_of(&a, &r), want);
     // X's body is the only reset delay (P no longer resets C or schedules M): still refused, X is never P
     let mut b = a.clone();
     b.targets[pb].body = rewrite(&b.targets[pb].body, &|s| match s {
-        QStmt::Store(k, _) if *k == CellId::new(c) => Some(vec![]),
+        QStmt::Store(k, _) if *k == c => Some(vec![]),
         QStmt::Sched { delay, .. } if *delay == m => Some(vec![]),
         _ => None,
     });

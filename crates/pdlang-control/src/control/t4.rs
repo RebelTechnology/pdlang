@@ -37,9 +37,9 @@ pub(super) fn t4_loop_refusal(body: &[QStmt]) -> Option<Diag> {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum T4Lit {
     /// `Inc(c) <= R` for an R whose every value is <= the f64 bound (finite).
-    Le(u32, f64),
+    Le(CellId, f64),
     /// `ModBi(Inc(g), m)` has the bits of the integer `v` (|v| < |m|): Inc(g) == v (mod |m|).
-    Hit(u32, i32, i32),
+    Hit(CellId, i32, i32),
 }
 
 /// T4's abstract value of a local (or of a cell stored on the current path).
@@ -48,11 +48,11 @@ pub(super) enum T4V {
     /// Exactly this f32.
     K(f32),
     /// Cell `c`'s value at the start of the body (no store into c before on any path).
-    Old(u32),
+    Old(CellId),
     /// `Old(c) + 1.0f`.
-    Inc(u32),
+    Inc(CellId),
     /// `ModBi(Inc(g), K(m))`, m a non-zero integer.
-    Phase(u32, i32),
+    Phase(CellId, i32),
     /// Exactly 1.0f or 0.0f: the truth of (literal, polarity); None = a 0 / 1 value of unknown truth.
     Bool(Option<T4Lit>, bool),
     Top,
@@ -70,7 +70,7 @@ enum T4Cell {
 /// `If`s on an exclusive gate pair are never both taken on one path).
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct T4St {
-    env: HashMap<u32, T4Cell>,
+    env: HashMap<CellId, T4Cell>,
     lits: Vec<(T4Lit, bool)>,
     /// the most Sched(X) on one path so far
     pub(super) sx: u32,
@@ -79,7 +79,7 @@ pub(super) struct T4St {
     sloc: HashMap<u32, T4V>,
     /// Rule P's facts: the truth of an exclusive-pair gate cell's value at body entry (only read while the cell is
     /// not stored on the path)
-    pt: HashMap<u32, bool>,
+    pt: HashMap<CellId, bool>,
 }
 
 impl T4St {
@@ -98,7 +98,7 @@ impl T4St {
 /// exclusive-pair cell it tests, if any).
 enum T4Dec {
     Taken(bool),
-    Open(Option<(T4Lit, bool)>, Option<(T4Lit, bool)>, Option<u32>),
+    Open(Option<(T4Lit, bool)>, Option<(T4Lit, bool)>, Option<CellId>),
 }
 
 /// The most path-states T4's walk keeps apart; more are joined into one (sound, only less precise).
@@ -106,22 +106,26 @@ const T4_MAX_STATES: usize = 512;
 
 /// What T4's walk of M's bodies found: per Sched(M) its re-arm guard (counter cell, R's largest value), per Sched(X)
 /// its gate witness (counter cell, modulus, residue), and the most Sched(X) on one path.
-type T4Walked = (Vec<Option<(u32, f64)>>, Vec<Option<(u32, i32, i32)>>, u32);
+type T4Walked = (
+    Vec<Option<(CellId, f64)>>,
+    Vec<Option<(CellId, i32, i32)>>,
+    u32,
+);
 
 /// T4's path walk of feeder M's dispatch bodies (docs/DESIGN-control-runtime.md section 43): per Sched(M) its re-arm guard, per Sched(X) its gate witness.
 pub(super) struct T4Walk<'a> {
     pub(super) x: u32,
     pub(super) m: u32,
     /// the counters whose every store must be the one increment of the path (the enforcing pass)
-    pub(super) tracked: HashSet<u32>,
+    pub(super) tracked: HashSet<CellId>,
     /// Rule I's pass-1 intervals of this body's locals
     pub(super) iv: &'a HashMap<u32, Iv>,
     /// Rule P's exclusive gate pairs
-    pub(super) pairs: &'a HashMap<u32, Vec<u32>>,
+    pub(super) pairs: &'a HashMap<CellId, Vec<CellId>>,
     /// the path-independent locals
     pub(super) loc: HashMap<u32, T4V>,
-    pub(super) rearm: Vec<Option<(u32, f64)>>,
-    pub(super) xw: Vec<Option<(u32, i32, i32)>>,
+    pub(super) rearm: Vec<Option<(CellId, f64)>>,
+    pub(super) xw: Vec<Option<(CellId, i32, i32)>>,
     pub(super) err: Option<String>,
 }
 
@@ -155,7 +159,7 @@ impl T4Walk<'_> {
     fn on_let(&self, e: &QE, st: &T4St) -> (T4V, bool) {
         let dep = |v: &QV| matches!(v, QV::L(l) if st.sloc.contains_key(l));
         let d = match e {
-            QE::Load(c) => st.env.contains_key(&c.untyped()),
+            QE::Load(c) => st.env.contains_key(c),
             QE::Bin(_, a, b) => dep(a) || dep(b),
             QE::Floor(a) | QE::Ceil(a) | QE::Un(_, a) | QE::TabRead(_, a) => dep(a),
             QE::Expr(_, xs) | QE::PdExpr(_, xs) => xs.iter().any(dep),
@@ -179,16 +183,16 @@ impl T4Walk<'_> {
 
     fn on_let_v(&self, e: &QE, st: &T4St) -> T4V {
         match e {
-            QE::Load(c) => match st.env.get(&c.untyped()) {
+            QE::Load(c) => match st.env.get(c) {
                 Some(T4Cell::Stored(v)) => v.clone(),
                 Some(T4Cell::Maybe) => T4V::Top,
-                None => T4V::Old((*c).untyped()),
+                None => T4V::Old(*c),
             },
             QE::Bin(op, a, b) => {
                 let (va, vb) = (self.val(st, a), self.val(st, b));
                 let le = |c: CellId, r: &QV| -> T4V {
                     match self.hi_of(r) {
-                        Some(h) => T4V::Bool(Some(T4Lit::Le(c.untyped(), h)), true),
+                        Some(h) => T4V::Bool(Some(T4Lit::Le(c, h)), true),
                         None => T4V::Bool(None, true),
                     }
                 };
@@ -203,12 +207,8 @@ impl T4Walk<'_> {
                     {
                         T4V::Phase(*g, *k as i32)
                     }
-                    (BinOp::Lte, T4V::Inc(c), _) | (BinOp::Lt, T4V::Inc(c), _) => {
-                        le(CellId::from_untyped(*c), b)
-                    }
-                    (BinOp::Gte, _, T4V::Inc(c)) | (BinOp::Gt, _, T4V::Inc(c)) => {
-                        le(CellId::from_untyped(*c), a)
-                    }
+                    (BinOp::Lte, T4V::Inc(c), _) | (BinOp::Lt, T4V::Inc(c), _) => le(*c, b),
+                    (BinOp::Gte, _, T4V::Inc(c)) | (BinOp::Gt, _, T4V::Inc(c)) => le(*c, a),
                     (BinOp::Neq, T4V::Bool(l, p), T4V::K(z))
                     | (BinOp::Neq, T4V::K(z), T4V::Bool(l, p))
                         if *z == 0.0 =>
@@ -300,7 +300,7 @@ impl T4Walk<'_> {
     /// with an unknown value, on one only maybe-stored; the literals and pair facts both hold, the larger count.
     fn join(a: T4St, b: T4St) -> T4St {
         let mut env = HashMap::new();
-        let keys: HashSet<u32> = a.env.keys().chain(b.env.keys()).cloned().collect();
+        let keys: HashSet<CellId> = a.env.keys().chain(b.env.keys()).cloned().collect();
         for c in keys {
             let (x, y) = (a.env.get(&c), b.env.get(&c));
             let v = match (x, y) {
@@ -424,16 +424,14 @@ impl T4Walk<'_> {
                 }
                 QStmt::Store(c, v) => {
                     let val = self.val(&st, v);
-                    if self.tracked.contains(&c.untyped())
-                        && (st.env.contains_key(&c.untyped()) || val != T4V::Inc((*c).untyped()))
-                    {
+                    if self.tracked.contains(c) && (st.env.contains_key(c) || val != T4V::Inc(*c)) {
                         self.err = Some(format!(
                             "T4: c{} is stored other than by one increment per dispatch",
                             c
                         ));
                         return None;
                     }
-                    st.env.insert((*c).untyped(), T4Cell::Stored(val));
+                    st.env.insert(*c, T4Cell::Stored(val));
                 }
                 QStmt::Sched { delay, .. } if *delay == self.m => {
                     let w = st
@@ -476,37 +474,35 @@ impl T4Walk<'_> {
                 | QStmt::PdSeed { cell, .. }
                 | QStmt::HvPhase { cell, .. }
                 | QStmt::SetInc { cell, .. } => {
-                    if self.tracked.contains(&cell.untyped()) {
+                    if self.tracked.contains(cell) {
                         self.err = Some(format!("T4: counter c{} written by a non-Store", cell));
                         return None;
                     }
-                    st.env.insert((*cell).untyped(), T4Cell::Stored(T4V::Top));
+                    st.env.insert(*cell, T4Cell::Stored(T4V::Top));
                 }
                 QStmt::PdTimerSet(c) => {
                     for cell in [*c, c.offset(1)] {
-                        if self.tracked.contains(&cell.untyped()) {
+                        if self.tracked.contains(&cell) {
                             self.err =
                                 Some(format!("T4: counter c{} written by a non-Store", cell));
                             return None;
                         }
-                        st.env.insert(cell.untyped(), T4Cell::Stored(T4V::Top));
+                        st.env.insert(cell, T4Cell::Stored(T4V::Top));
                     }
                 }
                 QStmt::LineSet { cell, .. } | QStmt::LineStop(cell) => {
-                    for i in 0..4 {
-                        if self.tracked.contains(&(cell.untyped() + i)) {
-                            self.err = Some(format!(
-                                "T4: counter c{} written by a non-Store",
-                                cell.untyped() + i
-                            ));
+                    for cell in (0..4).map(|i| cell.offset(i)) {
+                        if self.tracked.contains(&cell) {
+                            self.err =
+                                Some(format!("T4: counter c{} written by a non-Store", cell));
                             return None;
                         }
-                        st.env.insert(cell.untyped() + i, T4Cell::Stored(T4V::Top));
+                        st.env.insert(cell, T4Cell::Stored(T4V::Top));
                     }
                 }
                 // A pd-mode control `line`'s non-Store writes.
                 QStmt::PdLineRamp { cell: c, .. } | QStmt::PdLineInv(c) | QStmt::PdLineStop(c) => {
-                    for cell in (*c).untyped()..(c.untyped() + PD_LINE_CELLS) {
+                    for cell in (0..PD_LINE_CELLS).map(|i| c.offset(i)) {
                         if self.tracked.contains(&cell) {
                             self.err =
                                 Some(format!("T4: counter c{} written by a non-Store", cell));
@@ -519,11 +515,11 @@ impl T4Walk<'_> {
             }
         }
         if let QStmt::Let(_, QE::Rand(c) | QE::PdRand(c) | QE::PdArrRand(c)) = s {
-            if self.tracked.contains(&c.untyped()) {
+            if self.tracked.contains(c) {
                 self.err = Some(format!("T4: counter c{} written by a non-Store", c));
                 return None;
             }
-            st.env.insert((*c).untyped(), T4Cell::Stored(T4V::Top));
+            st.env.insert(*c, T4Cell::Stored(T4V::Top));
         }
         Some(st)
     }
@@ -584,7 +580,7 @@ pub(super) fn timing_bound_count_why(
     cells: &[f32],
     delays: &[QDelay],
     x: usize,
-    pairs: &HashMap<u32, Vec<u32>>,
+    pairs: &HashMap<CellId, Vec<CellId>>,
     ext: &HashSet<CellId>,
     ranges: &HashMap<u32, (f32, f32)>,
     pd: Option<bool>,
@@ -645,7 +641,7 @@ pub(super) fn timing_bound_count_why(
         .filter(|ti| targets[*ti].delay == Some(m))
         .collect();
     let empty = HashMap::new();
-    let run = |tracked: &HashSet<u32>| -> Result<T4Walked, Diag> {
+    let run = |tracked: &HashSet<CellId>| -> Result<T4Walked, Diag> {
         let (mut rearm, mut xw, mut sx) = (Vec::new(), Vec::new(), 0u32);
         for ti in &mbodies {
             let mut w = T4Walk {
@@ -673,7 +669,7 @@ pub(super) fn timing_bound_count_why(
     if rearm.is_empty() {
         return Err("T4: M never re-arms itself (no burst to count)".into());
     }
-    let mut cc: Option<u32> = None;
+    let mut cc: Option<CellId> = None;
     let mut rhi = f64::NEG_INFINITY;
     for w in &rearm {
         let Some((c, h)) = w else {
@@ -690,7 +686,7 @@ pub(super) fn timing_bound_count_why(
         Some(Some(g)) if xw.iter().all(|w| w.as_ref() == Some(g)) && g.0 != c => Some(*g),
         _ => None,
     };
-    let mut tracked: HashSet<u32> = [c].into_iter().collect();
+    let mut tracked: HashSet<CellId> = [c].into_iter().collect();
     if let Some((g, _, _)) = gate {
         tracked.insert(g);
     }
@@ -698,19 +694,13 @@ pub(super) fn timing_bound_count_why(
     // T4.2: the resets, and the counters' cells.
     let wild = range_wild_cells(targets, ext);
     for k in &tracked {
-        if wild.contains(&CellId::from_untyped(*k)) {
+        if wild.contains(k) {
             return Err(diag!("T4: counter c{} is not a plain Store cell", k));
         }
     }
     let init = |k: CellId| cells.get(k.index()).cloned().unwrap_or(f32::NAN);
-    if init(CellId::from_untyped(c)).fract() != 0.0
-        || init(CellId::from_untyped(c)).abs() > 1048576.0
-    {
-        return Err(diag!(
-            "T4: counter c{}'s init {}",
-            c,
-            init(CellId::from_untyped(c))
-        ));
+    if init(c).fract() != 0.0 || init(c).abs() > 1048576.0 {
+        return Err(diag!("T4: counter c{}'s init {}", c, init(c)));
     }
     let mut kmin = f64::INFINITY;
     let mut p: Option<u32> = None;
@@ -723,13 +713,13 @@ pub(super) fn timing_bound_count_why(
         let mut stores_c = false;
         for (s, _) in &all {
             match s {
-                QStmt::Store(k, _) if gate.map(|g| g.0) == Some((*k).untyped()) => {
+                QStmt::Store(k, _) if gate.map(|g| g.0) == Some(*k) => {
                     return Err(diag!(
                         "T4: the gate counter c{} is stored outside M's bodies",
                         k
                     ))
                 }
-                QStmt::Store(k, _) if *k == CellId::from_untyped(c) => stores_c = true,
+                QStmt::Store(k, _) if *k == c => stores_c = true,
                 _ => {}
             }
         }
@@ -748,7 +738,7 @@ pub(super) fn timing_bound_count_why(
                 }
             }
         }
-        if let Some((lo, _, _)) = t4_reset_walk(&t.body, CellId::from_untyped(c), m, None)? {
+        if let Some((lo, _, _)) = t4_reset_walk(&t.body, c, m, None)? {
             kmin = kmin.min(lo as f64);
         }
     }
@@ -764,14 +754,8 @@ pub(super) fn timing_bound_count_why(
     }
     // T4.5's gate: the counter's init and its saturated value.
     if let Some((g, gm, gv)) = gate {
-        if init(CellId::from_untyped(g)).fract() != 0.0
-            || init(CellId::from_untyped(g)).abs() > 16777216.0
-        {
-            return Err(diag!(
-                "T4: gate counter c{}'s init {}",
-                g,
-                init(CellId::from_untyped(g))
-            ));
+        if init(g).fract() != 0.0 || init(g).abs() > 16777216.0 {
+            return Err(diag!("T4: gate counter c{}'s init {}", g, init(g)));
         }
         if rt_binop(BinOp::ModBi, 16777216.0, gm as f32).to_bits() == (gv as f32).to_bits() {
             return Err("T4: a saturated gate counter would pass every message".into());
@@ -941,7 +925,7 @@ pub(super) fn timing_bound_count(
     cells: &[f32],
     delays: &[QDelay],
     x: usize,
-    pairs: &HashMap<u32, Vec<u32>>,
+    pairs: &HashMap<CellId, Vec<CellId>>,
     ext: &HashSet<CellId>,
     ranges: &HashMap<u32, (f32, f32)>,
     pd: Option<bool>,

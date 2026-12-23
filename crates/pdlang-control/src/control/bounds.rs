@@ -554,24 +554,23 @@ fn body_writes(body: &[QStmt], out: &mut Vec<CellId>, timed: &mut bool) {
 /// Does `e` read one of the cells `w`? A block whose extent the expression does not state (a `vsnapshot~`'s, a pd-mode
 /// `line`'s, a table of run-time length) counts as every cell from its first.
 fn qe_reads(e: &QE, w: &HashSet<CellId>) -> bool {
-    let span = |base: u32, len: u32| {
+    let span = |base: CellId, len: u32| {
+        let first = base.get();
         w.iter()
-            .any(|c| (base..base.saturating_add(len)).contains(&c.untyped()))
+            .any(|c| (first..first.saturating_add(len)).contains(&c.get()))
     };
-    let from = |base: u32| w.iter().any(|c| *c >= CellId::from_untyped(base));
+    let from = |base: CellId| w.iter().any(|c| *c >= base);
     match e {
         QE::Load(c) | QE::Rand(c) | QE::PdArrRand(c) => w.contains(c),
-        QE::PdRand(c) | QE::PdTimer(c) => span((*c).untyped(), 2),
-        QE::PdLineVal(c) | QE::PdLineDone(c) | QE::PdLineGo(c) => {
-            span((*c).untyped(), PD_LINE_CELLS)
-        }
-        QE::PdVSnap(c) => from((*c).untyped()),
+        QE::PdRand(c) | QE::PdTimer(c) => span(*c, 2),
+        QE::PdLineVal(c) | QE::PdLineDone(c) | QE::PdLineGo(c) => span(*c, PD_LINE_CELLS),
+        QE::PdVSnap(c) => from(*c),
         QE::CellAt(base, len, _)
         | QE::CellRange(_, base, len, _, _)
         | QE::Cell4(base, len, _)
-        | QE::CellQuant(base, len, _, _, _) => span((*base).untyped(), *len),
+        | QE::CellQuant(base, len, _, _, _) => span(*base, *len),
         QE::CellAtL(base, _, _) | QE::CellRangeL(_, base, _, _, _) | QE::Cell4L(base, _, _) => {
-            from((*base).untyped())
+            from(*base)
         }
         QE::Bin(..)
         | QE::Sr
@@ -871,7 +870,7 @@ pub(super) fn timing_bound(
     cells: &[f32],
     delays: &[QDelay],
     x: usize,
-    pairs: &HashMap<u32, Vec<u32>>,
+    pairs: &HashMap<CellId, Vec<CellId>>,
 ) -> Option<u32> {
     let xd = x as u32;
     // (1) the one feeding delay M.
@@ -1110,14 +1109,14 @@ pub(super) fn non_store_cells(body: &[QStmt], out: &mut HashSet<CellId>) {
 pub(super) fn exclusive_pairs(
     targets: &[QTarget],
     cells: &[f32],
-    gates: &HashSet<u32>,
-) -> HashMap<u32, Vec<u32>> {
+    gates: &HashSet<CellId>,
+) -> HashMap<CellId, Vec<CellId>> {
     let mut bad: HashSet<CellId> = HashSet::new();
     for t in targets {
         non_store_cells(&t.body, &mut bad);
     }
     // Candidates: the next Store across only Lets.
-    fn cands(b: &[QStmt], out: &mut HashSet<(u32, u32)>) {
+    fn cands(b: &[QStmt], out: &mut HashSet<(CellId, CellId)>) {
         for (i, s) in b.iter().enumerate() {
             if let QStmt::Store(a, _) = s {
                 let mut j = i + 1;
@@ -1126,7 +1125,7 @@ pub(super) fn exclusive_pairs(
                 }
                 if let Some(QStmt::Store(c, _)) = b.get(j) {
                     if c != a {
-                        out.insert(((*a).min(*c).untyped(), (*a).max(*c).untyped()));
+                        out.insert(((*a).min(*c), (*a).max(*c)));
                     }
                 }
             }
@@ -1141,26 +1140,22 @@ pub(super) fn exclusive_pairs(
         cands(&t.body, &mut cand);
     }
     // Check one candidate over one statement list (recursively).
-    fn ok_list(b: &[QStmt], a: CellId, c: u32, lets: &HashMap<u32, QE>) -> bool {
+    fn ok_list(b: &[QStmt], a: CellId, c: CellId, lets: &HashMap<u32, QE>) -> bool {
         let mut i = 0;
         while i < b.len() {
             match &b[i] {
-                QStmt::Store(x, vx) if *x == a || *x == CellId::from_untyped(c) => {
-                    let other = if *x == a { c } else { a.untyped() };
+                QStmt::Store(x, vx) if *x == a || *x == c => {
+                    let other = if *x == a { c } else { a };
                     let mut j = i + 1;
                     while j < b.len() {
                         match &b[j] {
-                            QStmt::Let(_, QE::Load(y))
-                                if *y == a || *y == CellId::from_untyped(c) =>
-                            {
-                                return false
-                            }
+                            QStmt::Let(_, QE::Load(y)) if *y == a || *y == c => return false,
                             QStmt::Let(..) => j += 1,
                             _ => break,
                         }
                     }
                     match b.get(j) {
-                        Some(QStmt::Store(y, vy)) if *y == CellId::from_untyped(other) => {
+                        Some(QStmt::Store(y, vy)) if *y == other => {
                             if !gate_exclusive(gate_truth(vx, lets), gate_truth(vy, lets)) {
                                 return false;
                             }
@@ -1185,18 +1180,14 @@ pub(super) fn exclusive_pairs(
         body_lets(&t.body, &mut m);
         lets_of.push(m);
     }
-    let mut out: HashMap<u32, Vec<u32>> = HashMap::new();
-    let mut cv: Vec<(u32, u32)> = cand.into_iter().collect();
+    let mut out: HashMap<CellId, Vec<CellId>> = HashMap::new();
+    let mut cv: Vec<(CellId, CellId)> = cand.into_iter().collect();
     cv.sort_unstable();
     for (a, c) in cv {
-        if !gates.contains(&a)
-            || !gates.contains(&c)
-            || bad.contains(&CellId::from_untyped(a))
-            || bad.contains(&CellId::from_untyped(c))
-        {
+        if !gates.contains(&a) || !gates.contains(&c) || bad.contains(&a) || bad.contains(&c) {
             continue;
         }
-        let (ia, ic) = match (cells.get(a as usize), cells.get(c as usize)) {
+        let (ia, ic) = match (cells.get(a.index()), cells.get(c.index())) {
             (Some(x), Some(y)) => (*x, *y),
             _ => continue,
         };
@@ -1206,7 +1197,7 @@ pub(super) fn exclusive_pairs(
         if targets
             .iter()
             .zip(&lets_of)
-            .all(|(t, l)| ok_list(&t.body, CellId::from_untyped(a), c, l))
+            .all(|(t, l)| ok_list(&t.body, a, c, l))
         {
             out.entry(a).or_default().push(c);
             out.entry(c).or_default().push(a);
@@ -1261,7 +1252,7 @@ const PS_MAX_STATES: usize = 512;
 /// a gate whose truth a state knows sends that state down one arm only, and a state's facts survive the `If` (the
 /// arms' states are not met), so two sibling `If`s on an exclusive pair are never both taken on one path. Facts are
 /// kept only about pair cells.
-pub(super) fn sched_count_ps(body: &[QStmt], x: u32, pairs: &HashMap<u32, Vec<u32>>) -> u32 {
+pub(super) fn sched_count_ps(body: &[QStmt], x: u32, pairs: &HashMap<CellId, Vec<CellId>>) -> u32 {
     type St = Vec<(GFacts, u32)>;
     fn norm(mut v: St) -> St {
         let mut out: St = Vec::new();
@@ -1282,10 +1273,10 @@ pub(super) fn sched_count_ps(body: &[QStmt], x: u32, pairs: &HashMap<u32, Vec<u3
         }
         out
     }
-    fn walk(body: &[QStmt], x: u32, pairs: &HashMap<u32, Vec<u32>>, mut sts: St) -> St {
+    fn walk(body: &[QStmt], x: u32, pairs: &HashMap<CellId, Vec<CellId>>, mut sts: St) -> St {
         for s in body {
             match s {
-                QStmt::Let(l, QE::Load(c)) if pairs.contains_key(&c.untyped()) => {
+                QStmt::Let(l, QE::Load(c)) if pairs.contains_key(c) => {
                     for (f, _) in sts.iter_mut() {
                         f.assoc.insert(*l, *c);
                         if let Some(t) = f.cell.get(c).copied() {
@@ -1296,7 +1287,7 @@ pub(super) fn sched_count_ps(body: &[QStmt], x: u32, pairs: &HashMap<u32, Vec<u3
                 QStmt::Let(_, QE::Rand(c) | QE::PdRand(c) | QE::PdArrRand(c)) => {
                     sts.iter_mut().for_each(|(f, _)| f.forget(*c))
                 }
-                QStmt::Store(c, v) if pairs.contains_key(&c.untyped()) => {
+                QStmt::Store(c, v) if pairs.contains_key(c) => {
                     for (f, _) in sts.iter_mut() {
                         f.forget(*c);
                         if let QV::K(k) = v {
@@ -1315,8 +1306,8 @@ pub(super) fn sched_count_ps(body: &[QStmt], x: u32, pairs: &HashMap<u32, Vec<u3
                 }),
                 QStmt::PdLineRamp { cell: c, .. } | QStmt::PdLineInv(c) | QStmt::PdLineStop(c) => {
                     for (f, _) in sts.iter_mut() {
-                        for i in (*c).untyped()..(c.untyped() + PD_LINE_CELLS) {
-                            f.forget(CellId::from_untyped(i));
+                        for i in 0..PD_LINE_CELLS {
+                            f.forget(c.offset(i));
                         }
                     }
                 }
@@ -1361,8 +1352,8 @@ pub(super) fn sched_count_ps(body: &[QStmt], x: u32, pairs: &HashMap<u32, Vec<u3
                                         fa.ltruth.insert(l, true);
                                         fb.ltruth.insert(l, false);
                                         fa.cell.insert(cc, true);
-                                        for p in pairs.get(&cc.untyped()).into_iter().flatten() {
-                                            fa.cell.insert(CellId::from_untyped(*p), false);
+                                        for p in pairs.get(&cc).into_iter().flatten() {
+                                            fa.cell.insert(*p, false);
                                         }
                                         fb.cell.insert(cc, false);
                                     }
@@ -1432,7 +1423,7 @@ pub(super) fn timing_bound_rel(
     cells: &[f32],
     delays: &[QDelay],
     x: usize,
-    pairs: &HashMap<u32, Vec<u32>>,
+    pairs: &HashMap<CellId, Vec<CellId>>,
     ext: &HashSet<CellId>,
 ) -> Option<u32> {
     let xd = x as u32;
