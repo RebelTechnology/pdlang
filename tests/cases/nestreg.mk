@@ -67,3 +67,63 @@ p385_ov256-libpd p385_ov256-pdlang: golden/libpd/p385_ov256.out
 p385_ov128-libpd p385_ov128-pdlang: golden/libpd/p385_ov128.out
 	exact $@ $^
 	trace $@ $^
+
+# A `switch~` with no block of its own, or a block M <= N, in a canvas in `block~ N`: a gate over the owner's runs, no
+# latency; while off its `outlet~`s give zeros at once and its state holds (`src/d_ugen.c` `block_prolog`). In each
+# row a host float turns it on at tick 9 through a `[delay 2]`, off at tick 24 and on again at tick 41.
+
+# The counter through `rpole~ 0.5` under `switch~ 16` in `block~ 16` (L) and under `switch~ 8` there (R): equal.
+p385_swle-libpd p385_swle-pdlang: golden/libpd/p385_swle.out
+	exact $@ $^
+	trace $@ $^
+
+# A `delwrite~` / `delread~ 5` of the canvas, its line held while off: `switch~` in `block~ 8` (L), `switch~ 8` in
+# `block~ 32` (R).
+p385_swdl-libpd p385_swdl-pdlang: golden/libpd/p385_swdl.out
+	exact $@ $^
+	trace $@ $^
+
+# Generators: `osc~ 440` under `switch~` in `block~ 16` (L), a `line~` ramp to 1000 in 40 ms under `switch~ 4` there
+# (R), the ramp sent at tick 8.
+p385_swgen-libpd p385_swgen-pdlang: golden/libpd/p385_swgen.out
+	exact $@ $^
+	trace $@ $^
+
+# A message into the canvas while it is off: `osc~ 300` set to 500 at tick 24 under `switch~` in `block~ 16` (L);
+# `phasor~ 77.7 -> lop~ 300` under `switch~ 0` in `block~ 4` (R).
+p385_swmsg-libpd p385_swmsg-pdlang: golden/libpd/p385_swmsg.out
+	exact $@ $^
+	trace $@ $^
+
+# The gate inside a canvas Pd runs less often than its owner: `switch~` in `block~ 32` in `block~ 16`, whose `inlet~`
+# is 16 samples late (L), and in the `block~ 16` itself (R).
+p385_swlag-libpd p385_swlag-pdlang: golden/libpd/p385_swlag.out
+	exact $@ $^
+	trace $@ $^
+
+# A `switch~` canvas in a `switch~` canvas in `block~ 16`, the inner on at tick 48, off at 72, on at 96 (L); the outer
+# alone (R).
+p385_swsw-libpd p385_swsw-pdlang: golden/libpd/p385_swsw.out
+	exact $@ $^
+	trace $@ $^
+
+# A `switch~ M` with M > N in a canvas in `block~ N`: a nested region with on / off. Pd's phase counts the owner's runs
+# modulo P = M / N, but an on sets it to the tick count modulo P (`block_float`), so an on at tick t with t mod P not
+# (64 t / N) mod P puts every run on a shifted grid, its window read from the `inlet~` ring in storage order.
+
+# The counter through `switch~ 32` in `block~ 16`: on at tick 8, off at 40, on at 57 (L); on at 9, off at 40, on at 64
+# (R). An on at an odd tick starts at the owner's second run of the tick (sample 592, 3664).
+p385_sw32-libpd p385_sw32-pdlang: golden/libpd/p385_sw32.out
+	exact $@ $^
+	trace $@ $^
+
+# The same through `switch~ 128` in `block~ 32`: the ons at 9 and 57 start at samples 672 and 3744.
+p385_sw128-libpd p385_sw128-pdlang: golden/libpd/p385_sw128.out
+	exact $@ $^
+	trace $@ $^
+
+# `rpole~ 0.5` over the rotated window: under `switch~ 32` in `block~ 16` (L) and `switch~ 128` in `block~ 32` (R), on at
+# tick 9 (shifted), off at 40, on at 64 (aligned).
+p385_swr-libpd p385_swr-pdlang: golden/libpd/p385_swr.out
+	exact $@ $^
+	trace $@ $^

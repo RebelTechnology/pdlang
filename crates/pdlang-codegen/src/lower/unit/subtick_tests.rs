@@ -538,14 +538,181 @@ fn a_larger_block_inside_a_canvas_below_one_tick_is_refused() {
                 e
             );
         }
-        let e = refusal(&nested("block~ 8", &delay_sub("q", "switch~", "0")), mode);
-        assert!(
-            e.contains("`block~` (node 1048578)")
-                && e.contains("sub-patch of a canvas below one tick (`block~ 8`)"),
-            "{:?}: {}",
-            mode,
-            e
-        );
+        // A `switch~` above its owner's block is a nested region, which a bang runs off its grid and a delay line may
+        // not sit beside.
+        for m in [16, 32, 64, 128] {
+            let bang = counter_switch(&format!("switch~ {}", m), "5")
+                .replace("#X msg 100 60 1;", "#X obj 100 60 t b;");
+            let e = refusal(&nested("block~ 8", &bang), mode);
+            assert!(
+                e.contains(switch::SWITCH_BANG_REFUSAL),
+                "{:?} {}: {}",
+                mode,
+                m,
+                e
+            );
+            let e = refusal(
+                &nested("block~ 8", &delay_sub("q", &format!("switch~ {}", m), "0")),
+                mode,
+            );
+            assert!(
+                e.contains(&format!(
+                    "is a delay line beside a `switch~ {}` canvas inside a canvas of a smaller block (`block~ 8`)",
+                    m
+                )),
+                "{:?} {}: {}",
+                mode,
+                m,
+                e
+            );
+        }
+        // A `line~` has no per-run step at a block of one tick or less there.
+        for (m, cause) in [
+            (
+                32,
+                "whose block or hop is below one tick is not built (its ramp's rate",
+            ),
+            (
+                64,
+                "inside a `switch~ 64` canvas in a canvas below one tick",
+            ),
+        ] {
+            let line = counter_switch(&format!("switch~ {}", m), "5")
+                .replace("#X obj 10 20 sig~ 1;", "#X obj 10 20 loadbang;")
+                .replace("#X obj 10 30 rpole~ 1;", "#X obj 10 30 line~;");
+            let e = refusal(&nested("block~ 8", &line), mode);
+            assert!(e.contains(cause), "{:?} {}: {}", mode, m, e);
+        }
+    }
+}
+
+#[test]
+fn a_switch_above_its_owners_block_reads_its_inlet_late() {
+    // `switch~ M` in `block~ N`, M > N, on from load is `block~ M` there: a pass-through lags the ramp `M - N` samples,
+    // `switch~ 64` too, whose arguments reblock nothing at the root.
+    for mode in MODES {
+        for (n, m) in [(8usize, 16usize), (8, 64), (32, 64), (16, 128)] {
+            let q = format!(
+                "#N canvas 0 0 450 300 q 0;\n#X obj 10 10 inlet~;\n#X obj 10 40 outlet~;\n#X obj 100 90 switch~ {};\n\
+                 #X obj 100 10 loadbang;\n#X msg 100 60 1;\n#X connect 0 0 1 0;\n#X connect 3 0 4 0;\n\
+                 #X connect 4 0 2 0;\n#X restore 10 70 pd q;\n",
+                m
+            );
+            let t = nested(&format!("block~ {}", n), &q);
+            for at in [300, 1000] {
+                let l = lag(&t, mode, at);
+                assert!(
+                    (l - (m - n) as f32).abs() < 0.01,
+                    "{:?} switch~ {} in block~ {} at {}: lag {}",
+                    mode,
+                    m,
+                    n,
+                    at,
+                    l
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_switch_above_its_owners_block_takes_pds_phase_when_it_turns_on() {
+    // `switch~ 32` in `block~ 16`: Pd's phase counts the owner's runs modulo 2, an on sets it to the tick count modulo
+    // 2. On at tick 1 it is 1, so the first run is the owner's second of the tick, sample 80, and adds its window at
+    // the ring's word 0 while the owner reads word 16: each run's second half is heard first. On at tick 2 it is 0: the
+    // counter from sample 128 in order. Tick 1 is `[del 2]` after load, tick 2 `[del 3]`.
+    for mode in MODES {
+        for (ms, start, turn) in [("2", 80usize, 16usize), ("3", 128, 0)] {
+            let q =
+                counter_switch("switch~ 32", ms).replace("#X msg 100 60 1;", "#X msg 100 60 0;");
+            let (l, _) = render(&nested("block~ 16", &q), mode, 512);
+            let want: Vec<f32> = (0..512usize)
+                .map(|s| match s.checked_sub(start) {
+                    None => 0.0,
+                    Some(k) => (k / 32 * 32 + (k % 32 + turn) % 32 + 1) as f32,
+                })
+                .collect();
+            assert_eq!(l, want, "{:?} on after {} ms", mode, ms);
+        }
+    }
+}
+
+#[test]
+fn a_switch_above_its_owners_block_plays_its_last_run_out_when_off() {
+    // On at tick 0, off at tick 1, on at tick 3 (phase 1): the counter in order for tick 0, whose two runs the tick's
+    // four owner runs play out; zeros; then from sample 208 it goes on from 65, each run's halves swapped.
+    for mode in MODES {
+        let q = counter_switch("switch~ 32", "5");
+        let (l, _) = render(&nested("block~ 16", &q), mode, 512);
+        let want: Vec<f32> = (0..512usize)
+            .map(|s| match s {
+                0..=63 => s as f32 + 1.0,
+                64..=207 => 0.0,
+                _ => {
+                    let k = s - 208;
+                    (64 + k / 32 * 32 + (k % 32 + 16) % 32 + 1) as f32
+                }
+            })
+            .collect();
+        assert_eq!(l, want, "{:?}", mode);
+    }
+}
+
+/// `[pd q]` holding `head` (a `switch~`), a counter `[sig~ 1] -> [rpole~ 1]` into its `outlet~`, and a loadbang that
+/// turns the `switch~` on at tick 0, off at tick 1 (`[del 2]`) and on again at tick `back` (`[del MS]`).
+fn counter_switch(head: &str, back_ms: &str) -> String {
+    format!(
+        "#N canvas 0 0 450 300 q 0;\n#X obj 10 10 inlet~;\n#X obj 10 40 outlet~;\n#X obj 100 90 {};\n\
+         #X obj 100 10 loadbang;\n#X msg 100 60 1;\n#X obj 150 40 del 2;\n#X msg 150 60 0;\n#X obj 200 40 del {};\n\
+         #X msg 200 60 1;\n#X obj 10 20 sig~ 1;\n#X obj 10 30 rpole~ 1;\n#X connect 3 0 4 0;\n#X connect 4 0 2 0;\n\
+         #X connect 3 0 5 0;\n#X connect 5 0 6 0;\n#X connect 6 0 2 0;\n#X connect 3 0 7 0;\n#X connect 7 0 8 0;\n\
+         #X connect 8 0 2 0;\n#X connect 9 0 10 0;\n#X connect 10 0 1 0;\n#X restore 10 70 pd q;\n",
+        head, back_ms
+    )
+}
+
+#[test]
+fn a_switch_canvas_inside_a_canvas_below_one_tick_freezes_while_off() {
+    // A `switch~` with no block of its own, or one that divides its owner's, only skips its canvas's runs: no latency,
+    // zeros at once while off, and the counter goes on from the value the last run on left (Pd's `block_prolog`).
+    for mode in MODES {
+        for head in ["switch~", "switch~ 16", "switch~ 4", "switch~ 0 1 1 0"] {
+            let (l, _) = render(&nested("block~ 16", &counter_switch(head, "5")), mode, 512);
+            let want: Vec<f32> = (0..512)
+                .map(|k| match k {
+                    0..=63 => k as f32 + 1.0,
+                    64..=191 => 0.0,
+                    _ => k as f32 - 127.0,
+                })
+                .collect();
+            assert_eq!(l, want, "{:?} {}", mode, head);
+        }
+    }
+}
+
+#[test]
+fn a_tabsend_in_a_switch_canvas_inside_a_canvas_below_one_tick_is_refused() {
+    // Its table holds the last run of the tick while on and must keep it while off: refused also behind a hand-written
+    // `*~ 1`, which reads as the identity box the window unit is made of.
+    for mode in MODES {
+        for (mul, wires) in [
+            ("f", "#X connect 0 0 4 0;\n"),
+            ("*~ 1", "#X connect 0 0 3 0;\n#X connect 3 0 4 0;\n"),
+        ] {
+            let q = format!(
+                "#N canvas 0 0 450 300 q 0;\n#X obj 10 10 inlet~;\n#X obj 10 40 outlet~;\n#X obj 100 10 switch~;\n\
+                 #X obj 50 30 {};\n#X obj 50 60 tabsend~ tb;\n#X connect 0 0 1 0;\n{}#X restore 10 70 pd q;\n",
+                mul, wires
+            );
+            let t = format!(
+                "{}#X obj 200 10 table tb 64;\n#X obj 200 40 tabreceive~ tb;\n#X connect 4 0 2 1;\n",
+                nested("block~ 16", &q)
+            );
+            assert_named(
+                &refusal(&t, mode),
+                "`tabsend~` inside a `switch~` canvas below one tick is not built",
+            );
+        }
     }
 }
 

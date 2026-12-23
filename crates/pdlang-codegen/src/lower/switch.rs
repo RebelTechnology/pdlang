@@ -35,9 +35,12 @@
 //! `64 / N` times a tick while on: the box becomes that canvas's `block~ N` (`unit::region::sub_tick_switch_n`), so it
 //! lowers as a canvas below one tick, and a hidden `sig~` flag of its own gates the canvas's exits as a plain
 //! `switch~`'s. A bang into it is refused whatever the canvas holds: Pd runs the canvas once at the bang, off the
-//! grid of its runs. Every other reblocking `switch~` is refused ([`SWITCH_ARGS_REFUSAL`]).
+//! grid of its runs. In a canvas below one tick both rules compare with that canvas's block `N'` in place of the tick:
+//! a `switch~ M` with `M > N'` is a nested region at every `M` (`unit::nest::nest_region_m`), a smaller one a gate.
+//! Every other reblocking `switch~` is refused ([`SWITCH_ARGS_REFUSAL`]).
 
 use super::memo::*;
+use super::unit::nest::{nest_region_m, NEST_SWITCH_OVERLAP};
 use super::unit::region::sub_tick_switch_n;
 use super::{pdparse, resolve, tabsig};
 use super::{FilterKind, GateSpec, Patch, ReadKind, SendRecvPlan, Signal};
@@ -699,8 +702,13 @@ pub(super) fn lower_switches(p: &Patch) -> Result<Patch, Diag> {
     // A sub-patch `switch~` that reblocks by a power-of-two period with overlap 1, 2 or 4 is a region with on / off
     // ([`region_switch_n`]), one below one tick a gated canvas below one tick (`region::sub_tick_switch_n`); every
     // other reblocking `switch~` is refused.
-    let region = |sw: &pdparse::Node| canvas_of(sw.index) != 0 && region_switch_n(sw).is_some();
-    let subtick = |sw: &pdparse::Node| sub_tick_switch_n(sw).is_some();
+    // Inside a canvas below one tick a `switch~ M` of a block above its owner's is a region at every `M`
+    // (`nest::nest_region_m`), the ones that reblock nothing or run below one tick at the root too.
+    let nested = |sw: &pdparse::Node| nest_region_m(p, sw).is_some();
+    let region = |sw: &pdparse::Node| {
+        canvas_of(sw.index) != 0 && (region_switch_n(sw).is_some() || nested(sw))
+    };
+    let subtick = |sw: &pdparse::Node| sub_tick_switch_n(sw).is_some() && !nested(sw);
     for sw in &sws {
         if !args_ok(sw) && !region(sw) && !subtick(sw) {
             return Err(err(sw, SWITCH_ARGS_REFUSAL));
@@ -860,10 +868,11 @@ pub(super) fn lower_switches(p: &Patch) -> Result<Patch, Diag> {
     Ok(out)
 }
 
-/// A region `switch~` ([`region_switch_n`]) of `p`, lowered into `out`. Pd's `block_prolog` (`src/d_ugen.c:301-321`)
-/// skips the canvas's body while it is off or off its phase, but not the `inlet~` prologs and `outlet~` epilogs around
-/// it: the inlet ring keeps filling and the outlet ring keeps being read and zeroed (`src/g_io.c:198-218`,
-/// `:480-493`), so a switched-off region plays the tail of its last run, then zeros, and its body's state freezes.
+/// A region `switch~` ([`region_switch_n`], `nest_region_m`) of `p`, lowered into `out`. Pd's `block_prolog`
+/// (`src/d_ugen.c:301-321`) skips the canvas's body while it is off or off its phase, but not the `inlet~` prologs and
+/// `outlet~` epilogs around it: the inlet ring keeps filling and the outlet ring keeps being read and zeroed
+/// (`src/g_io.c:198-218`, `:480-493`), so a switched-off region plays the tail of its last run, then zeros, and its
+/// body's state freezes.
 /// The box becomes the region's `block~` (its arguments kept), which runs on a due tick only while a hidden `sig~` of
 /// its canvas is non-zero: the switch~'s float sources set that flag instead, with a plain `switch~`'s timing; the
 /// region reads it once a tick, as `block_prolog` reads `x_switchon` (`unit/region.rs` `emit`). A source nothing fires
@@ -899,8 +908,9 @@ fn float_sources(p: &Patch, sw: &pdparse::Node) -> Result<(), Diag> {
 }
 
 /// The reblocking `switch~` `sw` of `p` in `out`: a hidden `sig~` of its canvas, its flag, takes its sources, and the
-/// box becomes a `block~` of its arguments marked with the flag (`control::REGION_SWITCH_MARK`, through which the
-/// control plan refuses a host bang into its receive). Returns the flag's node.
+/// box becomes a `block~` of its arguments (a nested region's: its block and [`NEST_SWITCH_OVERLAP`]) marked with the
+/// flag (`control::REGION_SWITCH_MARK`, through which the control plan refuses a host bang into its receive). Returns
+/// the flag's node.
 fn switch_to_flag(p: &Patch, sw: &pdparse::Node, out: &mut Patch) -> NodeId {
     let c = canvas_of(sw.index);
     let flag = out
@@ -929,6 +939,9 @@ fn switch_to_flag(p: &Patch, sw: &pdparse::Node, out: &mut Patch) -> NodeId {
         .find(|n| n.index == sw.index)
         .expect("switch~ node");
     b.name = "block~".to_string();
+    if let Some(m) = nest_region_m(p, sw) {
+        b.args = vec![Arg::Num(m as f64), Arg::Num(NEST_SWITCH_OVERLAP)];
+    }
     b.body = vec![REGION_SWITCH_MARK.to_string(), flag.to_string()];
     flag
 }

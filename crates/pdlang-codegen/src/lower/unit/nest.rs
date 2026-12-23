@@ -22,8 +22,13 @@
 //! `block~ M O` with an overlap `O` of 2 or 4 and a hop `H = M / O` of at least `N` is a nested region too: Pd runs it
 //! once every `H / N` runs of its owner, which below one tick (`H < 64`) is several times a tick, at the owner's runs
 //! whose piece of the tick is a multiple of `H` ([`region_owner_hop`]).
+//!
+//! A `switch~ M` with `M > N` is a nested region at every such `M`, `M <= 64` too, with the `switch~`'s flag. When it
+//! turns on, Pd sets the canvas's phase, which counts the owner's runs modulo `P = M / N`, to the tick count modulo
+//! `P` (`block_float`, `src/d_ugen.c` 263-274), so the run it is due at may be any run of the owner, and then its window
+//! is Pd's `inlet~` ring in storage order, not oldest first (`super::region::emit`).
 
-use super::super::switch::args_ok;
+use super::super::switch::{args_ok, region_switch_flag};
 use super::super::{Patch, CTX_SLOT_BYTES};
 use super::region::{blocks_of, canvas_of, sub_tick_n, sub_tick_of_canvas};
 use super::{UnitCall, TICK};
@@ -50,12 +55,24 @@ pub(in crate::lower) fn nest_block_n(o: &pdparse::Node) -> Option<usize> {
     })
 }
 
-/// The block `M` of the `block~` box `o` of a canvas inside a canvas below one tick, when the canvas lowers as a nested
-/// region: a power of two, no resampling, no offset, and overlap 1 with `M > 64` (Pd runs it once every `M / N` runs
-/// of its owner) or an overlap `O` of 2 or 4 ([`nest_region_overlap`]; Pd runs it once every `M / (O N)` runs, which
-/// [`region_owner_hop`] holds to at least 1).
-pub(in crate::lower) fn nest_region_m(o: &pdparse::Node) -> Option<usize> {
+/// The overlap argument of the `block~` box a `switch~ M` that makes a nested region becomes
+/// (`switch::lower_switches`). Pd reads an overlap below 1 as 1 (`block_set`, `src/d_ugen.c` 177-178), and no other box
+/// carries one the tests of a canvas below one tick ([`sub_tick_n`]) or of `block~ 64` ([`args_ok`]) take, so the
+/// marked box reads as a region's at every `M`.
+pub(in crate::lower) const NEST_SWITCH_OVERLAP: f64 = -1.0;
+
+/// The block `M` of the `block~` or `switch~` box `o` of a canvas inside a canvas below one tick, when the canvas lowers
+/// as a nested region: a power of two, no resampling, no offset, and overlap 1 with `M > 64` (Pd runs it once every
+/// `M / N` runs of its owner) or an overlap `O` of 2 or 4 ([`nest_region_overlap`]; Pd runs it once every `M / (O N)`
+/// runs, which [`region_owner_hop`] holds to at least 1). A `switch~`'s (or the `block~`'s it became,
+/// [`region_switch_flag`]) is one at overlap 1 and every `M` above its owner's `N`: a lagged `inlet~` cannot skip the
+/// runs Pd skips while it is off.
+pub(in crate::lower) fn nest_region_m(p: &Patch, o: &pdparse::Node) -> Option<usize> {
     let (m, ov) = nest_region_args(o)?;
+    if o.name == "switch~" || region_switch_flag(o).is_some() {
+        let n = region_owner(p, canvas_of(o.index))?;
+        return (ov == 1 && m > n).then_some(m);
+    }
     (ov > 1 || m > TICK as usize).then_some(m)
 }
 
@@ -64,10 +81,14 @@ pub(in crate::lower) fn nest_region_overlap(o: &pdparse::Node) -> usize {
     nest_region_args(o).map_or(1, |(_, ov)| ov)
 }
 
-/// The block and overlap of a `block~` box whose arguments are a power-of-two block, an overlap of 0, 1, 2 or 4 (0
-/// is 1), no resampling and no offset.
+/// The block and overlap of a `block~` or `switch~` box whose arguments are a power-of-two block, an overlap of 0, 1, 2
+/// or 4 (0 is 1, as [`NEST_SWITCH_OVERLAP`] of a marked box is), no resampling and no offset.
 fn nest_region_args(o: &pdparse::Node) -> Option<(usize, usize)> {
-    if o.kind != NodeKind::Object || o.name != "block~" || o.args.is_empty() || o.args.len() > 4 {
+    if o.kind != NodeKind::Object
+        || !matches!(o.name.as_str(), "block~" | "switch~")
+        || o.args.is_empty()
+        || o.args.len() > 4
+    {
         return None;
     }
     let mut v = [0f64; 4];
@@ -80,6 +101,7 @@ fn nest_region_args(o: &pdparse::Node) -> Option<(usize, usize)> {
     let m = v[0];
     let ov = match v[1] {
         x if x == 0.0 || x == 1.0 => 1,
+        x if x == NEST_SWITCH_OVERLAP && region_switch_flag(o).is_some() => 1,
         x if x == 2.0 || x == 4.0 => x as usize,
         _ => return None,
     };
@@ -96,7 +118,7 @@ pub(in crate::lower) fn region_owner_hop(p: &Patch, c: usize) -> Option<(usize, 
         [o] => *o,
         _ => return None,
     };
-    let m = nest_region_m(o)?;
+    let m = nest_region_m(p, o)?;
     let n = region_owner(p, c)?;
     let h = m / nest_region_overlap(o);
     (h >= n).then_some((h, n))
@@ -114,11 +136,19 @@ pub(in crate::lower) fn region_owner(p: &Patch, c: usize) -> Option<usize> {
     }
 }
 
+/// The class a refusal names the block box of canvas `k` by: `switch~` or `block~`.
+pub(in crate::lower) fn block_class(p: &Patch, k: usize) -> &'static str {
+    match blocks_of(p, k).first() {
+        Some(o) if o.name == "switch~" => "switch~",
+        _ => "block~",
+    }
+}
+
 /// `(M, N)` for canvas `c` when its own `block~ M` is a nested region's ([`nest_region_m`]) inside a canvas of block
 /// `N` below one tick ([`region_owner`]).
 pub(in crate::lower) fn canvas_region_nest(p: &Patch, c: usize) -> Option<(usize, usize)> {
     let m = match blocks_of(p, c).as_slice() {
-        [o] => nest_region_m(o)?,
+        [o] => nest_region_m(p, o)?,
         _ => return None,
     };
     region_owner(p, c).map(|n| (m, n))
@@ -272,16 +302,16 @@ pub(in crate::lower) fn delay_refusal(
     let (m, n, region) = match lagged {
         Some((m, n)) => (m, n, None),
         None => {
-            let (m, n, h) = p
+            let (m, n, h, k) = p
                 .nodes
                 .iter()
                 .filter(|b| within(canvas_of(b.index)))
                 .find_map(|b| {
                     let k = canvas_of(b.index);
                     let (m, n) = canvas_region_nest(p, k)?;
-                    Some((m, n, region_owner_hop(p, k).map_or(m, |(h, _)| h)))
+                    Some((m, n, region_owner_hop(p, k).map_or(m, |(h, _)| h), k))
                 })?;
-            (m, n, Some(h / n))
+            (m, n, Some((h / n, block_class(p, k))))
         }
     };
     let d = p
@@ -289,17 +319,17 @@ pub(in crate::lower) fn delay_refusal(
         .iter()
         .filter(|d| delay_box(d) && within(canvas_of(d.index)))
         .min_by_key(|d| d.index)?;
-    if let Some(period) = region {
+    if let Some((period, shown)) = region {
         let runs = match period {
             1 => "at every run of its owner".to_string(),
             k => format!("once every {} runs of its owner", k),
         };
         return Some((
             format!(
-                "`{}` (node {}) is a delay line beside a `block~ {}` canvas inside a canvas of a smaller block \
+                "`{}` (node {}) is a delay line beside a `{} {}` canvas inside a canvas of a smaller block \
                  (`block~ {}`): that canvas runs {} as a block unit, which cuts the tick, and a delay line in a cut \
                  tick below one tick is not built",
-                d.name, d.index, m, n, runs
+                d.name, d.index, shown, m, n, runs
             ),
             d.index,
         ));

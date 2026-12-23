@@ -33,14 +33,16 @@
 //! place in its owner's tick: its rings and slot are a root region's, but each tick's input is stored in two parts
 //! around the run (step 1 split at the owner's first run of the tick), as Pd's `inlet~` stores each run of the owner.
 //! One with an overlap whose hop is below one tick runs several times a tick: the tick is stored, run and read in
-//! groups of one hop each ([`emit`]).
+//! groups of one hop each ([`emit`]). One a `switch~` made ([`Body::phased`]) is stepped one run of its owner at a
+//! time, by Pd's phase, which an on at any tick may set to any value ([`emit_phased`]).
 
 use super::super::eval::sigmeth_md;
 use super::super::eval::tabsig::{self, TABRECV_TICK_KEY};
 use super::super::memo::*;
 use super::super::queue_init::qwc;
 use super::super::switch::{
-    args_ok, region_switch_flag, BASE_SIGNAL_OK, BLOCK_REBLOCK_REFUSAL, SWITCH_TWO_REFUSAL,
+    args_ok, region_switch_flag, BASE_SIGNAL_OK, BLOCK_REBLOCK_REFUSAL,
+    SWITCH_SUB_TICK_TABSEND_REFUSAL, SWITCH_TWO_REFUSAL,
 };
 use super::super::{
     emit_pd_line_step, entry_alloca, eval_node, pd_osc_1word_node, pd_osc_word, q_bp_coefs,
@@ -529,7 +531,10 @@ pub(in crate::lower) struct RegionRt<'ctx> {
     pub(in crate::lower) period: usize,
     /// A switched region with an overlap `O` above 1: its runs modulo `O` (`reg<R>_runs`, an i32), advanced only by a
     /// run. Its outlets add at `runs * hop`, as Pd's `voutlet_perform` advances its write head by the hop per run
-    /// (`src/g_io.c:457-477`), so a run skipped while off does not move it. `None`: the outlets add at the tick's slot.
+    /// (`src/g_io.c:457-477`), so a run skipped while off does not move it. A nested region a `switch~` made
+    /// ([`Body::phased`]) keeps another i32 here, `reg<R>_phase`: 0 while it was off in the last tick, else 1 + Pd's
+    /// `x_phase`, the owner's runs modulo `N / N'` since its on ([`emit_phased`]). `None`: the outlets add at the
+    /// tick's slot.
     pub(in crate::lower) runs: Option<PointerValue<'ctx>>,
 }
 
@@ -786,7 +791,7 @@ fn params(b: &pdparse::Node) -> Result<(usize, usize, usize, usize), Diag> {
 /// runs at least once a tick, period 1. `None` for any other `block~`.
 fn nested_params(p: &Patch, b: &pdparse::Node) -> Option<(usize, usize, usize, usize)> {
     let (h, _) = nest::region_owner_hop(p, canvas_of(b.index))?;
-    let m = nest::nest_region_m(b)?;
+    let m = nest::nest_region_m(p, b)?;
     Some((m, (h / TICK as usize).max(1), 1, 1))
 }
 
@@ -1444,6 +1449,28 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), Diag> 
         Some(v) => v,
         None => params(b)?,
     };
+    // `control::line_block` gives a block of one tick with no overlap the root's `line~`, which the root's loop steps:
+    // a nested region of that block (a `switch~ 64`'s) has no kernel for its run to step.
+    if let Some(l) = signal
+        .iter()
+        .filter(|s| {
+            nested.is_some()
+                && n == TICK as usize
+                && nest::nest_region_overlap(b) == 1
+                && s.name == "line~"
+        })
+        .min_by_key(|s| s.index)
+    {
+        return Err(err_naming(
+            b,
+            &format!(
+                "`line~` (node {}) inside a `switch~ 64` canvas in a canvas below one tick is not built (its ramp's \
+                 steps there are not modelled)",
+                l.index
+            ),
+            &[l.index],
+        ));
+    }
     // A `line~` counts its ramp in runs at the canvas's rate (`control::line_block`), which takes a block and hop of
     // at least one tick.
     if let Some(l) = signal
@@ -1830,12 +1857,29 @@ fn nested_refusal(s: &pdparse::Node, own: &[&pdparse::Node], n: usize) -> String
     }
 }
 
+/// Does the `switch~` box `o` of a canvas inside a canvas below one tick gate it with no latency: no block size of its
+/// own, or a block `M` that divides its owner's (`M <= N`)? Pd then skips its canvas's runs while it is off and has no
+/// ring to fill. `switch~ 64`, no reblock at the root, is `M > N` here, so a size is compared before [`args_ok`] is
+/// asked.
+fn gated_nest(p: &Patch, o: &pdparse::Node) -> bool {
+    if o.name != "switch~" {
+        return false;
+    }
+    let sized = matches!(o.args.first(), Some(Arg::Num(x)) if *x != 0.0);
+    if !sized {
+        return args_ok(o);
+    }
+    matches!(
+        (sub_tick_switch_n(o), nest::region_owner(p, canvas_of(o.index))),
+        (Some(m), Some(n)) if m <= n
+    )
+}
+
 /// The refusal of signal object `s` in a canvas whose `block~ M O` box `o` (`nest::nest_region_m`, an overlap `O`
 /// above 1) has a hop `M / O` below the block `n` of its owner, a canvas below one tick: Pd runs it `n O / M` times
 /// within one run of its owner (`frequency`, `src/d_ugen.c` 1139-1145), which is not built.
-fn region_hop_refusal(s: &pdparse::Node, o: &pdparse::Node, n: usize) -> String {
+fn region_hop_refusal(s: &pdparse::Node, o: &pdparse::Node, m: usize, n: usize) -> String {
     let name = s.name.strip_prefix("@let ").unwrap_or(&s.name);
-    let m = nest::nest_region_m(o).unwrap_or(0);
     let ov = nest::nest_region_overlap(o);
     format!(
         "`{}` (node {}) is in a `block~ {} {}` canvas inside a canvas below one tick (`block~ {}`): its hop of {} \
@@ -1866,10 +1910,11 @@ fn region_owner_refusal(p: &Patch, s: &pdparse::Node, k: usize, m: usize) -> Opt
         };
         if let Some((am, an)) = nest::canvas_nest(p, a) {
             return Some(format!(
-                "`{}` (node {}) is in a `block~ {}` canvas whose owner (`block~ {}`) is or is inside a `block~ {}` \
+                "`{}` (node {}) is in a `{} {}` canvas whose owner (`block~ {}`) is or is inside a `block~ {}` \
                  canvas that Pd runs once every {} runs of its own owner (`block~ {}`): a region there is not built",
                 name,
                 s.index,
+                nest::block_class(p, k),
                 m,
                 n,
                 am,
@@ -1966,18 +2011,24 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
     // `N / M` times a run of this one: its objects run sample by sample in the same order, and its own check holds it
     // to the rules of such a canvas. One with `N < M <= 64` Pd runs once every `M / N` runs of its owner, with its
     // `inlet~`s `M - N` samples late (`nest.rs`); one with `M > 64` (a power of two, overlap 1) is a nested region
-    // (`nest::nest_region_m`), its own check holding it to the region's rules. Any other `block~` / `switch~` between
-    // a signal object and this canvas is refused.
+    // (`nest::nest_region_m`), its own check holding it to the region's rules. One with a `switch~` that does not make
+    // its block larger than its owner's ([`gated_nest`]) is a gate over the runs of this canvas, which
+    // `switch::lower_switches` checks and puts on its exits; a larger one is a nested region at every size. Any other
+    // `block~` / `switch~` between a signal object and this canvas is refused.
     for s in signal.iter().filter(|n| canvas_of(n.index) != c) {
         let mut k = canvas_of(s.index);
         let mut hops = 0;
         while k != c && k != 0 && hops < 64 {
             let own = blocks_of(p, k);
-            if !own.is_empty() {
+            let gated = matches!(own.as_slice(), [o] if gated_nest(p, o));
+            if gated && s.name == "tabsend~" {
+                return Err(err_naming(b, SWITCH_SUB_TICK_TABSEND_REFUSAL, &[s.index]));
+            }
+            if !own.is_empty() && !gated {
                 let (m, region) = match own.as_slice() {
                     [o] => match nest::nest_block_n(o) {
                         Some(m) => (Some(m), false),
-                        None => (nest::nest_region_m(o), true),
+                        None => (nest::nest_region_m(p, o), true),
                     },
                     _ => (None, false),
                 };
@@ -1991,7 +2042,8 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
                     if let (Some(n), None) =
                         (nest::region_owner(p, k), nest::region_owner_hop(p, k))
                     {
-                        return Err(err_naming(b, &region_hop_refusal(s, own[0], n), &[s.index]));
+                        let e = region_hop_refusal(s, own[0], m, n);
+                        return Err(err_naming(b, &e, &[s.index]));
                     }
                 }
             }
@@ -2225,8 +2277,13 @@ pub(in crate::lower) fn alloc<'ctx>(
         }
         tab_rings.push(p);
     }
-    let runs = (body.flag.is_some() && body.overlap > 1).then(|| {
-        let p = st.alloc(builder, ctx.i32_type().into(), &format!("reg{}_runs", r));
+    let runs = (body.flag.is_some() && (body.overlap > 1 || body.phased())).then(|| {
+        let stem = if body.phased() { "phase" } else { "runs" };
+        let p = st.alloc(
+            builder,
+            ctx.i32_type().into(),
+            &format!("reg{}_{}", r, stem),
+        );
         builder.build_store(p, ctx.i32_type().const_zero()).unwrap();
         p
     });
@@ -2646,6 +2703,12 @@ impl Body {
             filt_nodes,
             flag: sh.flag,
         })
+    }
+
+    /// Is the region a nested one with a `switch~`'s flag: due by a phase of its owner's runs that every on sets anew
+    /// ([`emit_phased`]), not by the tick's slot?
+    fn phased(&self) -> bool {
+        self.flag.is_some() && self.owner < TICK as usize
     }
 }
 
@@ -3292,8 +3355,12 @@ pub(in crate::lower) fn emit<'ctx>(
     } else {
         TICK
     };
+    let phased = body.phased();
     let slots = if ring_up {
         body.period as u64
+    } else if phased {
+        // The tick count modulo the owner's runs a period, which an on sets the phase to.
+        n / body.owner as u64
     } else {
         (n / TICK).max(1)
     };
@@ -3319,12 +3386,12 @@ pub(in crate::lower) fn emit<'ctx>(
     // of `hop / N'` owner runs stores its first piece, runs, stores the rest and reads its `hop` output samples.
     let owner = body.owner as u64;
     let hop = body.hop as u64;
-    let pieces = !up && owner < TICK && hop < TICK;
-    let split = !up && owner < TICK && !pieces;
+    let pieces = !up && owner < TICK && hop < TICK && !phased;
+    let split = !up && owner < TICK && !pieces && !phased;
     if up {
         resample_ins(env, body, rt, ins, at);
-    } else if pieces {
-        // Stored group by group below.
+    } else if pieces || phased {
+        // Stored group by group, or run of the owner by run, below.
     } else if split {
         let first = builder
             .build_int_add(off, c64(TICK - owner), "reg.off.nest")
@@ -3350,7 +3417,7 @@ pub(in crate::lower) fn emit<'ctx>(
     fed_copy(env, body, rt, ins, true);
     let run = ctx.append_basic_block(func, "reg.run");
     let after = ctx.append_basic_block(func, "reg.after");
-    let due = (body.period > 1).then(|| {
+    let due = (body.period > 1 && !phased).then(|| {
         let ph = builder
             .build_int_unsigned_rem(slot, c64(body.period as u64), "reg.phase")
             .unwrap();
@@ -3358,7 +3425,9 @@ pub(in crate::lower) fn emit<'ctx>(
             .build_int_compare(IntPredicate::EQ, ph, c64(0), "reg.due")
             .unwrap()
     });
-    let cond = match (due, switch_on(env, body)) {
+    let on = switch_on(env, body);
+    let cond = match (due, on) {
+        _ if phased => None,
         (Some(d), Some(on)) => Some(builder.build_and(d, on, "reg.due.on").unwrap()),
         (d, on) => d.or(on),
     };
@@ -3369,7 +3438,7 @@ pub(in crate::lower) fn emit<'ctx>(
     builder.position_at_end(run);
     // The outlets' add head ([`RegionRt::runs`]); the inlet stores and the outlet read and zero keep the tick's slot.
     let head = match rt.runs {
-        Some(rp) => {
+        Some(rp) if !phased => {
             let ov = body.overlap as u64;
             let k = builder
                 .build_load(i32t, rp, "reg.runs")
@@ -3386,7 +3455,7 @@ pub(in crate::lower) fn emit<'ctx>(
             builder.build_store(rp, k1).unwrap();
             head
         }
-        None => off,
+        _ => off,
     };
     // One run of the body: `at` is the ring words its add head and its window start at when the canvas runs several
     // times a tick, `None` for the one run of every other region.
@@ -3599,6 +3668,10 @@ pub(in crate::lower) fn emit<'ctx>(
                 }
             },
         );
+    } else if phased {
+        let on = on.expect("a phased region has a flag");
+        let mut run_at_0 = || one_run(Some((c64(0), c64(0))));
+        emit_phased(env, body, rt, (ins, outs), (slot, on), &mut run_at_0);
     } else {
         one_run(None);
     }
@@ -3627,8 +3700,8 @@ pub(in crate::lower) fn emit<'ctx>(
         if !ring_up {
             return;
         }
-    } else if pieces {
-        // Read group by group above.
+    } else if pieces || phased {
+        // Read group by group, or run of the owner by run, above.
     } else {
         // The tick's output: 64 samples of each ring at this tick's slot, read and zeroed.
         for (p, o) in outs.iter().enumerate() {
@@ -3649,6 +3722,89 @@ pub(in crate::lower) fn emit<'ctx>(
         .into_int_value();
     let nxt32 = builder.build_int_truncate(nxt, i32t, "reg.nxt32").unwrap();
     builder.build_store(rt.slot, nxt32).unwrap();
+}
+
+/// One tick of a nested region with a `switch~`'s flag ([`Body::phased`]), block `N` in an owner of block `N'`, stepped
+/// one run of the owner at a time in Pd's own ring addressing. `slot` is the tick count `t` modulo `P = N / N'`, `on`
+/// the flag, `run` one run of the body with its window and its add head at ring word 0.
+///
+/// Owner run `j = (64 / N') t + i` stores its `N'` input samples at word `((j - 1) mod P) N'` (`vinlet_dspprolog`'s
+/// first write position and `vinlet_doprolog`, `src/g_io.c` 198-218, 242-277), runs the body when it is due, and
+/// reads and zeroes `N'` output words at `(j mod P) N'` (`voutlet_doepilog`, 480-493); both ring steps happen whether
+/// or not the region is on. An on after off sets the phase to `t mod P` (`block_float`, `src/d_ugen.c` 263-274); while
+/// on it counts the owner's runs modulo `P`, the body due at 0 (`block_prolog`, 301-321). As a tick is `64 / N'` runs,
+/// that phase agrees with `j mod P` only after some ons: after any other the run falls at a `j` with `j mod P` not 0,
+/// and the words it reads in storage order from 0 are not the oldest first.
+fn emit_phased<'ctx>(
+    env: &TickEnv<'_, 'ctx>,
+    body: &Body,
+    rt: &RegionRt<'ctx>,
+    (ins, outs): (&[PointerValue<'ctx>], &[PointerValue<'ctx>]),
+    (slot, on): (IntValue<'ctx>, IntValue<'ctx>),
+    run: &mut dyn FnMut(),
+) {
+    let (ctx, b) = (env.ctx, env.builder);
+    let (f32t, i32t, i64t) = (ctx.f32_type(), ctx.i32_type(), ctx.i64_type());
+    let (n, owner) = (body.n as u64, body.owner as u64);
+    let (c32, c64) = (|v| i32t.const_int(v, false), |v| i64t.const_int(v, false));
+    let cell = rt.runs.expect("a phased region has a phase cell");
+    let load = |name: &str| b.build_load(i32t, cell, name).unwrap().into_int_value();
+    let select = |c, x: IntValue<'ctx>, y: IntValue<'ctx>, name: &str| {
+        b.build_select(c, x, y, name).unwrap().into_int_value()
+    };
+    let last = load("reg.ph.last");
+    let was = b
+        .build_int_compare(IntPredicate::NE, last, c32(0), "reg.ph.was")
+        .unwrap();
+    let t = b.build_int_truncate(slot, i32t, "reg.ph.t").unwrap();
+    let fresh = b.build_int_add(t, c32(1), "reg.ph.fresh").unwrap();
+    let now = select(was, last, fresh, "reg.ph.cont");
+    b.build_store(cell, select(on, now, c32(0), "reg.ph.now"))
+        .unwrap();
+    let tick = b.build_int_mul(slot, c64(TICK), "reg.ph.off").unwrap();
+    let bytes = c32(owner * 4);
+    let runs = c32(TICK / owner);
+    for_range(ctx, b, env.func, "reg.own", c32(0), runs, &mut |i| {
+        let i = b.build_int_z_extend(i, i64t, "reg.own.i64").unwrap();
+        let at = b.build_int_mul(i, c64(owner), "reg.own.at").unwrap();
+        let j = b.build_int_add(tick, at, "reg.own.j").unwrap();
+        let rd = b.build_and(j, c64(n - 1), "reg.own.rd").unwrap();
+        let wr = b.build_int_add(j, c64(n - owner), "reg.own.wr0").unwrap();
+        let wr = b.build_and(wr, c64(n - 1), "reg.own.wr").unwrap();
+        for (ring, inp) in rt.ins.iter().zip(ins) {
+            let dst = elem(b, f32t, *ring, wr, "reg.own.in");
+            let src = elem(b, f32t, *inp, at, "reg.own.src");
+            b.build_memcpy(dst, 4, src, 4, bytes).unwrap();
+        }
+        // 0 while off, 1 + the phase while on: 1 is a due run.
+        let ph = load("reg.ph");
+        let due = b
+            .build_int_compare(IntPredicate::EQ, ph, c32(1), "reg.own.due")
+            .unwrap();
+        let (go, done) = (
+            ctx.append_basic_block(env.func, "reg.own.run"),
+            ctx.append_basic_block(env.func, "reg.own.done"),
+        );
+        b.build_conditional_branch(due, go, done).unwrap();
+        b.position_at_end(go);
+        run();
+        b.build_unconditional_branch(done).unwrap();
+        b.position_at_end(done);
+        let full = b
+            .build_int_compare(IntPredicate::EQ, ph, c32(n / owner), "reg.ph.full")
+            .unwrap();
+        let next = b.build_int_add(ph, c32(1), "reg.ph.inc").unwrap();
+        let next = select(full, c32(1), next, "reg.ph.next");
+        b.build_store(cell, select(on, next, c32(0), "reg.ph.st"))
+            .unwrap();
+        for (ring, out) in rt.outs.iter().zip(outs) {
+            let src = elem(b, f32t, *ring, rd, "reg.own.out");
+            let dst = elem(b, f32t, *out, at, "reg.own.dst");
+            b.build_memcpy(dst, 4, src, 4, bytes).unwrap();
+            b.build_memset(src, 4, ctx.i8_type().const_zero(), bytes)
+                .unwrap();
+        }
+    });
 }
 
 /// The stores of `body`'s [`TabStore`]s at window sample `s` (an int below `N`) of a run, in the run's last segment: each
