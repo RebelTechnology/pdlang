@@ -1673,8 +1673,8 @@ impl<'a> QSim<'a> {
             return qrange::R::TOP;
         }
         let sim = self.sim_id();
-        let fixed = |c: u32| {
-            let exists = (c as usize) < self.cells.len();
+        let fixed = |c: CellId| {
+            let exists = c.index() < self.cells.len();
             qrange::fixed_memo(sim, c, exists, || self.fixed_cell(c))
         };
         let (r, log) = qrange::ask(self.sim_id(), out, q, self.memo.as_ref(), &fixed);
@@ -1695,8 +1695,9 @@ impl<'a> QSim<'a> {
     /// connected to its left inlet sends only bangs (a float there sets the range), or a binop's right operand when
     /// its right inlet has no connection and everything connected to its left inlet sends only floats or bangs (a
     /// list's element 1 sets it).
-    fn fixed_cell(&self, c: u32) -> Option<qrange::R> {
-        let v = *self.cells.get(c as usize)?;
+    fn fixed_cell(&self, c: CellId) -> Option<qrange::R> {
+        let v = *self.cells.get(c.index())?;
+        let before = c.get().checked_sub(1).map(CellId::new);
         let into0 = |node: NodeId, ok: &dyn Fn(NodeId, OutletIdx) -> bool| {
             self.outlets_into(node, Some(InletIdx::new(1)))
                 .next()
@@ -1707,16 +1708,16 @@ impl<'a> QSim<'a> {
         };
         for (node, x) in &self.cell_of {
             // Only a box whose cell is `c` or `c - 1` can answer: the others are skipped before the node lookup.
-            if *x != CellId::new(c) && (c == 0 || *x != CellId::new(c - 1)) {
+            if *x != c && Some(*x) != before {
                 continue;
             }
             let Ok(n) = self.node(*node) else {
                 continue;
             };
-            if c > 0 && *x == CellId::new(c - 1) && n.name == PD_RANDOM {
+            if Some(*x) == before && n.name == PD_RANDOM {
                 return into0(*node, &|s, o| self.bang_only(s, o)).then(|| qrange::R::k(v));
             }
-            if *x == CellId::new(c) && binop_of(&n.name).is_some() {
+            if *x == c && binop_of(&n.name).is_some() {
                 return into0(*node, &|s, o| self.float_only_deep(s, o, 8))
                     .then(|| qrange::R::k(v));
             }

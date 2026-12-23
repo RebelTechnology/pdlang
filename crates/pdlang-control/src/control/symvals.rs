@@ -1288,7 +1288,7 @@ impl<'a> QSim<'a> {
                     // side matches ([`QSim::pd_case_ne`]).
                     use super::qsim::qrange::{decide_cmp, RQ};
                     use super::BinOp;
-                    let (rv, rc) = (self.rng_v(out, &v), self.rng(out, RQ::Cell(c.untyped())));
+                    let (rv, rc) = (self.rng_v(out, &v), self.rng(out, RQ::Cell(c)));
                     let miss = if is_f {
                         [BinOp::Lt, BinOp::Gt]
                             .iter()
