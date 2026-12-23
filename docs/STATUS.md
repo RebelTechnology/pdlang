@@ -882,7 +882,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | In a `block~ N` canvas below one tick: a plain sub-patch or abstraction (at N), a `block~ M` canvas with M <= N (at M) | PASS |
 | In a `block~ N` canvas below one tick: a `block~ M` canvas with N < M <= 64, once every M / N runs, its `inlet~` M - N samples late | PASS |
 | In a `block~ N` canvas below one tick: a 2^k `block~ M` (M > 64) or `block~ M O` (O 2 or 4, hop >= N): a region, its `inlet~` M - N late | PASS |
-| In a `block~ N` canvas below one tick: a `block~` above 64 not 2^k, a hop below N, a delay line beside it or a late `inlet~`, a `switch~` | refused |
+| In a `block~ N` canvas below one tick: a `switch~` with no size or M <= N: its canvas's runs skipped while off, no latency | PASS |
+| In a `block~ N` canvas below one tick: a 2^k `switch~ M` (M > N): a region at Pd's phase, its `inlet~` M - N late; off then on in one tick keeps the phase | PASS |
+| In a `block~ N` canvas below one tick: a block above N not 2^k, a hop below N, a `switch~ M O`, a delay line beside a region or late `inlet~` | refused |
 | In a `block~ N` canvas below one tick: a `vd~` / `delread4~` sorted after its `delwrite~`, lag `clamp(delay, 1, c_n - N)` | PASS |
 | `fft~` `ifft~` `rfft~` `rifft~` in a `block~ N` canvas below one tick, N >= 4: 64 / N transforms of N points a tick | PASS |
 | `framp~` in a `block~ N` canvas below one tick, N >= 4 (libpd / pdlang): Pd's loop over each run's N points | PASS |
