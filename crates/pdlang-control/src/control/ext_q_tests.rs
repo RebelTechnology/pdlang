@@ -6,9 +6,9 @@
 //! no other test uses the names.
 use super::super::*;
 use super::{
-    box_heaps, else_lb_refusal, ext_boxes, is_ext_call_inlet, is_pd_ext_target, resolve_ext_msg,
-    EXT_CALL_MAX_FLOATS, EXT_ECHO_ARMS_MAX, EXT_PROXY_SHIFT, PD_EXT_ECHO_REFUSAL,
-    PD_EXT_LIST_REFUSAL, PD_EXT_LIST_RUNTIME_REFUSAL, PD_EXT_MSG_REFUSAL,
+    box_heaps, else_lb_refusal, ext_boxes, is_ext_call_inlet, is_pd_ext_target,
+    names_tables_to_read, resolve_ext_msg, EXT_CALL_MAX_FLOATS, EXT_ECHO_ARMS_MAX, EXT_PROXY_SHIFT,
+    PD_EXT_ECHO_REFUSAL, PD_EXT_LIST_REFUSAL, PD_EXT_LIST_RUNTIME_REFUSAL, PD_EXT_MSG_REFUSAL,
     PD_EXT_OUTLET_MADE_REFUSAL, PD_EXT_OUTLET_REFUSAL, PD_EXT_REENTER_REFUSAL,
     PD_EXT_STORED_REFUSAL,
 };
@@ -3135,20 +3135,90 @@ fn pique_list_refuses_a_table_name_only_the_running_patch_knows() {
     );
 }
 
-/// A constant name of a table something writes at run time (a `tabwrite~` filling it at perform time) is refused by
-/// name: the module registers a message's tables once, as constants.
+/// A table one `tabwrite~` of that table alone fills, started by a message, is live; one whose `tabwrite~` no message
+/// reaches never changes and keeps its saved points, also beside a live writer. Both lower.
 #[test]
-fn pique_list_refuses_a_table_written_at_run_time() {
-    let writer = "#X obj 0 0 osc~ 440;\n#X obj 0 0 tabwrite~ pkim;\n#X connect 4 0 5 0;\n";
+fn pique_list_admits_a_table_one_tabwrite_fills() {
+    use super::super::ext::{message_table, MessageTable};
+    let idle = "#X obj 0 0 osc~ 440;\n#X obj 0 0 tabwrite~ pkim;\n#X connect 4 0 5 0;\n";
+    let live = format!("{}#X connect 0 0 5 0;\n", idle);
+    let both = "#X obj 0 0 osc~ 440;\n#X obj 0 0 tabwrite~ pkim;\n#X obj 0 0 tabwrite~ pkim;\n#X connect 4 0 5 0;\n\
+                #X connect 4 0 6 0;\n#X connect 0 0 6 0;\n";
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
-        let e = refusal(&pt(&pique_chain("64 pkre pkim 10", writer), mode));
-        assert!(
-            e.contains("`pique`: atom 2 of the `list` message names the table `pkim`, which `tabwrite~` (node 5) writes at run time: it writes the table; a table a message names is registered once, as constants"),
-            "{:?}: {}",
-            mode,
-            e
-        );
+        for (extra, want) in [
+            (idle, MessageTable::Saved),
+            (live.as_str(), MessageTable::Live),
+            (both, MessageTable::Live),
+        ] {
+            let p = pt(&pique_chain("64 pkre pkim 10", extra), mode);
+            assert_eq!(message_table(&p, "pkim"), want, "{:?} {}", mode, extra);
+            assert_eq!(message_table(&p, "pkre"), MessageTable::Saved);
+            assert_eq!(sym_calls_of(&queue(&p).expect("lowers")).len(), 1);
+        }
     }
+}
+
+/// A constant name of a table whose writer no lookup can follow is refused by name: a second `tabwrite~`, one a `set`
+/// re-targets away from the table or points at it, one of two tables, a message to the table.
+#[test]
+fn pique_list_refuses_a_table_no_single_tabwrite_fills() {
+    let head = "#X obj 0 0 osc~ 440;\n";
+    let sig = "#X connect 4 0 5 0;\n#X connect 0 0 5 0;\n";
+    let cases = [
+        (
+            format!("{head}#X obj 0 0 tabwrite~ pkim;\n#X obj 0 0 tabwrite~ pkim;\n{sig}#X connect 0 0 6 0;\n"),
+            "`tabwrite~` (node 6) writes at run time: it writes the table, a second writer",
+        ),
+        (
+            format!("{head}#X obj 0 0 tabwrite~ pkim;\n#X msg 0 0 set pkre;\n{sig}#X connect 0 0 6 0;\n#X connect 6 0 5 0;\n"),
+            // atom 1 is checked first: the `set` points the box at `pkre`
+            "names the table `pkre`, which `tabwrite~` (node 5) writes at run time: a `set` message points it at the table",
+        ),
+        (
+            format!("{head}#X obj 0 0 tabwrite~ pkim;\n#X msg 0 0 set other;\n{sig}#X connect 0 0 6 0;\n#X connect 6 0 5 0;\n#X obj 0 0 table other 8;\n"),
+            "names the table `pkim`, which `tabwrite~` (node 5) writes at run time: a `set` message re-targets it",
+        ),
+        (
+            format!("{head}#X obj 0 0 tabwrite~ other;\n#X msg 0 0 set pkim;\n{sig}#X connect 0 0 6 0;\n#X connect 6 0 5 0;\n#X obj 0 0 table other 8;\n"),
+            "names the table `pkim`, which `tabwrite~` (node 5) writes at run time: a `set` message points it at the table",
+        ),
+        (
+            format!("{head}#X obj 0 0 tabwrite~ pkim other;\n{sig}#X obj 0 0 table other 8;\n"),
+            "`tabwrite~` (node 5) writes at run time: it writes the table;",
+        ),
+        (
+            format!("{head}#X obj 0 0 tabwrite~ pkim;\n#X msg 0 0 \\; pkim const 0;\n{sig}#X connect 0 0 6 0;\n"),
+            // the box's `;` part is a send of the desugared patch
+            "writes at run time: it sends messages to the table, a second writer",
+        ),
+    ];
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        for (extra, want) in &cases {
+            let e = refusal(&pt(&pique_chain("64 pkre pkim 10", extra), mode));
+            assert!(e.contains(want), "{:?} want {}: {}", mode, want, e);
+            assert!(
+                e.contains("a table a message names may have one writer, a `tabwrite~` of that table alone"),
+                "{}",
+                e
+            );
+        }
+    }
+}
+
+/// Only a message box whose every wire enters the first inlet of a class that reads the tables a message names, and
+/// that sends nothing past a `;`, hands its names over to be read.
+#[test]
+fn a_box_that_hands_names_to_pique_alone_reads_their_tables() {
+    let node =
+        |p: &Patch| names_tables_to_read(p, p.node(NodeId::from_untyped(1)).expect("the box"));
+    let mode = CompatMode::Libpd;
+    assert!(node(&pt(&pique_chain("64 pkre pkim 10", ""), mode)));
+    assert!(!node(&pt(
+        &pique_chain("64 pkre pkim 10 \\; pkre const 0", ""),
+        mode
+    )));
+    let print = "#X obj 0 0 print;\n#X connect 1 0 4 0;\n";
+    assert!(!node(&pt(&pique_chain("64 pkre pkim 10", print), mode)));
 }
 
 /// Answers a symbol call: records each call's floats and names and sends pique's one-peak list.

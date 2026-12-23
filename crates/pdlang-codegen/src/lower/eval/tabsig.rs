@@ -1920,6 +1920,9 @@ fn writer_of_fill(
                 if matches!(n.body.first().map(|s| s.as_str()), Some("symbol")) {
                     continue;
                 }
+                if pdlang_control::control::names_tables_to_read(patch, n) {
+                    continue;
+                }
                 let mut after_semi = false;
                 for t in &n.body {
                     let w = t.trim_end_matches(['\\', ',', ';']);

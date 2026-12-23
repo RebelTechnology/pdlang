@@ -20,7 +20,8 @@
 #    interned in the block's table (externals/test_extrt_atoms.c, pdlang_ext_new_atoms). A method call's float and
 #    symbol atoms (pdlang_ext_call_fs) reach Pd's own pique (externals/src/pd/pique.c) on two registered tables, which
 #    prints Pd's two lines for `64 pkre pkim 10`, posts Pd's error for a missing table, and gets the empty symbol for
-#    a name past a full table, with the table's post (externals/test_extrt_callsym.c). A method call whose hook gets
+#    a name past a full table, with the table's post (externals/test_extrt_callsym.c). A table the patch writes at run
+#    time (pdlang_ext_table_live) gives a lookup its cells of that moment (externals/test_extrt_tablelive.c). A method call whose hook gets
 #    each message's selector (pdlang_ext_call_a) hands it float2bits' messages, `mantissa` 23 floats and the rest, and a
 #    float call nested in that hook keeps its own (externals/test_extrt_callsel.c). The native runtime's qrsqrt
 #    and qsqrt, which keep no table, give the bits of Pd's src/d_math.c (externals/test_extrt_qrsqrt.c). Pd's FFT entry points
@@ -160,6 +161,12 @@ tail -n 1 "$w/test_extrt_atoms.log"
   || { grep -v '^ok' "$w/test_extrt_callsym.log"; fail "a method call's symbol atoms do not reach pique as Pd's, or a name past a full table is not the empty symbol with one post ($w/test_extrt_callsym.log)"; }
 tail -n 1 "$w/test_extrt_callsym.log"
 ok "pdlang_ext_call_fs hands pique 64 pkre pkim 10 with its names interned: Pd's two PK lines, Pd's post for a missing table, the float-only call unchanged, a name past a full table &s_ with one post (externals/test_extrt_callsym.c)"
+"${CC:-cc}" -O1 -I "$ext/include" -o "$w/test_extrt_tablelive" "$ext/test_extrt_tablelive.c" -lm \
+  > "$w/test_extrt_tablelive.cc.log" 2>&1 || { cat "$w/test_extrt_tablelive.cc.log"; fail "externals/test_extrt_tablelive.c does not compile"; }
+"$w/test_extrt_tablelive" > "$w/test_extrt_tablelive.log" 2>&1 \
+  || { grep -v '^ok' "$w/test_extrt_tablelive.log"; fail "a class's lookup of a table the patch writes does not read its cells of that moment ($w/test_extrt_tablelive.log)"; }
+tail -n 1 "$w/test_extrt_tablelive.log"
+ok "a table registered by pdlang_ext_table_live reads the cells as they stand at each lookup, per block, in the pool bytes of a saved one (externals/test_extrt_tablelive.c)"
 "${CC:-cc}" -O1 -I "$ext/include" -o "$w/test_extrt_callsel" "$ext/test_extrt_callsel.c" -lm \
   > "$w/test_extrt_callsel.cc.log" 2>&1 || { cat "$w/test_extrt_callsel.cc.log"; fail "externals/test_extrt_callsel.c does not compile"; }
 "$w/test_extrt_callsel" > "$w/test_extrt_callsel.log" 2>&1 \

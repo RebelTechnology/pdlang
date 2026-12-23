@@ -1092,10 +1092,13 @@ t_symbol *gensym(const char *s)
 /* The tables a patch's externals reach by name (`pd_findbyclass(name, garray_class)`, then `garray_getfloatwords`):
  * one `t_garray` per table the module registers at init (pdlang_ext_table), bound to its name's symbol in the ctx's
  * symbol table, so the binding is the ctx's own. Its words are the module's f32 cells where a `t_word` is a float
- * (wasm32, thumbv7em), else a `t_word` copy of them made at registration. Both the record and the copy come from the
- * object pool, which the compiler sizes for them (`ExtClass::table_obj_bytes`, crates/pdlang-control/src/control/ext.rs).
+ * (wasm32, thumbv7em), else a `t_word` copy of them made at registration. A table the patch writes at run time
+ * (pdlang_ext_table_live) keeps its cells in `g_live` where there is a copy, and garray_getfloatwords refreshes the
+ * copy from them: a class sees the cells as they stand at its lookup, and what it stores in the words is lost. Both the
+ * record and the copy come from the object pool, which the compiler sizes for them (`ExtClass::table_obj_bytes`,
+ * crates/pdlang-control/src/control/ext.rs).
  * No table is resized and there is no GUI, so `garray_usedindsp` and `garray_redraw` do nothing. */
-struct _garray { t_pd g_pd; t_word *g_vec; int g_n; };
+struct _garray { t_pd g_pd; t_word *g_vec; int g_n; const float *g_live; };
 static t_class garray_class_rec = {&s_, 0, 0, sizeof(struct _garray), CLASS_NOINLET, {0}, 0, 0, 0, {0}, 0};
 t_class *garray_class = &garray_class_rec;
 
@@ -1113,6 +1116,8 @@ t_pd *pd_findbyclass(t_symbol *s, const t_class *c)
 }
 int garray_getfloatwords(t_garray *x, int *size, t_word **vec)
 {
+    int k;
+    if (x->g_live) for (k = 0; k < x->g_n; k++) x->g_vec[k].w_float = x->g_live[k];
     *size = x->g_n;
     *vec = x->g_vec;
     return 1;
@@ -1128,9 +1133,10 @@ static int is_builtin(const t_symbol *s)
         if (builtin[i] == s) return 1;
     return 0;
 }
-/* the table `name` of `n` points, its f32 cells at `cells`, registered in the current state: 1, or 0 (one post) when
- * the object pool cannot hold its record and words or its name cannot be interned */
-static int add_table(const char *name, const float *cells, int n)
+/* the table `name` of `n` points, its f32 cells at `cells` (`live`: the patch writes them at run time), registered in
+ * the current state: 1, or 0 (one post) when the object pool cannot hold its record and words or its name cannot be
+ * interned */
+static int add_table(const char *name, const float *cells, int n, int live)
 {
     int k;
     size_t rec = (sizeof(struct _garray) + UNIT - 1) & ~(size_t)(UNIT - 1), words = 0;
@@ -1148,6 +1154,7 @@ static int add_table(const char *name, const float *cells, int n)
     S.obj_top += rec;
     g->g_pd = garray_class;
     g->g_n = n;
+    g->g_live = live && words ? cells : 0;
     if (words) {
         g->g_vec = (t_word *)(S.objpool + S.obj_top);
         S.obj_top += words;
@@ -1163,7 +1170,16 @@ int pdlang_ext_table(BLOCK_ARG const char *name, const float *cells, int n)
 {
     int r = 0;
     ENTER;
-    if (!REFUSED) r = add_table(name, cells, n);
+    if (!REFUSED) r = add_table(name, cells, n, 0);
+    LEAVE;
+    return r;
+}
+/* the same for a table the patch writes at run time: `cells` are its own cells, which a lookup of its words reads */
+int pdlang_ext_table_live(BLOCK_ARG const char *name, const float *cells, int n)
+{
+    int r = 0;
+    ENTER;
+    if (!REFUSED) r = add_table(name, cells, n, 1);
     LEAVE;
     return r;
 }

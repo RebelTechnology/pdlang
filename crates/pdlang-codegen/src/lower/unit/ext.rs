@@ -755,9 +755,11 @@ fn host_entries<'ctx>(
 
 /// The patch whose external boxes [`emit_init`] makes, and its run-time queue plan, whose method calls size their heaps.
 #[derive(Clone, Copy)]
-pub(in crate::lower) struct ExtSource<'a> {
+pub(in crate::lower) struct ExtSource<'a, 'ctx> {
     pub(in crate::lower) patch: &'a Patch,
     pub(in crate::lower) queue: Option<&'a pdlang_control::control::QueuePlan>,
+    /// Per `tabwrite~` of the patch, its table's name and the pointer to its cells (first point).
+    pub(in crate::lower) written: &'a [(String, inkwell::values::PointerValue<'ctx>)],
 }
 
 /// The warning of a box (`class` as the box names it, node `node`) of a class that can allocate when a message
@@ -796,7 +798,7 @@ pub(in crate::lower) fn emit_init<'ctx>(
     builder: &Builder<'ctx>,
     st: &StateAlloc<'ctx>,
     sr: FloatValue<'ctx>,
-    src: ExtSource,
+    src: ExtSource<'_, 'ctx>,
     units: Option<(&UnitPlan, &DelayRt<'ctx>)>,
 ) -> Result<(), Diag> {
     let patch = src.patch;
@@ -960,14 +962,36 @@ pub(in crate::lower) fn emit_init<'ctx>(
             return;
         }
         let f32t = ctx.f32_type();
-        let table = host(
-            "pdlang_ext_table",
-            i32t.fn_type(&[ptr.into(), ptr.into(), ptr.into(), i32t.into()], false),
-        );
+        let entry = |name: &str| {
+            host(
+                name,
+                i32t.fn_type(&[ptr.into(), ptr.into(), ptr.into(), i32t.into()], false),
+            )
+        };
         for (k, t) in tables.iter().enumerate() {
             if t.before != before {
                 continue;
             }
+            if let Some((_, cells)) = src.written.iter().find(|(n, _)| *n == t.name) {
+                let text = builder
+                    .build_global_string_ptr(&t.name, &format!("ext.table{}.name", k))
+                    .unwrap()
+                    .as_pointer_value();
+                builder
+                    .build_call(
+                        entry("pdlang_ext_table_live"),
+                        &[
+                            block.into(),
+                            text.into(),
+                            (*cells).into(),
+                            i32t.const_int(t.points.len() as u64, false).into(),
+                        ],
+                        "ext.table",
+                    )
+                    .unwrap();
+                continue;
+            }
+            let table = entry("pdlang_ext_table");
             let (name, points) = (&t.name, &t.points);
             let vals: Vec<FloatValue> =
                 points.iter().map(|v| f32t.const_float(*v as f64)).collect();

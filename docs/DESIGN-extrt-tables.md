@@ -199,7 +199,12 @@ cyclone `play~` (patch topology), `funbuff` (files, binbuf).
 - The 64-bit layout: decided for E-T1, a constant table is a `t_word` copy on a 64-bit host (no queue cells), made by
   the runtime from the module's f32 cells into its object pool at `pdlang_ext_table`. E-T2
   either lays a written table's cells at the `t_word` stride or keeps a mirror the queue writes beside the cells; which
-  costs less in the queue's emitted code is not measured, and on a 32-bit target neither is needed.
+  costs less in the queue's emitted code is not measured, and on a 32-bit target neither is needed. A table a
+  `tabwrite~` fills and a message names (Pd's `pique`, docs/DESIGN-extra-bonk-pique.md 5.5 P3) takes a third way, built:
+  `pdlang_ext_table_live` keeps the pointer to the table's own cells and `garray_getfloatwords` refreshes the `t_word`
+  copy from them at each lookup, so the writer's code does not change and the lookup costs a pass over the table. It
+  serves a reader that looks its table up at each message; a class that keeps the words from its creation or its `dsp`
+  and reads them at perform time (E-T1's) would see the copy of that lookup, so its written tables stay refused.
 - Load order, answered: Pd creates boxes in file order, a sub-patch's and an abstraction's where it stands, and binds
   an `#X array`'s name when it reads that record, so a `new` lookup of a table defined later in the file misses there
   (`tabreader~` and `tabreader` post `no such array` through `buffer.c`'s complaining lookup; `conv.filt~` looks up
