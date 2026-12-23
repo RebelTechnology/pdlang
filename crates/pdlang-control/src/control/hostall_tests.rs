@@ -69,17 +69,20 @@ fn sent_and_unsent_host_receivers() {
     assert_eq!(
         plain_host_recvs_all(&p),
         vec![
-            (2, "a".to_string(), true),
-            (4, "b".to_string(), false),
-            (7, "c".to_string(), false),
-            (10, "d".to_string(), true)
+            (NodeId::new(2), "a".to_string(), true),
+            (NodeId::new(4), "b".to_string(), false),
+            (NodeId::new(7), "c".to_string(), false),
+            (NodeId::new(10), "d".to_string(), true)
         ]
     );
     // a `list store` makes "no sender" unproven for the unsent names; a name that HAS a sender needs no proof
     let p = pp("#X obj 0 0 list store;\n#X obj 0 0 loadbang;\n#X obj 0 0 s a;\n#X obj 0 0 r a;\n#X obj 0 0 print;\n\
                 #X obj 0 0 r b;\n#X obj 0 0 print;\n\
                 #X connect 1 0 2 0;\n#X connect 3 0 4 0;\n#X connect 5 0 6 0;\n");
-    assert_eq!(plain_host_recvs_all(&p), vec![(3, "a".to_string(), true)]);
+    assert_eq!(
+        plain_host_recvs_all(&p),
+        vec![(NodeId::new(3), "a".to_string(), true)]
+    );
 }
 
 /// hvcc rejects a connection into the right inlet of `s` (HA05): such a patch has no host receivers, the queue never takes it
@@ -108,7 +111,10 @@ const NAMELESS_S: &str = "#X obj 0 0 r pin;\n#X obj 0 0 metro 100;\n#X msg 0 0 s
 /// receivers there, so the queue refuses the patch's receives as runtime input.
 #[test]
 fn a_nameless_send_keeps_the_sent_receives_host_receivers_in_the_pd_modes() {
-    let sent = vec![(0, "pin".to_string(), true), (12, "q".to_string(), true)];
+    let sent = vec![
+        (NodeId::new(0), "pin".to_string(), true),
+        (NodeId::new(12), "q".to_string(), true),
+    ];
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
         let mut p = pp(NAMELESS_S);
         p.compat = mode;
@@ -155,7 +161,7 @@ fn a_remote_sender_keeps_the_static_plan_and_is_named() {
     assert!(p.queue.is_none());
     assert_eq!(p.no_host_input.len(), 1, "{:?}", p.no_host_input);
     let (i, name, cause) = &p.no_host_input[0];
-    assert_eq!((*i, name.as_str()), (3, "hostN"));
+    assert_eq!((*i, name.as_str()), (NodeId::new(3), "hostN"));
     assert!(
         cause
             .text()
