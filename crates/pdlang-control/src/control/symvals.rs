@@ -340,7 +340,7 @@ pub(crate) fn pd_no_bang_box_q(
     src: NodeId,
     dst: &Node,
     inlet: InletIdx,
-) -> Option<(usize, &'static str)> {
+) -> Option<(NodeId, &'static str)> {
     if dst.kind == NodeKind::Object {
         if let Some((_, c)) = PD_NO_BANG_QUEUE_CLASSES
             .iter()
@@ -348,7 +348,7 @@ pub(crate) fn pd_no_bang_box_q(
         {
             let org = origin.get(&dst.index).map_or(dst.index, |o| o.0);
             let inside = origin.get(&src).is_some_and(|(o, _)| *o == org);
-            return (inlet == InletIdx::new(0) && !inside).then_some((org.untyped(), *c));
+            return (inlet == InletIdx::new(0) && !inside).then_some((org, *c));
         }
     }
     let (org, class, entry) = match origin.get(&dst.index) {
@@ -362,7 +362,7 @@ pub(crate) fn pd_no_bang_box_q(
     super::sim::PD_NO_BANG_CLASSES
         .iter()
         .find(|(c, e)| *c == class && *e == entry)
-        .map(|(c, _)| (org.untyped(), *c))
+        .map(|(c, _)| (org, *c))
 }
 
 /// The words of Pd's `pd_defaultanything` post (src/m_class.c) for a bang into a box of `class`.

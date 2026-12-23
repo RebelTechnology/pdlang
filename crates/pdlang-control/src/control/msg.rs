@@ -1400,7 +1400,7 @@ pub(crate) fn pd_makenote_method(
     dst_name: &str,
     inlet: InletIdx,
     sel: Option<&str>,
-) -> Option<(usize, &'static str)> {
+) -> Option<(NodeId, &'static str)> {
     let (org, class) = origin.get(&dst)?;
     if class != "makenote"
         || inlet != InletIdx::new(0)
@@ -1410,8 +1410,8 @@ pub(crate) fn pd_makenote_method(
         return None;
     }
     match sel? {
-        "stop" => Some(((*org).untyped(), "flush")),
-        "clear" => Some(((*org).untyped(), "clear")),
+        "stop" => Some((*org, "flush")),
+        "clear" => Some((*org, "clear")),
         _ => None,
     }
 }

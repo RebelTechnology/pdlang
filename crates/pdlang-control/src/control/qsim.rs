@@ -2475,7 +2475,7 @@ impl<'a> QSim<'a> {
             }
             _ => None,
         };
-        let mut posted: Vec<usize> = Vec::new();
+        let mut posted: Vec<NodeId> = Vec::new();
         for (d, di) in dsts {
             if bang {
                 let hit = pd_no_bang_box_q(&self.origin, src, self.node(d)?, di);
@@ -2497,10 +2497,7 @@ impl<'a> QSim<'a> {
                     posted.push(org);
                     let dl = self.p.nodes.iter().find(|x| {
                         self.delay_of.contains_key(&x.index)
-                            && self
-                                .origin
-                                .get(&x.index)
-                                .is_some_and(|o| o.0 == NodeId::from_untyped(org))
+                            && self.origin.get(&x.index).is_some_and(|o| o.0 == org)
                     });
                     let dl =
                         dl.ok_or_else(|| cerr::<Diag>(dn, "makenote without its pipe (internal)"))?;
