@@ -181,6 +181,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `scale` | a float or bang mapped between two ranges (five right inlets), out as a list of 1, cyclone's C via --ext-path | subset | pd only | pd only |
 | `onebang` | one bang, left when open, right when closed; a constant symbol or anything message too, cyclone's C via --ext-path | subset | pd only | pd only |
 | `listfunnel` | each atom out as a list [index atom], constant names sent on as constants, cyclone's C via --ext-path | subset | pd only | pd only |
+| `break` | a message cut before each name its creation symbol starts, each part sent on, ELSE's C via --ext-path | subset | pd only | pd only |
 | `bang`/`b` | bang | full | trace | trace |
 | `timer` | elapsed time | subset | trace | trace |
 | `metro` | periodic bang | subset | trace | trace |

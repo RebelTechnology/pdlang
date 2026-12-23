@@ -3272,6 +3272,23 @@ row, `EXTRT_ABI` 4.
    tests: `echoparts`' parse and format, the ten part arms of `-a 1 2 -b x 3 -c` (by IR), the two routes, a float call's
    IR unchanged.
 
+   **Step 3 B built for `break`.** As designed, with these changes. *The outlet's token:* given the vectors `x` and
+   `xy`, `break`'s outlet would no longer measure `c:list1` but `c:anything`, for `[break x]` sends the bare selector
+   `x` for `symbol x`, a message of no atom. The token of an `echoparts` outlet is read for a float call alone, whose
+   one part is that float, so `list_outlets` keeps it `c:list1` for an outlet of the line. *The outlets:* each outlet
+   is measured by itself; one that sends a message that is no part is left out of the line, with the note naming the
+   message, and with none left no line is written. *One line or the other:* a class a manifest lists under both
+   `outshapes` and `echoparts` is refused by the generator, beside the reader's refusal of an outlet in both lines.
+   *The routes:* `default_any_call` (`control/ext_q.rs`) holds them all, behind the class admitting a name at atom 0 of
+   its `anything` slot and having no `list` method: a bang goes under `bang` only where there is no `bang` method; the
+   empty list to the bang method where there is one, else under `list`; a list of one name to the `symbol` method where
+   there is one (`pd_defaultlist`'s order), else under `list`; a longer list under `list`, each name at an atom the slot
+   admits. A class with an echoed selector (`symbol2any`'s `(s)`) does not take them: its names go through
+   `echo_name_admitted`. *The arms:* parts that differ only in their floats are one arm, which binds them, so the 64 are
+   distinct parts; an arm of floats alone holds no `syms`. A message through a proxy inlet, which is no method of the
+   box's class, keeps the token's arm. `control/queue.rs`, `build_queue.rs`, `bounds.rs`, `qsim.rs` and
+   `lower/queue_gen/ext.rs` are as A left them: a part's arm is a selector and names, which they take already.
+
    What stays refused after both: a run-time symbol into either class (the run-time symbol pool, DESIGN-symbols.md S6),
    a call needing more than 64 arms on an outlet, and the census's other echo classes (`delace`, `unmerge`,
    `routeall`, `listspread`'s symbols, `changed`, `hot`, `routetype`), each lifted by its own manifest lines on A's `*`
