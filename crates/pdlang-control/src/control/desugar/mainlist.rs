@@ -636,6 +636,11 @@ fn word_to(d: &Node, w: &str) -> WordTo {
         ("metro", "stop") => WordTo::Box("stop"),
         ("metro", "tempo") => WordTo::Again("tempo"),
         ("int", "send") => WordTo::Again("send"),
+        // The box's lowering takes no method beside floats, and refuses one from a `list` by name.
+        ("expr~" | "fexpr~", _) if main_methods(d).contains(&w) => {
+            let m = main_methods(d).iter().find(|m| **m == w);
+            WordTo::Again(m.expect("a method of the class"))
+        }
         // The comparisons' own lowering takes or refuses a selector.
         (c, _) if crate::cyclone_classes::is_cyclone_comparison(c) => WordTo::Edge,
         ("lop~" | "hip~" | "bp~" | "vcf~", "clear") => WordTo::Box("clear"),
@@ -799,8 +804,10 @@ pub fn spread_lists(patch: &Patch, inlets: &dyn Fn(&Node) -> Option<usize>) -> P
         let d = patch.node(e.dst_node).expect("edge target exists");
         let mut words: BTreeSet<&str> = sent.words();
         if sent.unknown {
-            // `metro`'s `tempo` is not lowered: a box for a word that may never come would refuse the patch.
-            words.extend(main_methods(d).iter().filter(|w| **w != "tempo"));
+            // `metro`'s `tempo` and `fexpr~`'s methods are not lowered: a box for a word that may never come would
+            // refuse the patch.
+            let lowered = |w: &&&str| !matches!(word_to(d, w), WordTo::Again(m) if m != "send");
+            words.extend(main_methods(d).iter().filter(lowered));
         }
         // The `unpack` sends nothing for a bang. A signal class has no bang method and changes nothing either.
         if ctl_class(d).is_some() && (sent.unknown || sent.has_bang()) {

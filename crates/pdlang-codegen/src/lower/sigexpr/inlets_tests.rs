@@ -209,6 +209,20 @@ fn a_list_into_the_main_inlet_is_spread_over_the_boxs_inlets() {
     }
 }
 
+/// The method reaches the `fexpr~` from a `list trim`, which its lowering refuses by name, so the message is not lost.
+#[test]
+fn a_method_beside_a_list_is_not_taken_as_a_float() {
+    for msg in ["stop", "set 1", "clear"] {
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            let msg = format!("{msg} \\, 0.3 0.25");
+            let q = pd_sig_expr_inlets(&list_into(&msg, "fexpr~ \\$x1 + \\$f2 + \\$y1", mode));
+            let into = q.edges.iter().filter(|e| e.dst_node == NodeId::new(2));
+            let mut names = into.filter_map(|e| q.node(e.src_node).map(|n| n.name.as_str()));
+            assert!(names.any(|n| n == "list"), "{mode:?} {msg}");
+        }
+    }
+}
+
 #[test]
 fn a_symbol_atom_of_a_list_posts_the_type_of_its_inlet() {
     for (b, ty) in [

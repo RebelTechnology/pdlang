@@ -277,3 +277,169 @@ p387_x_apright-libpd p387_x_apright-pdlang:
 
 p387_x_packs-libpd p387_x_packs-pdlang:
 	refused $@ $^ 'a run-time symbol (a `symbol` box'
+
+# The same rule for `expr~`, `fexpr~` and the control classes without a list method (`swap`, `int`, `moses`, `metro`):
+# `p388_c_`: one row per class, from a message box; `p388_s_`: one per source, a list `1 60` into `expr~`, `swap`, `int`,
+# `moses` and `metro` at once; `p388_e_`: the edges; `p388_x_`: refused.
+
+# `expr~` and `fexpr~`: two and three inlets, a signal inlet (`$v2`, `$x2`) and a float inlet (`$f2`).
+p388_c_expr-libpd p388_c_expr-pdlang: golden/libpd/p388_c_expr.out
+	exact $@ $^
+	trace $@ $^
+
+p388_c_expr3-libpd p388_c_expr3-pdlang: golden/libpd/p388_c_expr3.out
+	exact $@ $^
+	trace $@ $^
+
+p388_c_fexpr-libpd p388_c_fexpr-pdlang: golden/libpd/p388_c_fexpr.out
+	exact $@ $^
+	trace $@ $^
+
+p388_c_fexprx-libpd p388_c_fexprx-pdlang: golden/libpd/p388_c_fexprx.out
+	exact $@ $^
+	trace $@ $^
+
+# `swap` / `fswap` (the right value), `int` / `i` (the first float is sent), `moses` (the split point) and `metro` (the
+# interval).
+p388_c_swap-libpd p388_c_swap-pdlang: golden/libpd/p388_c_swap.out
+	exact $@ $^
+	trace $@ $^
+
+p388_c_fswap-libpd p388_c_fswap-pdlang: golden/libpd/p388_c_fswap.out
+	exact $@ $^
+	trace $@ $^
+
+p388_c_int-libpd p388_c_int-pdlang: golden/libpd/p388_c_int.out
+	exact $@ $^
+	trace $@ $^
+
+p388_c_i-libpd p388_c_i-pdlang: golden/libpd/p388_c_i.out
+	exact $@ $^
+	trace $@ $^
+
+p388_c_moses-libpd p388_c_moses-pdlang: golden/libpd/p388_c_moses.out
+	exact $@ $^
+	trace $@ $^
+
+p388_c_metro-libpd p388_c_metro-pdlang: golden/libpd/p388_c_metro.out
+	exact $@ $^
+	trace $@ $^
+
+# A message box, a `;` message and its receive, `s` and `r`, `t l`, `t a`, `list`, `spigot`, `pack`, and a message box
+# `loadbang` fires.
+p388_s_msg-libpd p388_s_msg-pdlang: golden/libpd/p388_s_msg.out
+	exact $@ $^
+	trace $@ $^
+
+p388_s_semi-libpd p388_s_semi-pdlang: golden/libpd/p388_s_semi.out
+	exact $@ $^
+	trace $@ $^
+
+p388_s_sendr-libpd p388_s_sendr-pdlang: golden/libpd/p388_s_sendr.out
+	exact $@ $^
+	trace $@ $^
+
+p388_s_trigl-libpd p388_s_trigl-pdlang: golden/libpd/p388_s_trigl.out
+	exact $@ $^
+	trace $@ $^
+
+p388_s_triga-libpd p388_s_triga-pdlang: golden/libpd/p388_s_triga.out
+	exact $@ $^
+	trace $@ $^
+
+p388_s_list-libpd p388_s_list-pdlang: golden/libpd/p388_s_list.out
+	exact $@ $^
+	trace $@ $^
+
+p388_s_gate-libpd p388_s_gate-pdlang: golden/libpd/p388_s_gate.out
+	exact $@ $^
+	trace $@ $^
+
+p388_s_pack-libpd p388_s_pack-pdlang: golden/libpd/p388_s_pack.out
+	exact $@ $^
+	trace $@ $^
+
+p388_s_load-libpd p388_s_load-pdlang: golden/libpd/p388_s_load.out
+	exact $@ $^
+	trace $@ $^
+
+# A bang beside the list calls the class's bang: `[0 100, bang(` into `metro`, `[1 2 3, bang, 5(` into `swap`, `int` from
+# one box and through one `[t a]`, and into `swap` from another sender of the receive's name. `moses` has none and posts.
+p388_e_bangbox-libpd p388_e_bangbox-pdlang: golden/libpd/p388_e_bangbox.out
+	exact $@ $^
+	trace $@ $^
+
+p388_e_swap3-libpd p388_e_swap3-pdlang: golden/libpd/p388_e_swap3.out
+	exact $@ $^
+	trace $@ $^
+
+p388_e_intset-libpd p388_e_intset-pdlang: golden/libpd/p388_e_intset.out
+	exact $@ $^
+	trace $@ $^
+
+p388_e_intbang-libpd p388_e_intbang-pdlang: golden/libpd/p388_e_intbang.out
+	exact $@ $^
+	trace $@ $^
+
+p388_e_name-libpd p388_e_name-pdlang: golden/libpd/p388_e_name.out
+	exact $@ $^
+	trace $@ $^
+
+p388_e_mosbang-libpd p388_e_mosbang-pdlang: golden/libpd/p388_e_mosbang.out
+	exact $@ $^
+	trace $@ $^
+
+# A method beside the list: `metro`'s `stop` (in one box with the list, whose new interval counts from its first bang,
+# and through a `[t a]`) and `ft1`, `int`'s `send`. A list that `route` passes on into `moses`.
+p388_e_stopbox-libpd p388_e_stopbox-pdlang: golden/libpd/p388_e_stopbox.out
+	exact $@ $^
+	trace $@ $^
+
+p388_e_stop-libpd p388_e_stop-pdlang: golden/libpd/p388_e_stop.out
+	exact $@ $^
+	trace $@ $^
+
+p388_e_ft1-libpd p388_e_ft1-pdlang: golden/libpd/p388_e_ft1.out
+	exact $@ $^
+	trace $@ $^
+
+p388_e_intsend-libpd p388_e_intsend-pdlang: golden/libpd/p388_e_intsend.out
+	exact $@ $^
+	trace $@ $^
+
+p388_e_mosroute-libpd p388_e_mosroute-pdlang: golden/libpd/p388_e_mosroute.out
+	exact $@ $^
+	trace $@ $^
+
+# A word without a method and a symbol atom: Pd's console lines are in the trace.
+p388_e_word-libpd p388_e_word-pdlang: golden/libpd/p388_e_word.out
+	exact $@ $^
+	trace $@ $^
+
+p388_e_sym-libpd p388_e_sym-pdlang: golden/libpd/p388_e_sym.out
+	exact $@ $^
+	trace $@ $^
+
+p388_e_exprword-libpd p388_e_exprword-pdlang: golden/libpd/p388_e_exprword.out
+	exact $@ $^
+	trace $@ $^
+
+p388_e_exprsym-libpd p388_e_exprsym-pdlang: golden/libpd/p388_e_exprsym.out
+	exact $@ $^
+	trace $@ $^
+
+# A signal on `expr~`'s main inlet: Pd does not read the list's first float there.
+p388_e_exprsig-libpd p388_e_exprsig-pdlang: golden/libpd/p388_e_exprsig.out
+	exact $@ $^
+	trace $@ $^
+
+# Refused by name: `metro`'s `tempo` beside a list, and `fexpr~`'s `set` and a list from one message box, straight and
+# through a `[t a]`.
+p388_x_tempo-libpd p388_x_tempo-pdlang:
+	refused $@ $^ 'a `tempo` message (Pd'\''s run-time time units, `clock_setunit`) is not supported in libpd / pdlang mode'
+
+p388_x_fexprset-libpd p388_x_fexprset-pdlang:
+	refused $@ $^ '`fexpr~` (object 4): a message connection into inlet 0'
+
+p388_x_fexprta-libpd p388_x_fexprta-pdlang:
+	refused $@ $^ '`fexpr~` (object 4): a message connection into inlet 0'
