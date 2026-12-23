@@ -1447,9 +1447,10 @@ pub(crate) fn table_atoms_refusal(
 /// with no method for it goes to Pd's `obj_list`; `None` for a proxy class, where such a list is refused. With
 /// `long_list`, a list of two or more floats into a `list` method is refused ([`PD_EXT_LONG_LIST_REFUSAL`]). A constant
 /// symbol among the message's arguments is a name of the call where `sym_atoms` of the method it calls holds its atom
-/// (0 the first argument) and every argument reaches the method; any other symbol keeps [`PD_EXT_MSG_REFUSAL`]. A
-/// constant name into the `symbol` or `anything` slot is [`slot_symbol_call`]'s, a bang or a list Pd's defaults hand
-/// the `anything` method [`default_any_call`]'s.
+/// (0 the first argument) and every argument reaches the method; a word no method takes is `None`, Pd's
+/// `no method for` post, with names after it too; any other symbol keeps [`PD_EXT_MSG_REFUSAL`]. A constant name into
+/// the `symbol` or `anything` slot is [`slot_symbol_call`]'s, a bang or a list Pd's defaults hand the `anything` method
+/// [`default_any_call`]'s.
 fn resolve_in(
     methods: &[String],
     obj_list: Option<usize>,
@@ -1482,9 +1483,15 @@ fn resolve_in(
     if syms.is_empty() {
         return Ok(resolve_floats(methods, obj_list, long_list, msg)?.map(|(m, fs)| (m, fs, syms)));
     }
+    // Pd's own selectors with a name after them have other posts than a word's: a list led by a name is
+    // `no method for 'symbol'`, `float a` and `pointer a` are `Bad arguments for message`
+    let word = matches!(msg.first(), Some(QAtom::Sym(s)) if s != "pointer" && !SLOTS.contains(&s.as_str()));
     // a message with a symbol argument that does not reach a method as it is keeps the symbol refusal
-    let Ok(Some((m, fs))) = resolve_floats(methods, obj_list, long_list, &floats) else {
-        return Err(PD_EXT_MSG_REFUSAL);
+    let (m, fs) = match resolve_floats(methods, obj_list, long_list, &floats) {
+        Ok(Some(call)) => call,
+        // no method of the class takes the word: Pd's post, whatever the atoms
+        Ok(None) if word => return Ok(None),
+        _ => return Err(PD_EXT_MSG_REFUSAL),
     };
     let admitted = sym_atoms(m);
     if fs.len() != msg.len() - first
@@ -1971,7 +1978,12 @@ impl<'a> QSim<'a> {
         let arms = if write {
             Vec::new()
         } else {
-            let list = list_rule_of(cls, &n.args, method, args.len()).map(|r| (r, args.len()));
+            // a class that also sends its message on whole: the rule counts floats, so it gives neither a name's arm
+            // nor the `list` of one atom that a box after it tells from the atom
+            let echoed = cls.echowhole && (args.len() < 2 || syms.iter().any(Option::is_some));
+            let list = list_rule_of(cls, &n.args, method, args.len())
+                .filter(|_| !echoed)
+                .map(|r| (r, args.len()));
             let kept = self.kept_by(node, n, cls, inlet, msg)?;
             let call = ExtCallMsg {
                 method: Some(method),
@@ -2233,7 +2245,8 @@ impl<'a> QSim<'a> {
     /// ([`Self::intern_box_names`]); a given selector with atoms is [`PD_EXT_OUTLET_REFUSAL`]. A connected outlet of
     /// the `echoparts` line has an arm per part of the call's message ([`echo_parts`]; which of them the class sends
     /// depends on its state, and an arm it never sends to never runs), or for a `whole` line the message's one or two
-    /// forms ([`echo_whole`]), [`PD_EXT_ECHO_REFUSAL`] past its bounds; a
+    /// forms ([`echo_whole`]; beside a `listsends` entry for every call but a list of two or more floats, whose arms
+    /// are the entry's), [`PD_EXT_ECHO_REFUSAL`] past its bounds; a
     /// float call, whose one part is that float, keeps the outlet token's arm. A connected outlet of the `stored` line
     /// ([`Stored`]) has the arms of the messages its inlet can keep ([`Self::kept_messages`], [`stored_shapes`]), or on
     /// a method call of a class that sends them from its clock the arm of the call's own message; of a `stored bang`

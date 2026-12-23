@@ -656,6 +656,64 @@ fn a_dealt_list_compares_its_names_on_the_outlet_the_rule_gives_them() {
     }
 }
 
+/// A class that sends its message on whole beside a `listsends` rule of its float lists (`routeall`): the call's hook
+/// compares the names of a list with names on each outlet, through `pdlang_ext_call_a`; a list of floats calls through
+/// the float hook, its IR that of the class without the `symatoms` and `echoparts` lines.
+#[test]
+fn a_list_sent_on_whole_compares_its_names_on_both_outlets() {
+    static DONE: Once = Once::new();
+    let text = |format: u32, class: &str, lines: &str| {
+        format!(
+            "format             {format}\nclass              {class}\nsetup              {class}_setup\n\
+             library            test\npd                 0.56-5 f009fd8d  extrt 1\n\
+             creation           A_GIMME\ninlets             c c:float\noutlets            c:list1 c:list1\n\
+             methods            list anything\nsize               96\nheap_ctor          const 32\n\
+             heap_msg           0\nclocks             0\nalloc_in_perform   no\nemits_from_perform no\n\
+             variadic           none\nsends              list=0:1,1:1 anything=0:1,1:1\n\
+             listsends          list=one:0|1\n{lines}"
+        )
+    };
+    DONE.call_once(|| {
+        let lines = "symatoms           list=* anything=*\nechoparts          0 1 whole\n";
+        register("routea", &text(23, "routea", lines));
+        register("routeq", &text(13, "routeq", ""));
+    });
+    let patch = |class: &str, msg: &str| {
+        format!(
+            "#N canvas 0 0 450 300 12;\n#X obj 0 0 loadbang;\n#X msg 0 30 {};\n#X obj 0 60 {} 1;\n\
+             #X obj 0 90 print a;\n#X obj 90 90 print b;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+             #X connect 2 0 3 0;\n#X connect 2 1 4 0;\n",
+            msg, class
+        )
+    };
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let named = ir(&patch("routea", "list 1 foo 2 bar"), mode);
+        assert_eq!(
+            named.matches("call i32 @pdlang_ext_call_a(").count(),
+            1,
+            "{:?}\n{}",
+            mode,
+            named
+        );
+        assert_eq!(
+            name_bytes(body(&named, "pdlang_q_xo0")),
+            "foo\0bar\0foo\0bar\0",
+            "{:?}\n{}",
+            mode,
+            named
+        );
+        let floats = ir(&patch("routea", "1 2 3"), mode);
+        assert!(
+            !floats.contains("pdlang_ext_call_a"),
+            "{:?}\n{}",
+            mode,
+            floats
+        );
+        let plain = ir(&patch("routeq", "1 2 3"), mode);
+        assert_eq!(floats, plain.replace("routeq", "routea"), "{:?}", mode);
+    }
+}
+
 /// `msg` from a loadbang into `[<class> -]`, its outlet into a `print`.
 fn brk_patch(class: &str, msg: &str) -> String {
     format!(

@@ -145,8 +145,12 @@ const KEYS: [(&str, u32); 40] = [
 /// earlier call kept; format 21 an `echoparts` line with `*` or `whole`: a reader of format 20 would refuse either as
 /// malformed, and a `stored bang` line: a reader of format 20 would refuse it so too; format 22 a `symatoms` entry of
 /// the `list` or `anything` slot beside a `listsends` rule that names the atoms it sends ([`ListKind::names_atoms`]): a
-/// reader of format 21 would build such a call's arms for floats and drop each message with a name.
-const FORMAT_MAX: u32 = 22;
+/// reader of format 21 would build such a call's arms for floats and drop each message with a name; format 23 an
+/// `echoparts` line beside a `listsends` entry of the `list` method: a reader of format 22 would refuse a list with
+/// a name the `symatoms` line admits, and send a one-atom list on as the atom.
+const FORMAT_MAX: u32 = 23;
+/// The format of an `echoparts` line beside a `listsends` entry of the `list` method.
+const ECHOPARTS_LIST_FORMAT: u32 = 23;
 /// The format of a `symatoms` entry whose names a `listsends` rule places ([`ExtClass::list_sends`]).
 const SYMATOMS_DEALT_FORMAT: u32 = 22;
 /// The format of a `stored bang` line.
@@ -1353,7 +1357,9 @@ pub struct ExtClass {
     /// `letshapes` rows too (`robin`). Empty when the descriptor has no such line.
     pub echoparts: Vec<usize>,
     /// The `echoparts` line's `whole` (format 21): each of those messages is the call's message whole, a `list` of one
-    /// atom or none as it is or as the float, symbol or bang it stands for (`router`, `robin`).
+    /// atom or none as it is or as the float, symbol or bang it stands for (`router`, `robin`). Beside a `listsends`
+    /// entry of the `list` method (format 23; `routeall`) the line is of every outlet, and that entry's rule is read
+    /// for a list of two or more floats alone.
     pub echowhole: bool,
     /// The `stored` line (format 20): the outlets that send a message an earlier call kept ([`Stored`]); `None` when
     /// the descriptor has no such line.
@@ -3965,6 +3971,24 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
     if vals.iter().any(|(k, _)| *k == "listsends") {
         cls.listsends =
             parse_listsends(get("listsends")?, &cls).map_err(|e| refuse("listsends", e.text()))?;
+        if !cls.echoparts.is_empty() && cls.listsends.iter().any(|r| r.selector == "list") {
+            if !cls.echowhole || cls.echoparts.len() < cls.outlets.len() {
+                return Err(refuse(
+                    "echoparts",
+                    "beside a `listsends` entry of the `list` method the line gives every outlet, `whole`",
+                ));
+            }
+            if desc_format < ECHOPARTS_LIST_FORMAT {
+                return Err(refuse(
+                    "echoparts",
+                    &format!(
+                        "the line beside a `listsends` entry of the `list` method is of format {}, and the descriptor \
+                         declares format {}",
+                        ECHOPARTS_LIST_FORMAT, desc_format
+                    ),
+                ));
+            }
+        }
     }
     if vals.iter().any(|(k, _)| *k == "symatoms") {
         let v = get("symatoms")?;

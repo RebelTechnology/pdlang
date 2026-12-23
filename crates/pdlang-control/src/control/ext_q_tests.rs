@@ -4979,7 +4979,8 @@ fn a_stored_bang_box_after_another_can_keep_what_it_sends() {
 
 /// Descriptors as ELSE's `delace`, `unmerge`, `slice` and `listspread` (pdlang-else's `descriptors/`, one `letshapes`
 /// row each), registered once per process: `dealt*` with the `symatoms` line, `plain*` without it, and `dealteach`,
-/// whose rule makes the atoms it sends.
+/// whose rule makes the atoms it sends; `echolist` as `routeall`, its message whole from one of two outlets, and
+/// `plainlist` without its `symatoms` and `echoparts` lines.
 fn dealt_classes() {
     static DONE: std::sync::Once = std::sync::Once::new();
     DONE.call_once(|| {
@@ -4999,7 +5000,17 @@ fn dealt_classes() {
         let spread = "inlets             c\noutlets            c:anything c:anything\nmethods            list\n\
                       sends              list=0:1,1:1\n";
         let list = "symatoms           list=*\n";
+        let whole = "inlets             c c:float\noutlets            c:list1 c:list1\n\
+                     methods            list anything\nsends              list=0:1,1:1 anything=0:1,1:1\n\
+                     listsends          list=one:0|1\n";
         let classes = [
+            (
+                "echolist",
+                23,
+                whole,
+                "symatoms           list=* anything=*\nechoparts          0 1 whole\n",
+            ),
+            ("plainlist", 13, whole, ""),
             ("dealtdelace", 22, delace, list),
             ("plaindelace", 13, delace, ""),
             (
@@ -5268,6 +5279,119 @@ fn a_symbol_a_selector_and_a_bang_are_dealt_as_the_list_they_are() {
                     class_box
                 );
             }
+        }
+    }
+}
+
+/// A word no method of the class takes is Pd's `no method for` post with names after it as with floats, and calls
+/// nothing, whether or not the class takes names in a list. A class whose `anything` method takes the word is called; one
+/// whose `anything` slot admits no name keeps the refusal, and so do Pd's own selectors with a name after them, which Pd
+/// answers with other posts (`list a 1` into a class with no method for it: `no method for 'symbol'`).
+#[test]
+fn a_word_no_method_takes_is_pds_post_with_names_after_it_too() {
+    use super::resolve_ext_atoms;
+    dealt_classes();
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        for class_box in ["dealtdelace", "plaindelace", "dealtslice 1", "dealtspread"] {
+            for msg in ["foo 1 a", "foo a", "foo a b 2", "foo 1"] {
+                let q = queue(&pt(&robin_patch(msg, class_box), mode))
+                    .unwrap_or_else(|e| panic!("{:?}: `{}` {}: {}", mode, msg, class_box, e));
+                let mut h = Dealer {
+                    sent: Vec::new(),
+                    got: Vec::new(),
+                };
+                let out = q.run_ext(48000.0, 64, &mut h);
+                assert!(h.got.is_empty(), "{:?}: `{}`: {:?}", mode, msg, h.got);
+                let class = class_box.split(' ').next().expect("a class");
+                let posts: Vec<String> = out
+                    .iter()
+                    .map(|(_, label, atoms)| {
+                        let words = atoms.iter().map(|a| match a {
+                            TVal::S(s) => s.clone(),
+                            other => format!("{:?}", other),
+                        });
+                        format!("{}: {}", label, words.collect::<Vec<_>>().join(" "))
+                    })
+                    .collect();
+                assert_eq!(
+                    posts,
+                    [format!("error: {}: no method for 'foo'", class)],
+                    "{:?}: `{}`",
+                    mode,
+                    msg
+                );
+            }
+        }
+    }
+    load_fixtures();
+    let f = |x: f32| QAtom::F(QV::K(x));
+    let s = |t: &str| QAtom::Sym(t.to_string());
+    let of = |class: &str, msg: &[QAtom]| {
+        resolve_ext_atoms(ext_class(class).expect("described"), &[], msg)
+    };
+    let foo = [s("foo"), f(1.0), s("a")];
+    let called = of("dealtunmerge", &foo).expect("a call").expect("a method");
+    assert_eq!((called.0, called.1.len()), (4, 3));
+    assert_eq!(of("plainunmerge", &foo), Err(PD_EXT_MSG_REFUSAL));
+    // `pfxavg~` has a bang method and none for a float, a symbol or a list
+    assert_eq!(of("pfxavg~", &foo), Ok(None));
+    for msg in [
+        vec![s("list"), s("a"), f(1.0)],
+        vec![s("float"), s("a")],
+        vec![s("pointer"), s("a")],
+    ] {
+        assert_eq!(of("pfxavg~", &msg), Err(PD_EXT_MSG_REFUSAL), "{:?}", msg);
+    }
+}
+
+/// A class that sends any message on whole from the outlet its C picks, beside a `listsends` rule of its float lists
+/// (`routeall`): each outlet has the arm of the message with its names, and for a message of one atom or none the `list`
+/// it reaches the class as and what that list stands for, which a box after it tells apart. A list of floats keeps the
+/// rule's arms, so they are the class's without the lines; there a name is refused. In both pd modes.
+#[test]
+fn a_message_sent_on_whole_beside_a_list_rule_has_its_names_and_its_one_atom_forms() {
+    dealt_classes();
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let arms = |msg: &str, class_box: &str| {
+            let q = queue(&pt(&robin_patch(msg, class_box), mode))
+                .unwrap_or_else(|e| panic!("{:?}: `{}`: {}", mode, msg, e));
+            [dealt_arms(&q, 0), dealt_arms(&q, 1)]
+        };
+        for (msg, want) in [
+            ("list a 1 b", vec![("list", "a 1 b")]),
+            ("list 1 a", vec![("list", "1 a")]),
+            ("foo 1 x", vec![("foo", "1 x")]),
+            ("foo", vec![("foo", "")]),
+            ("5", vec![("list", "5"), ("float", "5")]),
+            ("list 5", vec![("list", "5"), ("float", "5")]),
+            ("symbol a", vec![("list", "a"), ("symbol", "a")]),
+            ("list a", vec![("list", "a"), ("symbol", "a")]),
+            ("bang", vec![("list", ""), ("bang", "")]),
+            ("list", vec![("list", ""), ("bang", "")]),
+        ] {
+            let want = arm_rows(&want);
+            assert_eq!(
+                arms(msg, "echolist foo"),
+                [want.clone(), want],
+                "{:?}: `{}`",
+                mode,
+                msg
+            );
+        }
+        for msg in ["1 2", "list 1 2 3"] {
+            let got = arms(msg, "echolist 1");
+            assert_eq!(got, arms(msg, "plainlist 1"), "{:?}: `{}`", mode, msg);
+            assert_eq!(got[0].len(), 1, "{:?}: `{}`", mode, msg);
+        }
+        for msg in ["list 1 a", "foo 1 x"] {
+            let e = refusal(&pt(&robin_patch(msg, "plainlist 1"), mode));
+            assert!(
+                e.contains(PD_EXT_MSG_REFUSAL),
+                "{:?}: `{}`: {}",
+                mode,
+                msg,
+                e
+            );
         }
     }
 }

@@ -1022,15 +1022,15 @@ fn a_format_value_that_is_not_a_positive_integer_is_refused() {
 #[test]
 fn a_newer_format_is_refused_before_any_key_check() {
     for (v, shown) in [
-        ("23", "23"),
-        ("0023", "0023"),
+        ("24", "24"),
+        ("0024", "0024"),
         ("99999999999999999999", "99999999999999999999"),
     ] {
         let text = format!("frobnicate 1\n{}format {}\n", text_of("pfxavg~"), v);
         assert_eq!(
             parse_descriptor(&text).unwrap_err().text(),
             format!(
-                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (22): a newer pdlang \
+                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (23): a newer pdlang \
                  reads it",
                 shown
             )
@@ -5418,6 +5418,56 @@ fn an_echoparts_line_gives_the_outlets_that_send_parts_of_the_message() {
             e
         );
     }
+}
+
+/// An `echoparts` line beside a `listsends` entry of the `list` method (format 23; `routeall`): every outlet, `whole`. In a
+/// descriptor of an earlier format, or with a part or an outlet left out, it is refused naming the key. A `listsends`
+/// line of another method alone leaves the line as it was.
+#[test]
+fn an_echoparts_line_beside_a_list_rule_is_every_outlet_whole_at_format_23() {
+    let text = |format: u32, listsends: &str, echoparts: &str| {
+        format!(
+            "format             {}\nclass              routeall\nsetup              routeall_setup\n\
+             library            test\npd                 0.56-5 f009fd8d  extrt 1\ncreation           A_GIMME\n\
+             inlets             c c:float\noutlets            c:list1 c:list1\n\
+             methods            float list anything\nsize               96\nheap_ctor          const 32\n\
+             heap_msg           0\nclocks             0\nalloc_in_perform   no\nemits_from_perform no\n\
+             variadic           none\nsends              float=0:1,1:1 list=0:1,1:1 anything=0:1,1:1\n\
+             listsends          {}\nsymatoms           list=* anything=*\nechoparts          {}\n",
+            format, listsends, echoparts
+        )
+    };
+    let rule = "list=one:0|1";
+    for line in ["0 1 whole", "* whole"] {
+        let c =
+            parse_descriptor(&text(23, rule, line)).unwrap_or_else(|e| panic!("{}: {}", line, e));
+        assert_eq!((c.echoparts, c.echowhole), (vec![0, 1], true), "{}", line);
+        assert_eq!(c.listsends.len(), 1, "{}", line);
+    }
+    let every =
+        "beside a `listsends` entry of the `list` method the line gives every outlet, `whole`";
+    for (format, line, why) in [
+        (
+            22,
+            "0 1 whole",
+            "the line beside a `listsends` entry of the `list` method is of format 23, and the descriptor declares \
+             format 22",
+        ),
+        (23, "0 1", every),
+        (23, "0 whole", every),
+        (23, "1 whole", every),
+    ] {
+        let e = parse_descriptor(&text(format, rule, line))
+            .unwrap_err()
+            .into_text();
+        assert!(
+            e.contains("key `echoparts`") && e.contains(why),
+            "{}: {}",
+            line,
+            e
+        );
+    }
+    assert!(parse_descriptor(&text(22, "float=each:0", "1 whole")).is_ok());
 }
 
 /// The `stored` line (format 20): when the kept message goes out, the outlets and inlets, and what a bang, `set` and an

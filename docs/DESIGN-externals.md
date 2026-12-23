@@ -853,7 +853,7 @@ and gives each node its let shape. A descriptor class is consulted in `libpd` / 
 **The format.** A descriptor's optional `format <n>` line names the descriptor format it is written in; with no such line
 it is format 1, the format of every descriptor the generator writes without a `flags`, `heap_args`, `heap_sr`, `tables`,
 `close_sends`, `leaks`, `needs`, `heap_pow2`, `aliases`, `fft_points`, `words`, `heap_shape`, `letshapes`, `listsends`,
-`symatoms`, `outshapes`, `echoparts` or `stored` line. The compiler reads formats 1 to its newest (`FORMAT_MAX`, 22), and
+`symatoms`, `outshapes`, `echoparts` or `stored` line. The compiler reads formats 1 to its newest (`FORMAT_MAX`, 23), and
 pairs each key with the format that introduced it (`KEYS`, one table): format 2 added `flags`, format 3 `heap_args`,
 format 4 `heap_sr`, format 5 `tables`, format 6 `close_sends`, format 7 `leaks`, format 8 `needs`, format 9
 `heap_pow2` (and the `flags` line's `hangs` entry, which the parser refuses in a descriptor of an earlier format), format 10 `aliases`, `fft_points` and
@@ -862,8 +862,9 @@ format 4 `heap_sr`, format 5 `tables`, format 6 `close_sends`, format 7 `leaks`,
 (docs/DESIGN-extra-bonk-pique.md 5.5, P1), which an older reader would refuse as an unknown key, but whose
 `format` line it refuses first, and format 15 `symatoms` (2.12), the same way. The rest are 2.13's: format 16
 `outshapes`, format 17 its given selector, format 18 a `symatoms` slot's `*`, format 19 `echoparts`, format 20 `stored`,
-format 21 `echoparts`' `*` and `whole` and the `stored bang` line, and format 22 a `symatoms` `list` or `anything` slot
-beside a `listsends` rule that places the atoms.
+format 21 `echoparts`' `*` and `whole` and the `stored bang` line, format 22 a `symatoms` `list` or `anything` slot
+beside a `listsends` rule that places the atoms, and format 23 an `echoparts` line beside a `listsends` entry of the
+`list` method.
 The `format` line is read first,
 wherever it stands: a value above the newest is refused before any other key is looked at, ``descriptor of `<class>`: key
 `format`: format <n> is newer than this pdlang reads (<newest>): a newer pdlang reads it``, so a descriptor written for a
@@ -2319,10 +2320,11 @@ its downstream each (n+1) x L arms a call site; none of the census's boxes has e
 length is known only at run time: no queue message has one (a message is a fixed atom list at build time), so the
 boxes that make one are refused upstream as today (*hypothesis* for `else/separate` of a symbol and `text get`; the
 census measured `list prepend`'s ``its length would be known only at run time`` refusal at its run-time right
-inlet). Symbol atoms: `routeall` stays `PD_EXT_MSG_REFUSAL`; `delace` and `unmerge` take them (2.13, "Dealing classes
-built"). `loop`: its count is its values'. `sort`'s bang after a list of two or more is not refused but dropped: the
-bang keeps the tokens' arms (one float), the list it sends again is as long as the last one, which the queue does not
-track across call sites, so no arm takes it: the drop posts (pdlang-else's `pel_ll_sort_drop`).
+inlet). Symbol atoms: `delace`, `unmerge`, `slice` and `routeall` take them (2.13, "Dealing classes
+built" and "`routeall` built"). `loop`: its count is its values'. `sort`'s bang after a list of two or more is not
+refused but dropped: the bang keeps the tokens' arms (one float), the list it sends again is as long as the last one,
+which the queue does not track across call sites, so no arm takes it: the drop posts (pdlang-else's
+`pel_ll_sort_drop`).
 `delace -z`: refused before any list, by `check_shape` (the symbol `-z` at the `letvalues` entry's atom 0,
 measured), and no census box has it. `routeall` at its `variadic table`'s values: refused by its
 creation atoms (4 census boxes), not by the list.
@@ -3303,9 +3305,9 @@ row, `EXTRT_ABI` 4.
    libpd and pdlang mode (4,817, 6,353 and 6,313 comparisons). Step 3 is built; steps 4 and 5 are left.
 
    What stays refused after both: a run-time symbol into either class (the run-time symbol pool, DESIGN-symbols.md S6),
-   a call needing more than 64 arms on an outlet, and two of the census's other echo classes, `routeall` and
-   `routetype`; `changed`, `robin` and `router` are built ("Echo classes built" below), and so are `delace`, `unmerge`
-   and `listspread`'s symbols ("Dealing classes built").
+   a call needing more than 64 arms on an outlet, and one of the census's other echo classes, `routetype`; `changed`,
+   `robin` and `router` are built ("Echo classes built" below), and so are `delace`, `unmerge`, `slice` and
+   `listspread`'s symbols ("Dealing classes built") and `routeall` ("`routeall` built").
 4. *The clock and perform forms: `limit`.* `pdlang_ext_clock_fire_a` and `pdlang_ext_perform_a` in
    `externals/extrt/extrt.c`, `ext_clock_targets` (`control/ext_q.rs`) and the clock call in `lower/queue_gen/ext.rs`,
    `header.rs`, docs/STATE-ABI.md.
@@ -3420,8 +3422,8 @@ row, `EXTRT_ABI` 4.
 
    *What is refused.* A run-time symbol into any of the three, a message of more than 64 atoms, and for `changed` what
    `stored` refuses: more than 64 distinct messages for a bang, a source whose messages are not all known at build
-   time, a feedback path into the box. `routetype`, `routeall` and `selector`'s main inlet stay refused, each for want
-   of its own line: `selector` sends a message by its atom's value.
+   time, a feedback path into the box. `routetype` and `selector`'s main inlet stay refused, each for want of its own
+   line: `selector` sends a message by its atom's value.
 
    Rows: `pel_rob_*` (8), `pel_rou_*` (5) and `pel_chg_*` (9), exact and line-exact vs libpd running ELSE's C in both pd
    modes, `pel_rob_mix` and `pel_chg_mix` also linked with the library, for wasm32 and thumbv7em too;
@@ -3433,17 +3435,20 @@ row, `EXTRT_ABI` 4.
    (1,408 and 2,618 before), `cyclone-ext` at its pin 1,556 and 3,086, as before; the release irdiffs vs the base,
    default rows, are `differing=0` in hvcc, libpd and pdlang mode (4,817, 6,501 and 6,461 comparisons).
 
-   **Dealing classes built (`delace`, `unmerge`, `listspread`).** *Pd, measured* (Pd 0.56-5 f009fd8d with ELSE ea4610c,
-   both pd modes). `delace` has a `list` method alone. A list `1 foo 3 bar` into it sends `list foo bar` from outlet 1,
-   then `1 3` from outlet 0; one atom leaves as a list of one, which a `changed` after it tells from the atom. `foo 1`
-   posts `delace: no method for 'foo'` and sends nothing. `unmerge 2 2` cuts that list in `3 bar`, then `1 foo`; its
-   `anything` method is its `list` with the selector as atom 0 (`foo 1 2` is the list `foo 1 2`). `listspread 3` sends an
-   atom an outlet from the last down, `symbol bar`, `3`, `symbol foo`. A name as its first atom posts
-   `[listspread]: 1st list element cannot be a symbol` and sends nothing. `symbol a` into any of the three is the list
-   `a` (`pd_defaultsymbol`, `src/m_class.c`), and a bang the empty list, which sends nothing from `delace` and `unmerge`.
+   **Dealing classes built (`delace`, `unmerge`, `slice`, `listspread`).** *Pd, measured* (Pd 0.56-5 f009fd8d with
+   ELSE ea4610c, both pd modes). `delace` has a `list` method alone. A list `1 foo 3 bar` into it sends `list foo bar`
+   from outlet 1, then `1 3` from outlet 0; one atom leaves as a list of one, which a `changed` after it tells from the
+   atom. `foo 1` posts `delace: no method for 'foo'` and sends nothing. `unmerge 2 2` cuts that list in `3 bar`, then
+   `1 foo`; its `anything` method is its `list` with the selector as atom 0 (`foo 1 2` is the list `foo 1 2`).
+   `listspread 3` sends an atom an outlet from the last down, `symbol bar`, `3`, `symbol foo`. A name as its first atom posts
+   `[listspread]: 1st list element cannot be a symbol` and sends nothing. `slice` has a `list` method alone: `slice 2`
+   sends `foo 3 bar` as `bar` from outlet 1, then `foo 3` from outlet 0, `slice -2` cuts two atoms from the end, and a
+   name alone leaves from the outlet the sign of the count picks. `symbol a` into any of the four is the list `a`
+   (`pd_defaultsymbol`, `src/m_class.c`), and a bang the empty list, which sends nothing from `delace`, `unmerge` and
+   `slice`.
 
-   *The rule: `symatoms` beside `listsends`, format 22.* `delace` and `unmerge` have a `listsends` rule that says which
-   atom of the call each atom sent is (`deal`, `groups`; `split`, `slice`'s, is the third: `ListKind::names_atoms`).
+   *The rule: `symatoms` beside `listsends`, format 22.* `delace`, `unmerge` and `slice` have a `listsends` rule that
+   says which atom of the call each atom sent is (`deal`, `groups`, `split`: `ListKind::names_atoms`).
    Beside such a rule `symatoms list=*` says that an atom may be a name and leaves where the rule puts it, and
    `anything=*` that the `anything` method is that rule's list with the selector first; no line lists an outlet's names.
    The line needs a format since a reader of format 21 would take it, build the call's arms for floats alone and drop
@@ -3462,14 +3467,15 @@ row, `EXTRT_ABI` 4.
    `anything` message (`msgheap anything count * 16 + 96 peak`), so a box's heap counts the atoms of a call whose
    arguments are run-time values too, for every rule that reads their count alone.
 
-   *What is refused.* A run-time symbol into any of the three. A word `delace` or `listspread` has no method for, with a
-   name among its atoms (`foo 1 a`), where Pd posts `no method for 'foo'`; with floats alone (`foo 1`) it is that post. A
-   list of two or more atoms into `unmerge` with its size
-   inlet fed: the outlet of each atom is then known only at run time. Any name into `slice`, whose rule would place it:
-   the manifest does not list it under `symatoms`. Any name into `routeall`: it sends the message whole out of the
-   outlet of the creation atoms it begins with, so it needs an echo that keeps a one-atom list a list (`list 60`), which
-   `echoparts ... whole` does not say, and rows of its `variadic table` for names (`routeall foo` is refused for its
-   creation argument before any message).
+   *A word no method takes.* For a class with no method for a word and no `anything` method, Pd's `class_new` default
+   posts `<class>: no method for 'foo'` and calls nothing, whatever atoms follow it. The compiler gives that post for
+   `foo 1 a` as for `foo 1` (`resolve_in`, `control/ext_q.rs`), for every C external, with or without a `symatoms`
+   line. It is for a word alone: a `list`, `float`, `symbol`, `bang` or `pointer` message with a name in it that the
+   class has no method for keeps `PD_EXT_MSG_REFUSAL`, since Pd hands it on by its defaults and posts another text
+   (`list a 1` into a class with a `bang` method alone: `no method for 'symbol'`).
+
+   *What is refused.* A run-time symbol into any of the four. A list of two or more atoms into `unmerge` or `slice` with
+   its size or count inlet fed: the outlet of each atom is then known only at run time.
 
    Rows: `pel_del_*` (5), `pel_unm_*` (6) and `pel_lsp_sym`, `_bad`, `_one` and `_run`, exact and line-exact vs libpd
    running ELSE's C in both pd modes, `pel_del_mix`, `pel_unm_mix` and `pel_lsp_sym` also linked with the library, for
@@ -3481,6 +3487,46 @@ row, `EXTRT_ABI` 4.
    (`test_ext_descgen.py`). `else-ext` has 1,505 rows and 2,812 checks (1,464 and 2,732 before), `cyclone-ext` at its
    pin 1,556 and 3,086, as before; the release irdiffs vs the base, default rows, are `differing=0` in hvcc, libpd and
    pdlang mode (4,817, 6,577 and 6,537 comparisons).
+
+   `slice` and the post have rows of their own: `pel_sl_mix` (also linked with the library), `pel_sl_names_neg`,
+   `pel_sl_names_zero`, `pel_sl_one`, `pel_sl_run`, `pel_sl_chain`, `pel_sl_rin_sym` and `pel_sl_post`, and
+   `pel_del_word`, `pel_lsp_word` and `pel_ceil_word` for the word in three other classes.
+
+   **`routeall` built.** *Pd, measured* (the same Pd and ELSE, both pd modes). `routeall` has a `list` and an `anything`
+   method, one outlet per creation atom (one, for the float 0, with none) and a last one for what matches none. It
+   sends each message whole from one outlet: the first whose creation atom is the message's atom at the index of its
+   right inlet (0 at first; for an `anything` message atom 0 is the selector). `routeall foo` sends `foo 1 bar 2` as it
+   is, and `list foo 1` as that list; `routeall 1` sends `1 a 2` as `list 1 a 2`. A creation atom `list`, `symbol` or
+   `bang` takes the messages of that kind, and `float` each list that begins with a float (`atom_getsymbol` of a float
+   is `float`). A float reaches the `list` method as a list of one (`pd_defaultfloat`) and leaves so, as `list 60`,
+   which a `changed` after it tells from the atom; a name alone leaves as `symbol a` and the empty list as a bang.
+
+   *The rule: `echoparts <every outlet> whole` beside `listsends list=one:...`, format 23.* `routeall` keeps its
+   `listsends` rule (one message of L atoms from one of the outlets), and `echoparts 0 1 whole` says that the message is
+   the call's own. Which outlet sends is the class's C at run time; every outlet has the arms, as for `robin`, so no line
+   says how the creation atoms pick one. A call whose atoms are two floats or more takes the rule's arms, so its IR does
+   not move; every other call takes `echo_whole`'s: a message with names one arm on each outlet, a message of one atom
+   or none the `list` it reaches the class as and what that list stands for. `whole` had that `list` form already
+   (`router` sends it), so the line needs no mark for it; the generator did not look for it from a class with a `list`
+   method, whose bang, float and symbol are lists by Pd's defaults (`message_forms`). Beside a rule of the `list` method
+   the line is of every outlet and `whole`, or the generator refuses the class and the compiler the descriptor: the rule
+   gives a list no names, and an outlet left out would have no arm for them. The line needs a format since a reader of
+   format 22 would refuse the names its `symatoms list=* anything=*` admits and send a list of one atom on as the atom.
+   A creation atom that is a name builds by the descriptor's row of the vector `x`; a word no row spells has that row's
+   lets, as one float has the row of `1`.
+
+   *What is refused.* A run-time symbol, as for the others. Two or more creation atoms: the `variadic table` gives three
+   or more outlets of `c:anything`, which 2.11 refuses for the creation atoms before any message.
+
+   Rows: `pel_rta_mix` (also linked with the library), `pel_rta_one`, `pel_rta_types`, `pel_rta_index`, `pel_rta_run`
+   and `pel_rta_chain`, exact and line-exact vs libpd running ELSE's C in both pd modes, and `pel_rta_refused_runsym`.
+   Unit tests: the line beside a rule, its format and its refusals (`ext_tests.rs`); the arms of each form, a float
+   list's as without the lines, a word no method takes (`ext_q_tests.rs`); the names compared on both outlets, a float
+   list's IR as without the lines (`queue_gen/ext_tests.rs`); the generator's lines for a synthetic class, and its
+   refusal of one that sends another selector from an outlet (`test_ext_descgen.py`). With `slice`'s rows and the
+   post's, `else-ext` has 1,547 rows and 2,894 checks (1,505 and 2,812 before), `cyclone-ext` at its pin 1,556 and
+   3,086, as before; of the two libraries' descriptors only `slice`'s and `routeall`'s move. The release irdiffs vs the
+   base, default rows, are `differing=0` in hvcc, libpd and pdlang mode (4,817, 6,695 and 6,655 comparisons).
 
 ## 3. Deviations and constraints
 
