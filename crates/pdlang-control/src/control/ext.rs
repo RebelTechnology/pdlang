@@ -60,7 +60,8 @@ const DESCRIPTORS: [&str; 8] = [
 /// lets of its `inlets` / `outlets` lines: [`LetValues`]), `letshapes` (the lets and what goes with them at the other
 /// values of a one-entry `letvalues` line: [`LetShape`]), `listsends` (what a float or a list of any length sends:
 /// [`ListRule`]), `symatoms` (the atoms of a method's message a constant name may take: [`ExtClass::symatoms`]),
-/// `outshapes` (each outlet's messages by selector and atoms: [`ExtClass::outshapes`]),
+/// `outshapes` (each outlet's messages by selector and atoms: [`ExtClass::outshapes`]), `echoparts` (the outlets that
+/// send parts of the message a call got: [`ExtClass::echoparts`]),
 /// `msgheap` (the heap each growing message method takes:
 /// [`MsgHeap`]) and `flags` (what a creation flag does to the heap or the lets: [`CtorFlag`]) only for a class its
 /// library's manifest asks it to probe for them, `heap_args` (the heap a sizing creation atom takes: [`ArgHeap`])
@@ -75,7 +76,7 @@ const DESCRIPTORS: [&str; 8] = [
 ///
 /// Each key is paired with the descriptor format that introduced it: a descriptor that uses a key must declare that
 /// format or a later one, so a reader that knows the format knows every key it may hold.
-const KEYS: [(&str, u32); 38] = [
+const KEYS: [(&str, u32); 39] = [
     ("format", 1),
     ("class", 1),
     ("setup", 1),
@@ -102,6 +103,7 @@ const KEYS: [(&str, u32); 38] = [
     ("listsends", 13),
     ("symatoms", 15),
     ("outshapes", 16),
+    ("echoparts", 19),
     ("msgheap", 1),
     ("flags", 2),
     ("heap_args", 3),
@@ -137,8 +139,9 @@ const KEYS: [(&str, u32); 38] = [
 /// `outshapes`: a reader of format 15 would refuse a connection from an outlet whose messages the line gives; format
 /// 17 an `outshapes` selector class, `(s)` or `(n)` ([`OutSel`]): a reader of format 16 would take it for a literal
 /// selector, which no message matches; format 18 a `symatoms` entry `<slot>=*`: a reader of format 17 would refuse
-/// it as malformed.
-const FORMAT_MAX: u32 = 18;
+/// it as malformed; format 19 `echoparts`: a reader of format 18 would drop the messages of an outlet that sends a
+/// call's names on.
+const FORMAT_MAX: u32 = 19;
 /// The format of an `outshapes` shape whose selector is `(s)` or `(n)`.
 const OUTSHAPES_SEL_FORMAT: u32 = 17;
 /// The format of a `symatoms` entry `<slot>=*` (every atom of the slot's messages).
@@ -1321,6 +1324,11 @@ pub struct ExtClass {
     /// descriptor has no such line (docs/DESIGN-externals.md 2.13). A box at a value of a `letshapes` row has the
     /// row's instead ([`LetShape::outshapes`], [`ExtClass::box_lets`]).
     pub outshapes: Vec<(usize, Vec<OutShape>)>,
+    /// The `echoparts` line (format 19): the outlets, ascending, each of whose messages on a method call is a part of
+    /// the message the call got. That message is its atoms with the selector first (`list 1 2 -b 3`), a part a run of
+    /// them that starts at the selector or a symbol atom and ends before a symbol atom or at the end, sent under its
+    /// first atom as the selector (ELSE's `break`). Empty when the descriptor has no such line.
+    pub echoparts: Vec<usize>,
     /// The heap each method that allocates past the constructor takes (the `msgheap` line), in the order of `methods`;
     /// empty when the descriptor has no such line. A box's heap is these rules over its constant messages
     /// ([`ExtClass::box_heap`]).
@@ -3838,6 +3846,7 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
         listsends: Vec::new(),
         symatoms: Vec::new(),
         outshapes: Vec::new(),
+        echoparts: Vec::new(),
         msgheap,
         flags,
         flag_pairs,
@@ -3887,6 +3896,10 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
                 ),
             ));
         }
+    }
+    if vals.iter().any(|(k, _)| *k == "echoparts") {
+        cls.echoparts =
+            parse_echoparts(get("echoparts")?, &cls).map_err(|e| refuse("echoparts", e.text()))?;
     }
     if vals.iter().any(|(k, _)| *k == "listsends") {
         cls.listsends =
@@ -4084,6 +4097,42 @@ fn parse_outshapes(v: &str, outlets: usize) -> Result<Vec<(usize, Vec<OutShape>)
         out.push((o, list));
     }
     out.sort_by_key(|(o, _)| *o);
+    Ok(out)
+}
+
+/// Parse the `echoparts` value ([`ExtClass::echoparts`]) of the class `cls`, its `outshapes` and `letshapes` read:
+/// outlets separated by spaces, one or more. The refusals name the entry: one that is no plain index, an outlet past
+/// the class's, one given twice, or one an `outshapes` entry (the class's or a `letshapes` row's) gives too.
+fn parse_echoparts(v: &str, cls: &ExtClass) -> Result<Vec<usize>, Diag> {
+    let mut out: Vec<usize> = Vec::new();
+    for entry in v.split_whitespace() {
+        let o = plain_index(entry)
+            .ok_or_else(|| diag!("`{}`: an entry is an outlet's index", entry))?;
+        if o >= cls.outlets.len() {
+            return Err(diag!(
+                "`{}`: outlet {} is past the class's {} outlet(s)",
+                entry,
+                o,
+                cls.outlets.len()
+            ));
+        }
+        if out.contains(&o) {
+            return Err(diag!("`{}`: outlet {} is given twice", entry, o));
+        }
+        let rows = cls.letshapes.iter().flat_map(|r| &r.outshapes);
+        if cls.outshapes.iter().chain(rows).any(|(k, _)| *k == o) {
+            return Err(diag!(
+                "`{}`: outlet {} has an `outshapes` entry too",
+                entry,
+                o
+            ));
+        }
+        out.push(o);
+    }
+    if out.is_empty() {
+        return Err(diag!("no outlet"));
+    }
+    out.sort_unstable();
     Ok(out)
 }
 

@@ -198,6 +198,60 @@ fn shape_name_arms(
     Some(arms)
 }
 
+/// A method call of a box, for the arms of what it sends ([`QSim::ext_arms`]): the method (`None` for a proxy inlet's,
+/// which is no method of the box's class), its atom count and the constant names among its atoms
+/// ([`QStmt::ExtCall::syms`]).
+#[derive(Clone, Copy)]
+struct ExtCallMsg<'c> {
+    method: Option<u32>,
+    natoms: usize,
+    syms: &'c [Option<String>],
+}
+
+impl ExtCallMsg<'_> {
+    /// The message the method got, its selector first: `Some(name)` at the selector and each name, `None` at a float.
+    /// An `anything` call's atom 0 is its selector already.
+    fn words(&self, cls: &ExtClass) -> Option<Vec<Option<String>>> {
+        let sel = method_selector(cls, self.method?)?;
+        let atoms = (0..self.natoms).map(|i| self.syms.get(i).cloned().flatten());
+        Some(if sel == "anything" {
+            atoms.collect()
+        } else {
+            std::iter::once(Some(sel.to_string()))
+                .chain(atoms)
+                .collect()
+        })
+    }
+}
+
+/// A part of a message ([`echo_parts`]): its selector, and per atom after it the name, or `None` for a float.
+type EchoPart = (String, Vec<Option<String>>);
+
+/// The distinct parts of the message `words` ([`ExtCallMsg::words`]) an `echoparts` outlet may send
+/// ([`ExtClass::echoparts`]): each run that starts at a name and ends before a name or at the end, its first name the
+/// selector. Parts that differ only in their floats are one, as an arm binds those. `None` past
+/// [`EXT_ECHO_ARMS_MAX`] parts, or for one of more than [`LIST_OUTLET_MAX`] atoms, which the outlet hook clips.
+fn echo_parts(words: &[Option<String>]) -> Option<Vec<EchoPart>> {
+    let mut parts: Vec<EchoPart> = Vec::new();
+    for (i, w) in words.iter().enumerate() {
+        let Some(sel) = w else { continue };
+        let ends = (i + 1..words.len()).filter(|j| words[*j].is_some());
+        for end in ends.chain([words.len()]) {
+            let atoms = &words[i + 1..end];
+            if atoms.len() > LIST_OUTLET_MAX {
+                return None;
+            }
+            if !parts.iter().any(|(s, a)| s == sel && a == atoms) {
+                if parts.len() == EXT_ECHO_ARMS_MAX {
+                    return None;
+                }
+                parts.push((sel.clone(), atoms.to_vec()));
+            }
+        }
+    }
+    Some(parts)
+}
+
 /// One arm `ext_arms` builds: (outlet, atoms bound, the selector a shape arm matches, the names it holds).
 type ArmShape = (usize, usize, Option<QExtSel>, Vec<Option<String>>);
 
@@ -1073,7 +1127,8 @@ pub(crate) fn table_atoms_refusal(
 /// `long_list`, a list of two or more floats into a `list` method is refused ([`PD_EXT_LONG_LIST_REFUSAL`]). A constant
 /// symbol among the message's arguments is a name of the call where `sym_atoms` of the method it calls holds its atom
 /// (0 the first argument) and every argument reaches the method; any other symbol keeps [`PD_EXT_MSG_REFUSAL`]. A
-/// constant name into the `symbol` or `anything` slot is [`slot_symbol_call`]'s.
+/// constant name into the `symbol` or `anything` slot is [`slot_symbol_call`]'s, a bang or a list Pd's defaults hand
+/// the `anything` method [`default_any_call`]'s.
 fn resolve_in(
     methods: &[String],
     obj_list: Option<usize>,
@@ -1084,6 +1139,11 @@ fn resolve_in(
 ) -> Result<Option<ResolvedCall>, &'static str> {
     if let Some(call) = slot_symbol_call(methods, msg, sym_atoms, echo)? {
         return Ok(Some(call));
+    }
+    if echo.is_none() {
+        if let Some(call) = default_any_call(methods, msg, sym_atoms) {
+            return Ok(Some(call));
+        }
     }
     let first = usize::from(matches!(msg.first(), Some(QAtom::Sym(_))));
     let mut syms: Vec<Option<String>> = Vec::new();
@@ -1179,6 +1239,59 @@ fn slot_symbol_call(
     }
     plain(sel)?;
     Ok(Some((4, args, syms)))
+}
+
+/// The call Pd's defaults make of a bang or a list into a class with an `anything` method and no `list` one
+/// (`pd_defaultbang`, `pd_defaultlist`, `src/m_class.c` 303-308 and 374-415), where `sym_atoms` admits a name as that
+/// slot's selector: with no `bang` method a bang calls it under `bang`; a list of one name calls the `symbol` method
+/// where there is one; any other list calls it under `list`, its names each at an admitted atom. `None` for every
+/// other message, a list of no atom of a class with a `bang` method and one of one float among them.
+fn default_any_call(
+    methods: &[String],
+    msg: &[QAtom],
+    sym_atoms: &dyn Fn(u32) -> Vec<usize>,
+) -> Option<ResolvedCall> {
+    let has = |s: &str| methods.iter().any(|m| m == s);
+    if !has("anything") || has("list") {
+        return None;
+    }
+    let admitted = sym_atoms(4);
+    if !admitted.contains(&0) {
+        return None;
+    }
+    let (sel, atoms) = match msg {
+        [QAtom::Bang] => ("bang", &[][..]),
+        [QAtom::Sym(s)] if s == "bang" => ("bang", &[][..]),
+        [QAtom::Sym(s), rest @ ..] if s == "list" => ("list", rest),
+        [QAtom::F(_), _, ..] => ("list", msg),
+        _ => return None,
+    };
+    match atoms {
+        [] if has("bang") => return None,
+        [QAtom::F(_)] => return None,
+        [QAtom::Sym(name)] if has("symbol") => {
+            return sym_atoms(2)
+                .contains(&0)
+                .then(|| (2, vec![QV::K(0.0)], vec![Some(name.clone())]));
+        }
+        _ => {}
+    }
+    let mut args = vec![QV::K(0.0)];
+    let mut syms = vec![Some(sel.to_string())];
+    for (k, a) in atoms.iter().enumerate() {
+        match a {
+            QAtom::F(v) => {
+                args.push(v.clone());
+                syms.push(None);
+            }
+            QAtom::Sym(s) if admitted.contains(&(k + 1)) => {
+                args.push(QV::K(0.0));
+                syms.push(Some(s.clone()));
+            }
+            _ => return None,
+        }
+    }
+    Some((4, args, syms))
 }
 
 /// Whether a constant `name` may be given to a box of a class that sends a name it was given as its selector
@@ -1383,7 +1496,12 @@ impl<'a> QSim<'a> {
             let inst = *self.ext_inst.get(&node).ok_or_else(|| {
                 cerr::<Diag>(n, "an external box the plan does not hold (internal)")
             })?;
-            let arms = self.ext_arms(node, n, cls, None, depth, Some(&syms))?;
+            let call = ExtCallMsg {
+                method: None,
+                natoms: args.len(),
+                syms: &syms,
+            };
+            let arms = self.ext_arms(node, n, cls, None, depth, Some(call))?;
             return self.push(
                 out,
                 QStmt::ExtCall {
@@ -1494,7 +1612,12 @@ impl<'a> QSim<'a> {
             Vec::new()
         } else {
             let list = list_rule_of(cls, &n.args, method, args.len()).map(|r| (r, args.len()));
-            self.ext_arms(node, n, cls, list, depth, Some(&syms))?
+            let call = ExtCallMsg {
+                method: Some(method),
+                natoms: args.len(),
+                syms: &syms,
+            };
+            self.ext_arms(node, n, cls, list, depth, Some(call))?
         };
         self.push(
             out,
@@ -1536,17 +1659,19 @@ impl<'a> QSim<'a> {
     /// [`list_rule_of`]) has instead an arm per (outlet, length) the rule gives on each connected outlet
     /// ([`list_arm_shapes`]), whatever the outlet's token, and none on an outlet the call does not send from; such an
     /// arm of no float sends the empty list on. On a method call (not a clock's callback nor a `perform`) a
-    /// connected outlet with an `outshapes` entry (`call_syms`: the call's names, [`QStmt::ExtCall::syms`]; the box's
-    /// entry: its `letshapes` row's or the class's,
-    /// [`ExtClass::box_lets`]) has an arm per shape, whatever its token
+    /// connected outlet with an `outshapes` entry (`call`: the method call; the box's entry: its `letshapes` row's or
+    /// the class's, [`ExtClass::box_lets`]) has an arm per shape, whatever its token
     /// ([`shape_message`]); a shape the class makes a symbol of is refused ([`PD_EXT_OUTLET_MADE_REFUSAL`]). A shape
     /// of a constant selector with names (`s` atoms, the names the box was given, and `c<name>` constants) has an arm
     /// per assignment of the box's names to its `s` atoms ([`shape_name_arms`]): its creation symbols and the
-    /// constant names of this call (`call_syms`), the only names the class can send on in it; each arm sends its
-    /// names as constants ([`QExtArm::syms`]), and an outlet past [`EXT_ECHO_ARMS_MAX`] such arms is
+    /// constant names of this call ([`ExtCallMsg::syms`]), the only names the class can send on in it; each arm
+    /// sends its names as constants ([`QExtArm::syms`]), and an outlet past [`EXT_ECHO_ARMS_MAX`] such arms is
     /// [`PD_EXT_ECHO_REFUSAL`]. The given selector of no atom (`(s):-`) has an arm that sends its id on as a run-time
     /// selector ([`QExtSel::Given`]) and puts the box's names in the plan's symbol table
-    /// ([`Self::intern_box_names`]); a given selector with atoms is [`PD_EXT_OUTLET_REFUSAL`].
+    /// ([`Self::intern_box_names`]); a given selector with atoms is [`PD_EXT_OUTLET_REFUSAL`]. A connected outlet of
+    /// the `echoparts` line has an arm per part of the call's message ([`echo_parts`]; which of them the class sends
+    /// depends on its state, and an arm it never sends to never runs), [`PD_EXT_ECHO_REFUSAL`] past its bounds; a
+    /// float call, whose one part is that float, keeps the outlet token's arm.
     fn ext_arms(
         &mut self,
         node: NodeId,
@@ -1554,9 +1679,13 @@ impl<'a> QSim<'a> {
         cls: &ExtClass,
         list: Option<(&ListRule, usize)>,
         depth: usize,
-        call_syms: Option<&[Option<String>]>,
+        call: Option<ExtCallMsg>,
     ) -> Result<Vec<QExtArm>, Diag> {
-        let shaped = call_syms.is_some();
+        let shaped = call.is_some();
+        // the call's message, for the `echoparts` outlets; method 1 is the `float` slot
+        let words = call
+            .filter(|c| !cls.echoparts.is_empty() && c.method != Some(1))
+            .and_then(|c| c.words(cls));
         let wired =
             |q: &Self, outlet: OutletIdx| q.out.get(&(node, outlet)).is_some_and(|d| !d.is_empty());
         let mut shapes: Vec<ArmShape> = Vec::new();
@@ -1585,7 +1714,7 @@ impl<'a> QSim<'a> {
             Arg::Sym(s) => Some(s),
             _ => None,
         });
-        for s in creation.chain(call_syms.unwrap_or_default().iter().flatten()) {
+        for s in creation.chain(call.map_or(&[][..], |c| c.syms).iter().flatten()) {
             if !names.contains(s) {
                 names.push(s.clone());
             }
@@ -1635,6 +1764,21 @@ impl<'a> QSim<'a> {
                 }
                 if named && shapes.len() - first > EXT_ECHO_ARMS_MAX {
                     return Err(cerr(n, PD_EXT_ECHO_REFUSAL));
+                }
+                continue;
+            }
+            if let Some(words) = words.as_ref().filter(|_| cls.echoparts.contains(&outlet)) {
+                for (sel, atoms) in
+                    echo_parts(words).ok_or_else(|| cerr::<Diag>(n, PD_EXT_ECHO_REFUSAL))?
+                {
+                    let nfloats = atoms.len();
+                    // an arm of floats alone holds no names: it matches a message with none
+                    let syms = if atoms.iter().any(Option::is_some) {
+                        atoms
+                    } else {
+                        Vec::new()
+                    };
+                    shapes.push((outlet, nfloats, Some(QExtSel::Const(sel)), syms));
                 }
                 continue;
             }

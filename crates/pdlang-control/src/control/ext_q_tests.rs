@@ -4011,6 +4011,287 @@ fn more_than_64_name_arms_on_an_outlet_are_refused_by_name() {
     assert!(PD_EXT_ECHO_REFUSAL.contains(&EXT_ECHO_ARMS_MAX.to_string()));
 }
 
+/// A descriptor as ELSE's `break`'s under the class name `class`, with the methods `methods` and, with `line`, its
+/// `symatoms` and `echoparts` lines (format 19).
+fn break_text(class: &str, methods: &str, line: bool) -> String {
+    let (format, lines) = if line {
+        (19, "symatoms           anything=*\nechoparts          0\n")
+    } else {
+        (1, "")
+    };
+    let lines = if methods.contains("symbol") {
+        lines.replace("anything=*", "symbol=0 anything=*")
+    } else {
+        lines.to_string()
+    };
+    let sends: Vec<String> = methods
+        .split_whitespace()
+        .map(|m| format!("{}=0:1", m))
+        .collect();
+    format!(
+        "format             {}\nclass              {}\nsetup              break_setup\nlibrary            test\n\
+         pd                 0.56-5 f009fd8d  extrt 1\ncreation           A_DEFSYM\ninlets             c\n\
+         outlets            c:list1\nmethods            {}\nsize               64\nheap_ctor          const 0\n\
+         heap_msg           0\nclocks             0\nalloc_in_perform   no\nemits_from_perform no\n\
+         variadic           none\nsends              {}\n{}",
+        format,
+        class,
+        methods,
+        sends.join(" "),
+        lines
+    )
+}
+
+/// ELSE's `break` (pdlang-else's `descriptors/break.desc`), registered once per process, with three classes as it:
+/// `brkplain` has neither line, `brkbang` a `bang` method, `brknosym` no `symbol` one.
+fn break_class() {
+    static DONE: std::sync::Once = std::sync::Once::new();
+    DONE.call_once(|| {
+        let d = std::env::temp_dir().join(format!("pdlang_ext_q_brk_{}", std::process::id()));
+        std::fs::create_dir_all(&d).expect("temp dir");
+        let classes = [
+            ("break", "float symbol anything", true),
+            ("brkplain", "float symbol anything", false),
+            ("brkbang", "bang float symbol anything", true),
+            ("brknosym", "float anything", true),
+        ];
+        for (class, methods, line) in classes {
+            let text = break_text(class, methods, line);
+            std::fs::write(d.join(format!("{}.desc", class)), text).expect("write");
+        }
+        let names: Vec<&str> = classes.iter().map(|c| c.0).collect();
+        ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], &names).expect("loads");
+    });
+}
+
+/// break run as its C runs (ELSE's `break.c`), its creation symbol `.0` (empty: none, each message passed on whole).
+struct Brk(&'static str);
+
+impl ExtHost for Brk {
+    fn call(&mut self, _inst: u32, method: u32, args: &[f32]) -> Vec<(u32, Vec<f32>)> {
+        assert_eq!(method, 1, "only a float call has no arm of a selector");
+        vec![(0, args.to_vec())]
+    }
+
+    fn call_msg(
+        &mut self,
+        _inst: u32,
+        method: u32,
+        args: &[f32],
+        syms: &[Option<String>],
+    ) -> Vec<crate::control::ExtMsg> {
+        let cuts = |s: &Option<String>| {
+            !self.0.is_empty() && s.as_deref().is_some_and(|s| s.starts_with(self.0))
+        };
+        if method == 2 {
+            return vec![if cuts(&syms[0]) {
+                (0, syms[0].clone(), Vec::new(), Vec::new())
+            } else {
+                (0, Some("symbol".to_string()), vec![0.0], syms.to_vec())
+            }];
+        }
+        assert_eq!(method, 4, "break has no call {}", method);
+        let mut starts = vec![0];
+        starts.extend((1..args.len()).filter(|i| cuts(&syms[*i])));
+        let mut out = Vec::new();
+        for (k, i) in starts.iter().enumerate() {
+            let end = starts.get(k + 1).copied().unwrap_or(args.len());
+            // a first part of no atom under `list` is not sent
+            if k == 0 && end == 1 && args.len() > 1 && syms[0].as_deref() == Some("list") {
+                continue;
+            }
+            let names = syms[i + 1..end].to_vec();
+            let names = if names.iter().any(Option::is_some) {
+                names
+            } else {
+                Vec::new()
+            };
+            out.push((0, syms[*i].clone(), args[i + 1..end].to_vec(), names));
+        }
+        out
+    }
+}
+
+/// `[loadbang] -> [msg] -> [<break_box>] -> [print brk]`.
+fn brk_patch(msg: &str, break_box: &str) -> String {
+    format!(
+        "#X obj 0 0 loadbang;\n#X msg 0 0 {};\n#X obj 0 0 {};\n#X obj 0 0 print brk;\n#X connect 0 0 1 0;\n\
+         #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+        msg, break_box
+    )
+}
+
+/// The prints of the reference machine running `msg` into `[break <sym>]`, each without its label.
+fn brk_prints(msg: &str, sym: &'static str, mode: CompatMode) -> Vec<String> {
+    let q = queue(&pt(&brk_patch(msg, &format!("break {}", sym)), mode))
+        .unwrap_or_else(|e| panic!("{:?}: `{}`: does not lower: {}", mode, msg, e));
+    q.run_ext(48000.0, 64, &mut Brk(sym))
+        .into_iter()
+        .map(|(_, _, atoms)| {
+            let v: Vec<String> = atoms
+                .iter()
+                .map(|a| match a {
+                    TVal::F(f) => format!("{}", f),
+                    TVal::S(s) => s.clone(),
+                    TVal::Bang => "bang".to_string(),
+                })
+                .collect();
+            v.join(" ")
+        })
+        .collect()
+}
+
+/// A call of break has one arm per part of its message, `-a 1 2 -b x 3 -c` ten, each its first atom's constant
+/// selector with its names constants; those the class sends print as Pd prints them (the traces of ELSE's C under
+/// libpd), under any creation symbol: the cuts, the messages it passes on whole, a bang and a list through Pd's
+/// defaults. A float call keeps the one arm of its token. Parts that differ only in their floats are one arm. In both
+/// pd modes.
+#[test]
+fn break_sends_the_parts_of_the_message_it_is_given() {
+    break_class();
+    let names = |s: &str| -> Vec<Option<String>> {
+        s.split_whitespace()
+            .map(|w| (w != "f").then(|| w.to_string()))
+            .collect()
+    };
+    let arm = |sel: &str, n: u32, atoms: &str| (Some(sel.to_string()), n, names(atoms));
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let calls = |msg: &str| {
+            lf_calls(
+                &queue(&pt(&brk_patch(msg, "break -"), mode)).unwrap_or_else(|e| panic!("{}", e)),
+            )
+        };
+        assert_eq!(
+            calls("-a 1 2 -b x 3 -c"),
+            vec![(
+                4,
+                vec![
+                    arm("-a", 2, ""),
+                    arm("-a", 3, "f f -b"),
+                    arm("-a", 5, "f f -b x f"),
+                    arm("-a", 6, "f f -b x f -c"),
+                    arm("-b", 0, ""),
+                    arm("-b", 2, "x f"),
+                    arm("-b", 3, "x f -c"),
+                    arm("x", 1, ""),
+                    arm("x", 2, "f -c"),
+                    arm("-c", 0, ""),
+                ]
+            )],
+            "{:?}",
+            mode
+        );
+        assert_eq!(
+            calls("-a 1 -a 2"),
+            vec![(4, vec![arm("-a", 1, ""), arm("-a", 3, "f -a f")])],
+            "{:?}",
+            mode
+        );
+        assert_eq!(calls("5"), vec![(1, vec![(None, 1, Vec::new())])]);
+        for (sym, msg, want) in [
+            ("-", "-a 1 2 -b x 3 -c", &["-a 1 2", "-b x 3", "-c"][..]),
+            ("-", "foo 1 -b 2", &["foo 1", "-b 2"]),
+            ("-", "foo -b", &["foo", "-b"]),
+            ("-", "1 2 -b 3", &["1 2", "-b 3"]),
+            ("-", "list -b 3", &["-b 3"]),
+            ("-", "-a", &["-a"]),
+            ("-", "symbol -x", &["-x"]),
+            ("-", "symbol foo", &["symbol foo"]),
+            ("-", "list foo", &["symbol foo"]),
+            ("-", "5", &["5"]),
+            ("-", "bang", &["bang"]),
+            ("", "-a 1 2 -b x 3 -c", &["-a 1 2 -b x 3 -c"]),
+            ("", "1 2 -b", &["1 2 -b"]),
+            ("s", "a 1 symbol x 2 s 3", &["a 1", "symbol x", "s 3"]),
+        ] {
+            assert_eq!(brk_prints(msg, sym, mode), want, "{:?}: `{}`", mode, msg);
+        }
+    }
+}
+
+/// Pd's defaults hand a bang and a list to the `anything` method of a class with no `bang` / `list` one, under `bang`
+/// and `list`, where the descriptor admits a name as that slot's selector: a bang method takes the bang and the empty
+/// list, a float method the list of one float, a `symbol` method the list of one name (else `anything`). A run-time
+/// symbol, and a class with no `symatoms` line, keep the refusal.
+#[test]
+fn a_bang_and_a_list_reach_the_anything_method_by_pds_defaults() {
+    use super::resolve_ext_atoms;
+    break_class();
+    let f = |x: f32| QAtom::F(QV::K(x));
+    let s = |t: &str| QAtom::Sym(t.to_string());
+    let name = |t: &str| Some(t.to_string());
+    let any = |args: &[f32], syms: Vec<Option<String>>| {
+        Ok(Some((4, args.iter().map(|x| QV::K(*x)).collect(), syms)))
+    };
+    let of = |class: &str, msg: &[QAtom]| {
+        resolve_ext_atoms(ext_class(class).expect("described"), &[], msg)
+    };
+    assert_eq!(of("break", &[QAtom::Bang]), any(&[0.0], vec![name("bang")]));
+    assert_eq!(of("break", &[s("bang")]), any(&[0.0], vec![name("bang")]));
+    assert_eq!(of("break", &[s("list")]), any(&[0.0], vec![name("list")]));
+    for msg in [vec![f(1.0), f(2.0)], vec![s("list"), f(1.0), f(2.0)]] {
+        assert_eq!(
+            of("break", &msg),
+            any(&[0.0, 1.0, 2.0], vec![name("list"), None, None])
+        );
+    }
+    assert_eq!(
+        of("break", &[f(1.0), s("-b")]),
+        any(&[0.0, 1.0, 0.0], vec![name("list"), None, name("-b")])
+    );
+    assert_eq!(
+        of("break", &[s("list"), f(3.0)]),
+        Ok(Some((1, vec![QV::K(3.0)], Vec::new())))
+    );
+    assert_eq!(
+        of("break", &[s("list"), s("foo")]),
+        Ok(Some((2, vec![QV::K(0.0)], vec![name("foo")])))
+    );
+    assert_eq!(
+        of("brknosym", &[s("list"), s("foo")]),
+        any(&[0.0, 0.0], vec![name("list"), name("foo")])
+    );
+    for msg in [QAtom::Bang, s("list")] {
+        assert_eq!(of("brkbang", &[msg]), Ok(Some((0, Vec::new(), Vec::new()))));
+    }
+    assert_eq!(
+        of("break", &[f(1.0), QAtom::Id(QV::L(0))]),
+        Err(PD_EXT_MSG_REFUSAL)
+    );
+    for msg in [vec![QAtom::Bang], vec![f(1.0), f(2.0)], vec![s("foo")]] {
+        assert_eq!(of("brkplain", &msg), Err(PD_EXT_MSG_REFUSAL), "{:?}", msg);
+    }
+}
+
+/// An outlet of parts past its bounds is refused naming the box with [`PD_EXT_ECHO_REFUSAL`]: nine distinct names past
+/// the selector give 55 arms and build, ten need 66; and a part of 64 atoms builds where one of 65, which the outlet
+/// hook clips, does not. In both pd modes.
+#[test]
+fn a_message_of_too_many_or_too_long_parts_is_refused_by_name() {
+    break_class();
+    let named = |k: usize| {
+        let v: Vec<String> = (0..k).map(|i| format!("n{}", i)).collect();
+        format!("z {}", v.join(" "))
+    };
+    let long = |k: usize| format!("z{}", " 1".repeat(k));
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        for (msg, arms) in [(named(9), 55), (long(64), 1)] {
+            let q = queue(&pt(&brk_patch(&msg, "break -"), mode))
+                .unwrap_or_else(|e| panic!("{:?}: `{}`: {}", mode, msg, e));
+            assert_eq!(lf_calls(&q)[0].1.len(), arms, "{:?}: `{}`", mode, msg);
+        }
+        for msg in [named(10), long(65)] {
+            let e = refusal(&pt(&brk_patch(&msg, "break -"), mode));
+            assert!(
+                e.contains("`break`") && e.contains(PD_EXT_ECHO_REFUSAL),
+                "{:?}: {}",
+                mode,
+                e
+            );
+        }
+    }
+}
+
 /// An arm takes a message by its names: an arm of floats one of no name, an arm of names one whose names are its
 /// own, at each atom ([`QExtArm::takes`]).
 #[test]

@@ -572,3 +572,84 @@ fn a_name_arm_compares_each_atom_inline_with_no_search() {
         );
     }
 }
+
+/// ELSE's `break` (format 19: a name at every atom of its `anything` slot, its outlet's messages parts of the call's),
+/// and `brake`, the same class without those lines, each registered once per process.
+fn break_classes() {
+    static DONE: Once = Once::new();
+    let text = |format: u32, class: &str, lines: &str| {
+        format!(
+            "format             {format}\nclass              {class}\nsetup              {class}_setup\n\
+             library            test\npd                 0.56-5 f009fd8d  extrt 1\n\
+             creation           A_DEFSYM\ninlets             c\noutlets            c:list1\n\
+             methods            float symbol anything\nsize               64\nheap_ctor          const 0\n\
+             heap_msg           0\nclocks             0\nalloc_in_perform   no\nemits_from_perform no\n\
+             variadic           none\nsends              float=0:1 symbol=0:1 anything=0:1\n{lines}"
+        )
+    };
+    DONE.call_once(|| {
+        let lines = "symatoms           symbol=0 anything=*\nechoparts          0\n";
+        register("break", &text(19, "break", lines));
+        register("brake", &text(1, "brake", ""));
+    });
+}
+
+/// `msg` from a loadbang into `[<class> -]`, its outlet into a `print`.
+fn brk_patch(class: &str, msg: &str) -> String {
+    format!(
+        "#N canvas 0 0 450 300 12;\n#X obj 0 0 loadbang;\n#X msg 0 30 {};\n#X obj 0 60 {} -;\n\
+         #X obj 0 90 print brk;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+        msg, class
+    )
+}
+
+/// The outlet of parts of break's call `-a 1 2 -b x 3 -c` has the ten arms of its parts on the one atom hook, each its
+/// selector's bytes and then its names' compared inline, with no search of the symbol table and no libc call. A float
+/// call's module is the one of the class without the lines, on the float hook, but for the class's name.
+#[test]
+fn an_arm_per_part_of_the_message_and_a_float_call_as_without_the_line() {
+    break_classes();
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let parts = ir(&brk_patch("break", "-a 1 2 -b x 3 -c"), mode);
+        assert_eq!(
+            parts.matches("call i32 @pdlang_ext_call_a(").count(),
+            1,
+            "{:?}\n{}",
+            mode,
+            parts
+        );
+        for no in [
+            "pdlang_q_symfind",
+            "pdlang_qsymsort",
+            "strcmp",
+            "memcmp",
+            "bcmp",
+        ] {
+            assert!(!parts.contains(no), "{:?}: {}", mode, no);
+        }
+        let f = body(&parts, "pdlang_q_xo0");
+        assert_eq!(
+            selector_bytes(f),
+            "-a\0-a\0-a\0-a\0-b\0-b\0-b\0x\0x\0-c\0",
+            "{:?}\n{}",
+            mode,
+            f
+        );
+        assert_eq!(
+            name_bytes(f),
+            "-b\0-b\0x\0-b\0x\0-c\0x\0x\0-c\0-c\0",
+            "{:?}\n{}",
+            mode,
+            f
+        );
+        let float = ir(&brk_patch("break", "5"), mode);
+        assert!(
+            float.contains("call i32 @pdlang_ext_call_f(") && !float.contains("pdlang_ext_call_a"),
+            "{:?}\n{}",
+            mode,
+            float
+        );
+        let plain = ir(&brk_patch("brake", "5"), mode);
+        assert_eq!(float, plain.replace("brake", "break"), "{:?}", mode);
+    }
+}
