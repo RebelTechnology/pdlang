@@ -1022,15 +1022,15 @@ fn a_format_value_that_is_not_a_positive_integer_is_refused() {
 #[test]
 fn a_newer_format_is_refused_before_any_key_check() {
     for (v, shown) in [
-        ("19", "19"),
-        ("0019", "0019"),
+        ("20", "20"),
+        ("0020", "0020"),
         ("99999999999999999999", "99999999999999999999"),
     ] {
         let text = format!("frobnicate 1\n{}format {}\n", text_of("pfxavg~"), v);
         assert_eq!(
             parse_descriptor(&text).unwrap_err().text(),
             format!(
-                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (18): a newer pdlang \
+                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (19): a newer pdlang \
                  reads it",
                 shown
             )
@@ -5347,6 +5347,74 @@ fn an_outshapes_selector_class_is_of_format_17() {
                 && e.contains("is of format 17, and the descriptor declares format 16"),
             "{}: {}",
             line,
+            e
+        );
+    }
+}
+
+/// An `echoparts` line (format 19) gives the outlets that send parts of a call's message, ascending; a descriptor
+/// without it is the same class with none. The line is refused naming the key below format 19, for an entry that is no
+/// plain index, an outlet past the class's, one given twice and one with an `outshapes` entry too.
+#[test]
+fn an_echoparts_line_gives_the_outlets_that_send_parts_of_the_message() {
+    let text = |format: u32, lines: &str| {
+        format!(
+            "format             {}\nclass              break\nsetup              break_setup\nlibrary            test\n\
+             pd                 0.56-5 f009fd8d  extrt 1\ncreation           A_DEFSYM\ninlets             c\n\
+             outlets            c:list1 c:list1\nmethods            float symbol anything\nsize               64\n\
+             heap_ctor          const 0\nheap_msg           0\nclocks             0\nalloc_in_perform   no\n\
+             emits_from_perform no\nvariadic           none\n\
+             sends              float=0:1 symbol=0:1 anything=0:1\nsymatoms           symbol=0 anything=*\n{}",
+            format, lines
+        )
+    };
+    let c = parse_descriptor(&text(19, "echoparts          0\n")).unwrap();
+    assert_eq!(c.echoparts, vec![0]);
+    let both = parse_descriptor(&text(19, "echoparts          1 0\n")).unwrap();
+    assert_eq!(both.echoparts, vec![0, 1]);
+    let plain = parse_descriptor(&text(18, "")).unwrap();
+    assert_eq!(
+        ExtClass {
+            echoparts: Vec::new(),
+            ..c
+        },
+        plain
+    );
+    for (format, lines, why) in [
+        (
+            18,
+            "echoparts          0\n",
+            "a key of format 19, in a descriptor of format 18",
+        ),
+        (
+            19,
+            "echoparts          2\n",
+            "outlet 2 is past the class's 2 outlet(s)",
+        ),
+        (19, "echoparts          0 0\n", "outlet 0 is given twice"),
+        (
+            19,
+            "outshapes          0=list:f2\nechoparts          0\n",
+            "outlet 0 has an `outshapes` entry too",
+        ),
+        (
+            19,
+            "echoparts          0=*\n",
+            "an entry is an outlet's index",
+        ),
+        (
+            19,
+            "echoparts          00\n",
+            "an entry is an outlet's index",
+        ),
+    ] {
+        let e = parse_descriptor(&text(format, lines))
+            .unwrap_err()
+            .into_text();
+        assert!(
+            e.contains("key `echoparts`") && e.contains(why),
+            "{}: {}",
+            lines,
             e
         );
     }

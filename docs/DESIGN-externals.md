@@ -3248,7 +3248,7 @@ row, `EXTRT_ABI` 4.
    `1 foo 3`, `list a 7`, the 64-arm bound and an arm taking a message by its names (`ext_q_tests.rs`), a name arm's IR
    (one compare per atom, no search, no libc) and a float-only call's IR (`queue_gen/ext_tests.rs`), the generator's
    `*` probes and format (`test_ext_descgen.py`). The release irdiffs vs the base, default rows, are `differing=0` in
-   hvcc, libpd and pdlang mode (4,817, 6,345 and 6,305 comparisons). Left in step 3: B, `break`.
+   hvcc, libpd and pdlang mode (4,817, 6,345 and 6,305 comparisons).
 
    B. *`break`: the `echoparts` line and Pd's defaults.* Files: `harness/ext_descgen.py` (`echoparts`,
    `measure_echoparts`, `MANIFEST_CLASS_KEYS`, `outprobes` read for it, `symatoms_fits` taking a part, the default-form
@@ -3271,6 +3271,37 @@ row, `EXTRT_ABI` 4.
    `differing-outside-new=0`, the new rows `tag=new` and `pel_c_break` not differing, hvcc mode `differing=0`; unit
    tests: `echoparts`' parse and format, the ten part arms of `-a 1 2 -b x 3 -c` (by IR), the two routes, a float call's
    IR unchanged.
+
+   **Step 3 B built for `break`.** As designed, with these changes. *The outlet's token:* given the vectors `x` and
+   `xy`, `break`'s outlet would no longer measure `c:list1` but `c:anything`, for `[break x]` sends the bare selector
+   `x` for `symbol x`, a message of no atom. The token of an `echoparts` outlet is read for a float call alone, whose
+   one part is that float, so `list_outlets` keeps it `c:list1` for an outlet of the line. *The outlets:* each outlet
+   is measured by itself; one that sends a message that is no part is left out of the line, with the note naming the
+   message, and with none left no line is written. *One line or the other:* a class a manifest lists under both
+   `outshapes` and `echoparts` is refused by the generator, beside the reader's refusal of an outlet in both lines.
+   *The routes:* `default_any_call` (`control/ext_q.rs`) holds them all, behind the class admitting a name at atom 0 of
+   its `anything` slot and having no `list` method: a bang goes under `bang` only where there is no `bang` method; the
+   empty list to the bang method where there is one, else under `list`; a list of one name to the `symbol` method where
+   there is one (`pd_defaultlist`'s order), else under `list`; a longer list under `list`, each name at an atom the slot
+   admits. A class with an echoed selector (`symbol2any`'s `(s)`) does not take them: its names go through
+   `echo_name_admitted`. *The arms:* parts that differ only in their floats are one arm, which binds them, so the 64 are
+   distinct parts; an arm of floats alone holds no `syms`. A message through a proxy inlet, which is no method of the
+   box's class, keeps the token's arm. `control/queue.rs`, `build_queue.rs`, `bounds.rs`, `qsim.rs` and
+   `lower/queue_gen/ext.rs` are as A left them: a part's arm is a selector and names, which they take already.
+
+   Measured. The generator gives `break.desc` `format 19`, `outlets c:list1` as before, `symatoms symbol=0 anything=*`
+   and `echoparts 0`, the only descriptor of either library to change (`make check-descriptors`: pdlang-else's 267,
+   pdlang-cyclone's 72). `pel_brk_a` (`-a 1 2`, `-b x 3`, `-c`), `pel_brk_first`, `pel_brk_slot`, `pel_brk_none`,
+   `pel_brk_kw` and `pel_brk_dollar` (`5`, `-b 2`) are exact and line-exact vs libpd running ELSE's C in both pd modes,
+   `pel_brk_a` also linked with the library, for wasm32 and thumbv7em too; `pel_brk_refused_runsym` is refused with the
+   queue's run-time symbol text and `pel_brk_refused_parts` (66 arms) with `PD_EXT_ECHO_REFUSAL`; `pel_c_break` passes
+   unchanged (`else-ext`: 1,381 rows, 2,566 checks; 1,362 and 2,532 before; `cyclone-ext` at its pin: 1,556 and 3,086,
+   as before). Unit tests: `echoparts`' parse, format and refusals (`ext_tests.rs`); the parts the reference machine
+   sends, the routes, a class without the line refused as before, 55 arms built and 66 refused, a part of 64 atoms
+   built and one of 65 refused (`ext_q_tests.rs`); the ten arms' IR, a float call's as without the line
+   (`queue_gen/ext_tests.rs`); the generator's line for a class as `break`, none for one that sends its parts under
+   another selector (`test_ext_descgen.py`). The release irdiffs vs the base, default rows, are `differing=0` in hvcc,
+   libpd and pdlang mode (4,817, 6,353 and 6,313 comparisons). Step 3 is built; steps 4 and 5 are left.
 
    What stays refused after both: a run-time symbol into either class (the run-time symbol pool, DESIGN-symbols.md S6),
    a call needing more than 64 arms on an outlet, and the census's other echo classes (`delace`, `unmerge`,
