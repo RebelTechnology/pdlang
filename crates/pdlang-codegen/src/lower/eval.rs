@@ -1761,12 +1761,9 @@ fn eval_expr<'ctx>(
             let outs =
                 sigexpr::eval_pd_fexpr(b, lops[*slot].ym_ptr, &vals[..n], meth, module, builder);
             for (j, v) in outs.iter().enumerate().skip(1) {
-                cache.insert(
-                    sigexpr_out_key(NodeId::from_untyped(*ni), OutletIdx::new(j)),
-                    *v,
-                );
+                cache.insert(sigexpr_out_key(*ni, OutletIdx::new(j)), *v);
             }
-            cache.insert(node_key(NodeId::from_untyped(*ni)), outs[0]);
+            cache.insert(node_key(*ni), outs[0]);
             outs[outlet.index()]
         }
         _ => unreachable!("eval_expr lowers the unary objects, expr~ and fexpr~"),
@@ -2346,12 +2343,12 @@ fn eval_cfilt<'ctx>(
                 }));
             }
             let f = &lops[*slot];
-            let blk = pd_filt_period(module, NodeId::from_untyped(*ni));
+            let blk = pd_filt_period(module, *ni);
             let run = pd_tick_run(cache) && blk == PD_FILT_BLOCK;
             let c0 = f.ym_ptr;
             let c1 = f.x1_ptr.expect("complex filter slot has two cells");
             let p = CFiltIn {
-                ni: NodeId::from_untyped(*ni),
+                ni: *ni,
                 kind,
                 f,
                 v: &v,
@@ -2364,7 +2361,7 @@ fn eval_cfilt<'ctx>(
                 FilterKind::PdVcf => {
                     // Pd's sigvcf_perform; ins = [in1, in2 (centre), q, isr].
                     let g = |j: usize| v[j].expect("pd vcf~ inputs are set (resolve)");
-                    let md = sigmeth_md(module, NodeId::from_untyped(*ni));
+                    let md = sigmeth_md(module, *ni);
                     // A q carrier (`desugar::SigMethRole::VcfQ`, r 1) holds the last q sent, which sigvcf_ft1 clamps
                     // (`f < 0 -> 0`, `f > BIGFLOAT -> BIGFLOAT`, a NaN kept); else the creation q or the queue's cell.
                     let q = match md
@@ -2407,7 +2404,7 @@ fn eval_cfilt<'ctx>(
                             builder,
                             f32t,
                             cache,
-                            NodeId::from_untyped(*ni),
+                            *ni,
                             0,
                             seen,
                             &[c0, im],
@@ -2448,8 +2445,8 @@ fn eval_cfilt<'ctx>(
             {
                 cache.insert(pd_tick_run_slot_key(*slot), re);
             }
-            cache.insert(node_key(NodeId::from_untyped(*ni)), re);
-            cache.insert(cfilt_out1_key(NodeId::from_untyped(*ni)), im);
+            cache.insert(node_key(*ni), re);
+            cache.insert(cfilt_out1_key(*ni), im);
             if *outlet == OutletIdx::new(0) {
                 re
             } else {

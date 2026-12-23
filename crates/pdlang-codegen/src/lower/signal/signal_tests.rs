@@ -763,7 +763,7 @@ fn every_variant() -> Vec<(Signal, MemoKey, Vec<usize>)> {
         (
             Signal::CFilt(
                 cfilt_out1_key(NodeId::new(31)),
-                31,
+                NodeId::new(31),
                 0,
                 FilterKind::CPole,
                 OutletIdx::new(1),
@@ -817,7 +817,7 @@ fn every_variant() -> Vec<(Signal, MemoKey, Vec<usize>)> {
         (
             Signal::Fexpr(
                 n(NodeId::new(41)),
-                41,
+                NodeId::new(41),
                 0,
                 OutletIdx::new(0),
                 Box::new(fx),

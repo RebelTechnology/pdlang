@@ -1978,7 +1978,7 @@ fn resolve_lop_sig(
     };
     Ok(Signal::CFilt(
         node_key(src.index),
-        src.index.untyped(),
+        src.index,
         slot,
         FilterKind::PdLopSig,
         OutletIdx::new(0),
@@ -2052,7 +2052,7 @@ fn resolve_slop(
     };
     Ok(Signal::CFilt(
         node_key(src.index),
-        src.index.untyped(),
+        src.index,
         slot,
         FilterKind::PdSlop,
         OutletIdx::new(0),
@@ -3651,7 +3651,7 @@ fn resolve_complex_filter(
     };
     Ok(Signal::CFilt(
         key,
-        src.index.untyped(),
+        src.index,
         slot,
         kind,
         edge.src_outlet,
@@ -3780,7 +3780,7 @@ fn resolve_vcf(
         let coef = |j: usize| Some(Signal::VcfCoef(slot, j));
         return Ok(Signal::CFilt(
             key,
-            src.index.untyped(),
+            src.index,
             slot,
             FilterKind::PdVcf,
             edge.src_outlet,
@@ -3817,7 +3817,7 @@ fn resolve_vcf(
     };
     Ok(Signal::CFilt(
         key,
-        src.index.untyped(),
+        src.index,
         slot,
         FilterKind::Vcf,
         edge.src_outlet,
