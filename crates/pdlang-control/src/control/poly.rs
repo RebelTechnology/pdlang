@@ -107,7 +107,7 @@ pub(crate) const PD_POLY_REENTER_REFUSAL: &str =
 thread_local! {
     /// The poly nodes whose output the queue generation is inside, innermost last (generation is one thread's
     /// recursive walk, and every push is popped on every exit).
-    static BUSY: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
+    static BUSY: RefCell<Vec<NodeId>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The voice count of poly box `n`: its first creation argument truncated to an int, below 1 it is 1 (`poly_new`).
@@ -164,7 +164,7 @@ impl<'a> QSim<'a> {
     /// arguments.
     fn poly_cells(&mut self, node: NodeId, n: &Node) -> PolyCells {
         let voices = pd_poly_voices(n);
-        let fresh = !self.cell_of.contains_key(&node.untyped());
+        let fresh = !self.cell_of.contains_key(&node);
         let steal_init = match n.args.get(1) {
             Some(Arg::Num(v)) if (*v as f32) != 0.0 => 1.0,
             _ => 0.0,
@@ -230,7 +230,7 @@ impl<'a> QSim<'a> {
         if inlet == InletIdx::new(0) && is_bang(msg) {
             return self.push(out, super::symvals::pd_bang_qpost("poly"));
         }
-        if BUSY.with(|b| b.borrow().contains(&node.untyped())) {
+        if BUSY.with(|b| b.borrow().contains(&node)) {
             return Err(cerr(n, PD_POLY_REENTER_REFUSAL));
         }
         let c = self.poly_cells(node, n);
@@ -251,7 +251,7 @@ impl<'a> QSim<'a> {
                 _ => Err(cerr(n, PD_POLY_INLET1_REFUSAL)),
             };
         }
-        BUSY.with(|b| b.borrow_mut().push(node.untyped()));
+        BUSY.with(|b| b.borrow_mut().push(node));
         let r = self.pd_poly_left(node, n, c, body, out, depth);
         BUSY.with(|b| b.borrow_mut().pop());
         r

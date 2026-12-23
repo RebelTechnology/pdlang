@@ -73,7 +73,7 @@ pub(crate) const PD_BAG_REENTER_REFUSAL: &str =
 thread_local! {
     /// The bag nodes whose output loop the queue generation is inside, innermost last (generation is one thread's
     /// recursive walk, and every push is popped on every exit).
-    static BUSY: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
+    static BUSY: RefCell<Vec<NodeId>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Why a `bag` box is not lowered by its creation arguments alone, or `None`.
@@ -101,7 +101,7 @@ struct BagCells {
 impl<'a> QSim<'a> {
     /// The cells of bag `node`: the list empty, the unique flag set by `-u`, velocity 0.
     fn bag_cells(&mut self, node: NodeId, n: &Node) -> BagCells {
-        let fresh = !self.cell_of.contains_key(&node.untyped());
+        let fresh = !self.cell_of.contains_key(&node);
         let cnt = self.cell(node, 0.0);
         if fresh {
             let u = matches!(n.args.first(), Some(Arg::Sym(s)) if s == "-u");
@@ -233,7 +233,7 @@ impl<'a> QSim<'a> {
 
     /// A message that `bag_reenter` blocks in Pd reaches bag `node`: refused while its output loop is running.
     fn bag_enter(&self, n: &Node, node: NodeId) -> Result<(), Diag> {
-        if BUSY.with(|b| b.borrow().contains(&node.untyped())) {
+        if BUSY.with(|b| b.borrow().contains(&node)) {
             return Err(cerr(n, PD_BAG_REENTER_REFUSAL));
         }
         Ok(())
@@ -253,7 +253,7 @@ impl<'a> QSim<'a> {
             return Ok(());
         }
         let cnt = self.let_(out, QE::Load(c.cnt))?;
-        BUSY.with(|b| b.borrow_mut().push(node.untyped()));
+        BUSY.with(|b| b.borrow_mut().push(node));
         let r = self.bag_bang_loop(node, n, c, &cnt, out, depth);
         BUSY.with(|b| b.borrow_mut().pop());
         r

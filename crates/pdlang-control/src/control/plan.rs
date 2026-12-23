@@ -1554,7 +1554,7 @@ impl ControlPlan {
                 }
             }
             if !hl.recv.iter().any(|(_, m)| *m == name) {
-                hl.recv.push((n.index.untyped(), name));
+                hl.recv.push((n.index, name));
             }
             return Ok(true);
         }
@@ -2607,12 +2607,7 @@ impl ControlPlan {
                     // has no outgoing connection (hvcc removes it), or an object that can send to a run-time-chosen name keeps
                     // "no sender" unproven, or the queue refuses the patch for another reason (`pdlang dev queue-diag` lists it).
                     // Where the queue refused the patch, `build_on_stack_lift` puts its refusal in the parenthesis.
-                    unsent_receive_warning(
-                        patch,
-                        NodeId::from_untyped(*i),
-                        name,
-                        UNSENT_QUEUE_NOT_TAKEN,
-                    )
+                    unsent_receive_warning(patch, *i, name, UNSENT_QUEUE_NOT_TAKEN)
                 })
                 .collect(),
         }))

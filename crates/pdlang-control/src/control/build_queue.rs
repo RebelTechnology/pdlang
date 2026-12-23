@@ -2078,6 +2078,7 @@ fn bq_sim(c: &BqCtx, pass: u32) -> QSim<'_> {
         origin: origin.clone(),
         cells: Vec::new(),
         cell_of: HashMap::new(),
+        ovf: None,
         pack_cells: HashMap::new(),
         lprep: HashMap::new(),
         lprep_used: HashSet::new(),
@@ -3767,12 +3768,7 @@ fn bq_delay_bounds(
         .cell_of
         .iter()
         .filter(|(n, c)| {
-            !ext.contains(c)
-                && sim
-                    .p
-                    .node(NodeId::from_untyped(**n))
-                    .map(|x| x.name == HV_IF)
-                    .unwrap_or(false)
+            !ext.contains(c) && sim.p.node(**n).map(|x| x.name == HV_IF).unwrap_or(false)
         })
         .map(|(_, c)| *c)
         .collect();
@@ -4070,12 +4066,9 @@ fn bq_loop_cell_refusal(
             .filter(|(_, k)| **k == c)
             .map(|(n, _)| *n)
             .min()?;
-        match sim.origin.get(&NodeId::from_untyped(n)) {
+        match sim.origin.get(&n) {
             Some((org, name)) => Some((name.clone(), *org)),
-            None => sim
-                .node(NodeId::from_untyped(n))
-                .ok()
-                .map(|m| (m.name.clone(), m.index)),
+            None => sim.node(n).ok().map(|m| (m.name.clone(), m.index)),
         }
     };
     let cause = lw

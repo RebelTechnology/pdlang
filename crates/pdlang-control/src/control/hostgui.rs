@@ -1117,7 +1117,7 @@ impl<'a> QSim<'a> {
     /// `f`) or that the queue expanded it into (`__var`, whose origin is the box), allocated at the object's creation
     /// value when nothing reached it; `None` when the patch holds no such object.
     fn gui_value_cell(&mut self, node: NodeId) -> Option<CellId> {
-        if let Some(c) = self.cell_of.get(&node.untyped()) {
+        if let Some(c) = self.cell_of.get(&node) {
             return Some(*c);
         }
         let init = |n: &crate::control::Node| {
@@ -1137,7 +1137,7 @@ impl<'a> QSim<'a> {
         ks.sort_unstable();
         ks.insert(0, node);
         for k in ks {
-            if let Some(c) = self.cell_of.get(&k.untyped()) {
+            if let Some(c) = self.cell_of.get(&k) {
                 return Some(*c);
             }
             if let Some(v) = self.p.node(k).and_then(init) {

@@ -754,7 +754,7 @@ pub(super) const GUI_GEN_TAG: &str = "__gui";
 /// (first node per name, file order) and the static path's refusal of the first of them.
 #[derive(Default)]
 pub(super) struct HostLess {
-    pub(super) recv: Vec<(usize, String)>,
+    pub(super) recv: Vec<(NodeId, String)>,
     pub(super) legacy: Option<Diag>,
 }
 
