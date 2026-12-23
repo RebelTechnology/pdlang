@@ -1012,8 +1012,9 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, Diag> {
 /// The heap of each of the instances `boxes` ([`ext_boxes`]), in bytes, by instance number: [`ExtClass::box_heap`] over
 /// the method calls of `plan` (`None`: a patch without a run-time queue, whose boxes get no message) whose arguments
 /// are all constants, each rule evaluated at the sample rate `max_sr` (`--max-sample-rate`), and the calls of a `widest`
-/// entry and of a method whose rule counts its atoms whatever their arguments ([`box_consts`]). Another call with a run-time argument adds nothing. The one number
-/// of a box's heap, which the patch's minimum adds up ([`ExtClass::heap_minimum`]).
+/// entry and of a method whose rule counts its atoms whatever their arguments ([`box_consts`]). Another call with a
+/// run-time argument adds nothing. The one number of a box's heap, which the patch's minimum adds up
+/// ([`ExtClass::heap_minimum`]).
 pub fn box_heaps(
     boxes: &[super::QExt],
     plan: Option<&super::QueuePlan>,
@@ -1032,9 +1033,9 @@ pub fn box_heaps(
 
 /// The method calls of `calls` into instance `k` (a box of `cls` with the creation atoms `args`) whose arguments are all
 /// constants, or whose heap rule reads no argument but their count (`limit`'s and `unmerge`'s copies of a message):
-/// (selector, atoms, runs once), the atoms 0 in the second case. A call of a `widest` entry into a box whose right operand is two or more
-/// floats is instead the `list` method's call of as many atoms as the rule sends (max(L, k), [`widest_heap_call`]),
-/// whatever its arguments.
+/// (selector, atoms, runs once), the atoms 0 in the second case. A call of a `widest` entry into a box whose right
+/// operand is two or more floats is instead the `list` method's call of as many atoms as the rule sends (max(L, k),
+/// [`widest_heap_call`]), whatever its arguments.
 fn box_consts<'a>(
     cls: &'a ExtClass,
     args: &[Arg],
@@ -1300,8 +1301,9 @@ pub(crate) fn resolve_ext_atoms(
 
 /// The `listsends` rule a call of the method `method` with `l` floats into a box of `cls` with the creation atoms
 /// `args` builds its arms from: the method's entry ([`ExtClass::list_sends`]), for a list of one or more floats, and for
-/// the empty list only when the entry has an `@0` suffix (`@0=<o>:0`, `quantizer`'s, sends the empty list on). `None`:
-/// the arms are the outlet tokens'.
+/// the empty list only when the entry has an `@0` suffix (`@0=<o>:0`, `quantizer`'s, sends the empty list on) or is of
+/// a rule that names its atoms, whose empty list sends nothing (`unmerge`, `delace`). `None`: the arms are the outlet
+/// tokens'.
 pub(crate) fn list_rule_of<'c>(
     cls: &'c ExtClass,
     args: &[Arg],
@@ -1309,7 +1311,7 @@ pub(crate) fn list_rule_of<'c>(
     l: usize,
 ) -> Option<&'c ListRule> {
     let rule = cls.list_sends(args, method_selector(cls, method)?)?;
-    (l > 0 || rule.empty.is_some()).then_some(rule)
+    (l > 0 || rule.empty.is_some() || rule.kind.names_atoms()).then_some(rule)
 }
 
 /// The (outlet, floats) of every message one call of `rule` with `l` floats sends into a box of `cls` with the
@@ -2218,10 +2220,10 @@ impl<'a> QSim<'a> {
     /// [`list_rule_of`]) has instead an arm per (outlet, length) the rule gives on each connected outlet
     /// ([`list_arm_shapes`]), whatever the outlet's token, and none on an outlet the call does not send from; such an
     /// arm of no float sends the empty list on. Such a call with names has the arms of the rule's messages with each
-    /// name at its atom ([`named_list_arms`]), for a rule that names its atoms ([`ListKind::names_atoms`]). On a method call (not a clock's callback nor a `perform`) a
-    /// connected outlet with an `outshapes` entry (`call`: the method call; the box's entry: its `letshapes` row's or
-    /// the class's, [`ExtClass::box_lets`]) has an arm per shape, whatever its token
-    /// ([`shape_message`]); a shape the class makes a symbol of is refused ([`PD_EXT_OUTLET_MADE_REFUSAL`]). A shape
+    /// name at its atom ([`named_list_arms`]), for a rule that names its atoms ([`ListKind::names_atoms`]). On a method
+    /// call (not a clock's callback nor a `perform`) a connected outlet with an `outshapes` entry (`call`: the method
+    /// call; the box's entry: its `letshapes` row's or the class's, [`ExtClass::box_lets`]) has an arm per shape,
+    /// whatever its token ([`shape_message`]); a shape the class makes a symbol of is refused ([`PD_EXT_OUTLET_MADE_REFUSAL`]). A shape
     /// of a constant selector with names (`s` atoms, the names the box was given, and `c<name>` constants) has an arm
     /// per assignment of the box's names to its `s` atoms ([`shape_name_arms`]): its creation symbols and the
     /// constant names of this call ([`ExtCallMsg::syms`]), the only names the class can send on in it; each arm

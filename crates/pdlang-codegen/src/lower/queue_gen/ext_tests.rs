@@ -594,6 +594,68 @@ fn break_classes() {
     });
 }
 
+/// ELSE's `delace` (format 22: its `listsends` rule places each atom, so a list may hold names), and `delacq`, the same
+/// class without the `symatoms` line, each registered once per process.
+fn delace_classes() {
+    static DONE: Once = Once::new();
+    let text = |format: u32, class: &str, lines: &str| {
+        format!(
+            "format             {format}\nclass              {class}\nsetup              {class}_setup\n\
+             library            test\npd                 0.56-5 f009fd8d  extrt 1\n\
+             creation           A_GIMME\ninlets             c\noutlets            c:list1 c:anything\n\
+             methods            list\nsize               72\nheap_ctor          const 16\n\
+             heap_msg           0\nclocks             0\nalloc_in_perform   no\nemits_from_perform no\n\
+             variadic           none\nsends              list=0:1,1:1\nlistsends          list=deal\n{lines}"
+        )
+    };
+    DONE.call_once(|| {
+        register("delace", &text(22, "delace", "symatoms           list=*\n"));
+        register("delacq", &text(13, "delacq", ""));
+    });
+}
+
+/// A dealt list with names is one call on the atom hook, whose outlets compare the names the rule gives them: the
+/// first, second and last atom of `list foo 1 bar 2 baz` on outlet 0, floats alone on outlet 1. A list of floats builds
+/// the module it built without the `symatoms` line, on the float hook, but for the class's name.
+#[test]
+fn a_dealt_list_compares_its_names_on_the_outlet_the_rule_gives_them() {
+    delace_classes();
+    let patch = |class: &str, msg: &str| {
+        format!(
+            "#N canvas 0 0 450 300 12;\n#X obj 0 0 loadbang;\n#X msg 0 30 {};\n#X obj 0 60 {} 2;\n\
+             #X obj 0 90 print a;\n#X obj 90 90 print b;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+             #X connect 2 0 3 0;\n#X connect 2 1 4 0;\n",
+            msg, class
+        )
+    };
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let named = ir(&patch("delace", "list foo 1 bar 2 baz"), mode);
+        assert_eq!(
+            named.matches("call i32 @pdlang_ext_call_a(").count(),
+            1,
+            "{:?}\n{}",
+            mode,
+            named
+        );
+        assert_eq!(
+            name_bytes(body(&named, "pdlang_q_xo0")),
+            "foo\0bar\0baz\0",
+            "{:?}\n{}",
+            mode,
+            named
+        );
+        let floats = ir(&patch("delace", "1 2 3 4 5"), mode);
+        assert!(
+            !floats.contains("pdlang_ext_call_a"),
+            "{:?}\n{}",
+            mode,
+            floats
+        );
+        let plain = ir(&patch("delacq", "1 2 3 4 5"), mode);
+        assert_eq!(floats, plain.replace("delacq", "delace"), "{:?}", mode);
+    }
+}
+
 /// `msg` from a loadbang into `[<class> -]`, its outlet into a `print`.
 fn brk_patch(class: &str, msg: &str) -> String {
     format!(

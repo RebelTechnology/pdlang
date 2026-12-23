@@ -1022,15 +1022,15 @@ fn a_format_value_that_is_not_a_positive_integer_is_refused() {
 #[test]
 fn a_newer_format_is_refused_before_any_key_check() {
     for (v, shown) in [
-        ("22", "22"),
-        ("0022", "0022"),
+        ("23", "23"),
+        ("0023", "0023"),
         ("99999999999999999999", "99999999999999999999"),
     ] {
         let text = format!("frobnicate 1\n{}format {}\n", text_of("pfxavg~"), v);
         assert_eq!(
             parse_descriptor(&text).unwrap_err().text(),
             format!(
-                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (21): a newer pdlang \
+                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (22): a newer pdlang \
                  reads it",
                 shown
             )
@@ -5558,6 +5558,63 @@ fn a_stored_line_gives_the_outlets_that_send_what_an_inlet_kept() {
             e
         );
     }
+}
+
+/// Format 22: a `symatoms` entry of the `list` or `anything` slot beside a `listsends` rule that says which atom each
+/// atom sent is. The `anything` slot it admits has the list's rule, the selector atom 0; without the entry the slot has
+/// none, nor has it beside a rule that makes its atoms. Refused naming the key in a descriptor of format 21; a rule that
+/// makes its atoms (`each`) beside such an entry, and a `symbol` entry, are of the earlier formats.
+#[test]
+fn format_22_admits_names_beside_a_rule_that_places_the_atoms() {
+    let text = |format: u32, rule: &str, slots: &str| {
+        let symatoms = if slots.is_empty() {
+            String::new()
+        } else {
+            format!("symatoms           {}\n", slots)
+        };
+        format!(
+            "format             {}\nclass              deals\nsetup              deals_setup\n\
+             library            test\npd                 0.56-5 f009fd8d  extrt 1\ncreation           A_GIMME\n\
+             inlets             c c:float\noutlets            c:list1 c:anything\n\
+             methods            symbol list anything\nsize               80\nheap_ctor          const 0\n\
+             heap_msg           0\nclocks             0\nalloc_in_perform   no\nemits_from_perform no\n\
+             variadic           none\nsends              symbol=0:1 list=0:1,1:1 anything=0:1,1:1\n\
+             listsends          list={}\n{}",
+            format, rule, symatoms
+        )
+    };
+    let of = |f, rule, slots| {
+        parse_descriptor(&text(f, rule, slots))
+            .unwrap_or_else(|e| panic!("{} {}: {}", rule, slots, e))
+    };
+    for rule in ["deal", "groups:1:1", "split:0:1"] {
+        for slots in ["list=*", "anything=*", "list=* anything=*", "list=0"] {
+            let e = parse_descriptor(&text(21, rule, slots))
+                .unwrap_err()
+                .into_text();
+            assert!(
+                e.contains("key `symatoms`: a `list` or `anything` entry beside a `listsends` rule that names")
+                    && e.contains("of format 22, and the descriptor declares format 21"),
+                "{} {}: {}",
+                rule,
+                slots,
+                e
+            );
+        }
+        let c = of(22, rule, "list=* anything=*");
+        let any = c.list_sends(&[], "anything").expect("the list's rule");
+        let list = c.list_sends(&[], "list").expect("the entry");
+        assert_eq!((&any.selector, &any.kind), (&list.selector, &list.kind));
+        assert!(c.list_sends(&[], "symbol").is_none());
+        assert!(of(22, rule, "list=*").list_sends(&[], "anything").is_none());
+        assert!(of(15, rule, "symbol=0")
+            .list_sends(&[], "anything")
+            .is_none());
+        assert!(of(13, rule, "").list_sends(&[], "anything").is_none());
+    }
+    let c = of(18, "each:0", "list=* anything=*");
+    assert!(c.list_sends(&[], "list").is_some());
+    assert!(c.list_sends(&[], "anything").is_none());
 }
 
 /// Format 21: an `echoparts` line of every outlet, `*`, those of the class's rows too, and of whole messages, `whole`; and

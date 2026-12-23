@@ -6,10 +6,11 @@
 //! no other test uses the names.
 use super::super::*;
 use super::{
-    else_lb_refusal, ext_boxes, is_ext_call_inlet, is_pd_ext_target, resolve_ext_msg,
+    box_heaps, else_lb_refusal, ext_boxes, is_ext_call_inlet, is_pd_ext_target, resolve_ext_msg,
     EXT_CALL_MAX_FLOATS, EXT_ECHO_ARMS_MAX, EXT_PROXY_SHIFT, PD_EXT_ECHO_REFUSAL,
-    PD_EXT_LIST_REFUSAL, PD_EXT_MSG_REFUSAL, PD_EXT_OUTLET_MADE_REFUSAL, PD_EXT_OUTLET_REFUSAL,
-    PD_EXT_REENTER_REFUSAL, PD_EXT_STORED_REFUSAL,
+    PD_EXT_LIST_REFUSAL, PD_EXT_LIST_RUNTIME_REFUSAL, PD_EXT_MSG_REFUSAL,
+    PD_EXT_OUTLET_MADE_REFUSAL, PD_EXT_OUTLET_REFUSAL, PD_EXT_REENTER_REFUSAL,
+    PD_EXT_STORED_REFUSAL,
 };
 use crate::pdparse::CompatMode;
 use pdlang_front::diag::Diag;
@@ -4974,6 +4975,374 @@ fn a_stored_bang_box_after_another_can_keep_what_it_sends() {
             e
         );
     }
+}
+
+/// Descriptors as ELSE's `delace`, `unmerge`, `slice` and `listspread` (pdlang-else's `descriptors/`, one `letshapes`
+/// row each), registered once per process: `dealt*` with the `symatoms` line, `plain*` without it, and `dealteach`,
+/// whose rule makes the atoms it sends.
+fn dealt_classes() {
+    static DONE: std::sync::Once = std::sync::Once::new();
+    DONE.call_once(|| {
+        let d = std::env::temp_dir().join(format!("pdlang_ext_q_dealt_{}", std::process::id()));
+        std::fs::create_dir_all(&d).expect("temp dir");
+        let delace = "inlets             c\noutlets            c:list1 c:anything\nmethods            list\n\
+                      sends              list=0:1,1:1\nletvalues          arg0=<3\n\
+                      letshapes          arg0=3..<4 in c out c:list1 c:anything c:anything heap 32 sends \
+                      list=0:1,1:1,2:1\nlistsends          list=deal\n";
+        let unmerge = "inlets             c c:float\noutlets            c:list1 c:anything c:anything\n\
+                       methods            list anything\nsends              list=0:1,1:1,2:1 anything=0:1,1:1,2:1\n\
+                       listsends          list=groups:1:1\n";
+        let slice = "inlets             c c:float\noutlets            c:list1 c:list1\nmethods            list\n\
+                     sends              list=0:1,1:1\nlistsends          list=split:0:1\n";
+        let each = "inlets             c\noutlets            c:list1\nmethods            list\n\
+                    sends              list=0:1\nlistsends          list=each:0\n";
+        let spread = "inlets             c\noutlets            c:anything c:anything\nmethods            list\n\
+                      sends              list=0:1,1:1\n";
+        let list = "symatoms           list=*\n";
+        let classes = [
+            ("dealtdelace", 22, delace, list),
+            ("plaindelace", 13, delace, ""),
+            (
+                "dealtunmerge",
+                22,
+                unmerge,
+                "symatoms           list=* anything=*\n\
+                 msgheap            anything count * 16 + 96 peak\n",
+            ),
+            ("plainunmerge", 13, unmerge, ""),
+            ("dealtslice", 22, slice, list),
+            ("dealteach", 18, each, list),
+            (
+                "dealtspread",
+                18,
+                spread,
+                "symatoms           list=*\n\
+                 outshapes          0=float:f1,bang:-,symbol:s1 1=bang:-,float:f1,symbol:s1\n",
+            ),
+            (
+                "plainspread",
+                16,
+                spread,
+                "outshapes          0=float:f1,bang:- 1=bang:-,float:f1\n",
+            ),
+        ];
+        for (class, format, body, lines) in classes {
+            let text = format!(
+                "format             {}\nclass              {}\nsetup              {}_setup\n\
+                 library            test\npd                 0.56-5 f009fd8d  extrt 1\n\
+                 creation           A_GIMME\nsize               72\nheap_ctor          const 32\n\
+                 heap_msg           0\nclocks             0\nalloc_in_perform   no\nemits_from_perform no\n\
+                 variadic           none\n{}{}",
+                format, class, class, body, lines
+            );
+            std::fs::write(d.join(format!("{}.desc", class)), text).expect("write");
+        }
+        let names: Vec<&str> = classes.iter().map(|c| c.0).collect();
+        ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], &names).expect("loads");
+    });
+}
+
+/// An external that answers every call with the messages it holds, and records the calls' arguments and names.
+struct Dealer {
+    sent: Vec<crate::control::ExtMsg>,
+    got: Vec<(u32, Vec<f32>, Vec<Option<String>>)>,
+}
+
+impl ExtHost for Dealer {
+    fn call(&mut self, inst: u32, method: u32, args: &[f32]) -> Vec<(u32, Vec<f32>)> {
+        self.call_atoms(inst, method, args, &[])
+    }
+
+    fn call_atoms(
+        &mut self,
+        inst: u32,
+        method: u32,
+        args: &[f32],
+        syms: &[Option<String>],
+    ) -> Vec<(u32, Vec<f32>)> {
+        self.call_msg(inst, method, args, syms)
+            .into_iter()
+            .map(|m| (m.0, m.2))
+            .collect()
+    }
+
+    fn call_msg(
+        &mut self,
+        _inst: u32,
+        method: u32,
+        args: &[f32],
+        syms: &[Option<String>],
+    ) -> Vec<crate::control::ExtMsg> {
+        self.got.push((method, args.to_vec(), syms.to_vec()));
+        self.sent.clone()
+    }
+}
+
+/// An arm or a message: the atoms `atoms` (a number a float, any other word a name) under `sel`.
+fn dealt(o: usize, sel: &str, atoms: &str) -> crate::control::ExtMsg {
+    let words: Vec<&str> = atoms.split_whitespace().collect();
+    let names: Vec<Option<String>> = words
+        .iter()
+        .map(|w| w.parse::<f32>().is_err().then(|| w.to_string()))
+        .collect();
+    let floats = words.iter().map(|w| w.parse().unwrap_or(0.0)).collect();
+    let names = if names.iter().any(Option::is_some) {
+        names
+    } else {
+        Vec::new()
+    };
+    (o as u32, Some(sel.to_string()), floats, names)
+}
+
+/// The arms of outlet `outlet` of the plan's one external call, each as [`dealt`] with its floats 0.
+fn dealt_arms(q: &QueuePlan, outlet: usize) -> Vec<ArmRow> {
+    let calls = outlet_arms(q, outlet);
+    assert_eq!(calls.len(), 1, "one call: {:?}", calls);
+    calls.into_iter().next().expect("a call")
+}
+
+/// `rows` of (selector, atoms) as [`outlet_arms`] gives them.
+fn arm_rows(rows: &[(&str, &str)]) -> Vec<ArmRow> {
+    rows.iter()
+        .map(|(sel, atoms)| {
+            let m = dealt(0, sel, atoms);
+            (m.1, m.2.len() as u32, m.3)
+        })
+        .collect()
+}
+
+/// A list with names into a class whose `listsends` rule says which atom each atom sent is has, on each outlet, the
+/// arm of the rule's message with each name at its atom, first, middle or last: `delace 3`'s dealt atoms, `unmerge`'s
+/// groups, `slice`'s two parts. An atom alone has the arm of a `list` of one and of the `float` or `symbol` of it. The
+/// reference machine prints the messages libpd prints. The same class without the `symatoms` line, and one whose rule
+/// makes its atoms, are refused as every symbol into a class is. In both pd modes.
+#[test]
+fn a_name_in_a_dealt_list_leaves_from_the_outlet_the_rule_gives_its_atom() {
+    dealt_classes();
+    let one = |a: &str, sel: &str| arm_rows(&[("list", a), (sel, a)]);
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let build = |msg: &str, class_box: &str| {
+            queue(&pt(&robin_patch(msg, class_box), mode))
+                .unwrap_or_else(|e| panic!("{:?}: `{}`: {}", mode, msg, e))
+        };
+        let q = build("list a 1 b 2 c", "dealtdelace 3");
+        assert_eq!(dealt_arms(&q, 2), one("b", "symbol"), "{:?}", mode);
+        assert_eq!(
+            dealt_arms(&q, 1),
+            arm_rows(&[("list", "1 c")]),
+            "{:?}",
+            mode
+        );
+        assert_eq!(
+            dealt_arms(&q, 0),
+            arm_rows(&[("list", "a 2")]),
+            "{:?}",
+            mode
+        );
+        let mut host = Dealer {
+            sent: vec![
+                dealt(2, "list", "b"),
+                dealt(1, "list", "1 c"),
+                dealt(0, "list", "a 2"),
+            ],
+            got: Vec::new(),
+        };
+        let prints: Vec<String> = q
+            .run_ext(48000.0, 64, &mut host)
+            .into_iter()
+            .map(|(_, label, atoms)| {
+                let v = atoms.iter().map(|a| match a {
+                    TVal::F(f) => format!(" {}", f),
+                    TVal::S(s) => format!(" {}", s),
+                    TVal::Bang => " bang".to_string(),
+                });
+                format!("{}:{}", label, v.collect::<String>())
+            })
+            .collect();
+        assert_eq!(prints, ["c: symbol b", "b: 1 c", "a: a 2"], "{:?}", mode);
+        let (_, _, floats, names) = dealt(0, "list", "a 1 b 2 c");
+        assert_eq!(
+            host.got,
+            [(3, floats, names)],
+            "{:?}: the list method",
+            mode
+        );
+
+        let q = build("list 1 a 2 b", "dealtunmerge 2 1");
+        assert_eq!(
+            dealt_arms(&q, 2),
+            arm_rows(&[("list", "2 b")]),
+            "{:?}",
+            mode
+        );
+        assert_eq!(dealt_arms(&q, 1), one("a", "symbol"), "{:?}", mode);
+        assert_eq!(dealt_arms(&q, 0), one("1", "float"), "{:?}", mode);
+        let q = build("list a 1 b", "dealtslice 2");
+        assert_eq!(dealt_arms(&q, 1), one("b", "symbol"), "{:?}", mode);
+        assert_eq!(
+            dealt_arms(&q, 0),
+            arm_rows(&[("list", "a 1")]),
+            "{:?}",
+            mode
+        );
+
+        for (msg, class_box) in [
+            ("list 1 a 2 b", "plaindelace 3"),
+            ("list 1 a 2 b", "plainunmerge 2 1"),
+            ("foo 1", "plainunmerge 2 1"),
+            ("list 1 a", "dealteach"),
+            ("list 1 a", "plainspread"),
+        ] {
+            let e = refusal(&pt(&robin_patch(msg, class_box), mode));
+            assert!(
+                e.contains(PD_EXT_MSG_REFUSAL),
+                "{:?}: `{}` into `{}`: {}",
+                mode,
+                msg,
+                class_box,
+                e
+            );
+        }
+    }
+}
+
+/// `symbol a` into a class with a `list` method and no `symbol` one is the list of that name, and `foo 1 2` into one
+/// whose `anything` slot is admitted is the rule's list `foo 1 2`: Pd's defaults, and `unmerge`'s own method. A bang
+/// into such a class is its empty list, which sends nothing, so the call has no arm.
+#[test]
+fn a_symbol_a_selector_and_a_bang_are_dealt_as_the_list_they_are() {
+    dealt_classes();
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let build = |msg: &str, class_box: &str| {
+            queue(&pt(&robin_patch(msg, class_box), mode))
+                .unwrap_or_else(|e| panic!("{:?}: `{}`: {}", mode, msg, e))
+        };
+        for msg in ["symbol a", "list a"] {
+            for class_box in ["dealtdelace", "dealtslice 1"] {
+                let q = build(msg, class_box);
+                let want = arm_rows(&[("list", "a"), ("symbol", "a")]);
+                assert_eq!(
+                    dealt_arms(&q, 0),
+                    want,
+                    "{:?}: `{}` {}",
+                    mode,
+                    msg,
+                    class_box
+                );
+                assert!(dealt_arms(&q, 1).is_empty(), "{:?}: `{}`", mode, msg);
+            }
+        }
+        let q = build("foo 1 x", "dealtunmerge 2 1");
+        assert_eq!(
+            dealt_arms(&q, 0),
+            arm_rows(&[("list", "foo"), ("symbol", "foo")])
+        );
+        assert_eq!(
+            dealt_arms(&q, 1),
+            arm_rows(&[("list", "1"), ("float", "1")])
+        );
+        assert_eq!(
+            dealt_arms(&q, 2),
+            arm_rows(&[("list", "x"), ("symbol", "x")])
+        );
+        for msg in ["bang", "list"] {
+            for class_box in ["dealtdelace", "plaindelace", "dealtunmerge", "dealtslice"] {
+                let q = build(msg, class_box);
+                assert!(
+                    dealt_arms(&q, 0).is_empty(),
+                    "{:?}: `{}` {}",
+                    mode,
+                    msg,
+                    class_box
+                );
+                assert!(
+                    dealt_arms(&q, 1).is_empty(),
+                    "{:?}: `{}` {}",
+                    mode,
+                    msg,
+                    class_box
+                );
+            }
+        }
+    }
+}
+
+/// A rule whose count a message sets places no name of a list of two or more atoms: `unmerge` with its size inlet
+/// connected is refused with the run-time text, names or none. One atom alone is placed: `slice`'s sign picks its
+/// outlet, so both have its arms.
+#[test]
+fn a_count_set_at_run_time_places_no_name() {
+    dealt_classes();
+    let fed = |msg: &str, class_box: &str| {
+        format!("{}#X connect 0 0 2 1;\n", robin_patch(msg, class_box))
+    };
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        for msg in ["list a 1 b", "foo 1", "1 2 3"] {
+            let e = refusal(&pt(&fed(msg, "dealtunmerge 2"), mode));
+            assert!(
+                e.contains(PD_EXT_LIST_RUNTIME_REFUSAL),
+                "{:?}: `{}`: {}",
+                mode,
+                msg,
+                e
+            );
+        }
+        let q = queue(&pt(&fed("list a", "dealtslice 1"), mode)).expect("lowers");
+        let want = arm_rows(&[("list", "a"), ("symbol", "a")]);
+        for o in 0..2 {
+            assert!(
+                outlet_arms(&q, o).contains(&want),
+                "{:?}: outlet {}: {:?}",
+                mode,
+                o,
+                outlet_arms(&q, o)
+            );
+        }
+    }
+}
+
+/// `listspread` sends an atom an outlet under its own selector: a name in its list has the `symbol` arm of its
+/// `outshapes` line on every outlet, a name first (which its C refuses with a post of its own) builds as well.
+#[test]
+fn a_spread_list_with_a_name_has_the_symbol_arm_of_each_outlet() {
+    dealt_classes();
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        for msg in ["list 1 a", "list a 1", "symbol a"] {
+            let q = queue(&pt(&robin_patch(msg, "dealtspread"), mode))
+                .unwrap_or_else(|e| panic!("{:?}: `{}`: {}", mode, msg, e));
+            for o in 0..2 {
+                let arms = dealt_arms(&q, o);
+                assert_eq!(arms.len(), 3, "{:?}: `{}`: {:?}", mode, msg, arms);
+                assert!(
+                    arms.contains(&arm_rows(&[("symbol", "a")])[0]),
+                    "{:?}: {:?}",
+                    mode,
+                    arms
+                );
+            }
+        }
+    }
+}
+
+/// The heap of a box whose method counts its atoms (`unmerge`'s copy of an `anything` message) is that of the longest
+/// message into it, a run-time argument counted as any other atom.
+#[test]
+fn a_counting_heap_rule_counts_a_run_time_argument() {
+    dealt_classes();
+    let heap = |msg: &str| {
+        let text = format!(
+            "#X obj 0 0 loadbang;\n#X obj 0 0 random 9;\n#X msg 0 0 {};\n#X obj 0 0 dealtunmerge 2 1;\n\
+             #X obj 0 0 print a;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+             #X connect 3 0 4 0;\n",
+            msg
+        );
+        let q = queue(&pt(&text, CompatMode::Libpd)).unwrap_or_else(|e| panic!("`{}`: {}", msg, e));
+        box_heaps(&q.exts, Some(&q), 48000).expect("sized")
+    };
+    let fixed = heap("foo 1 2 3");
+    assert_eq!(fixed, vec![4 * 16 + 96]);
+    assert_eq!(heap("foo \\$1 2 3"), fixed);
+    assert_eq!(heap("list \\$1 2 3"), vec![32]);
 }
 
 /// An arm takes a message by its names: an arm of floats one of no name, an arm of names one whose names are its
