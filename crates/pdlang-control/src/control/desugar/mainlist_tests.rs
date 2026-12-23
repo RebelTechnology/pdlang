@@ -650,6 +650,77 @@ fn a_word_that_is_pds_own_selector_is_no_post() {
     }
 }
 
+/// A message box's `$k` inside a longer name: Pd's line has the name it makes, from the box's outlet and from a `;`
+/// part, whichever of the box's atoms are escaped.
+#[test]
+fn a_name_with_a_dollar_inside_is_posted_as_it_is_made() {
+    let one = [(0, 0, 1, 0)];
+    for (first, made, name) in [
+        ("symbol op", "st\\$1", "stop"),
+        ("symbol foo", "\\$1-a 3", "foo-a"),
+        ("a b c", "p\\$2-\\$1 3", "pc-b"),
+        ("list a b", "p\\$1-\\$2 3", "pa-b"),
+        ("5", "x\\$0 3", "x0"),
+        ("symbol op", "\\$0\\$1 3", "0op"),
+    ] {
+        let first = format!("msg {first}");
+        let plain = format!("msg {made}");
+        let before = format!("msg {made} \\; other 1");
+        let part = format!("msg \\; x {made}");
+        for mode in PD_MODES {
+            for text in [&plain, &before, &part] {
+                let boxes: [&str; 3] = [&first, text, "obj r x"];
+                let out = if *text == part { (2, 0) } else { (1, 0) };
+                let q = spread_main_lists(&into_box(mode, (&boxes, &one, out), "swap 7", 0));
+                let lines: Vec<String> = posts(&q).into_iter().map(|p| p.1).collect();
+                assert_eq!(
+                    lines,
+                    [format!("swap: no method for '{name}'")],
+                    "{mode:?} {text}"
+                );
+                assert!(named_posts(&q).is_empty(), "{mode:?} {text}");
+                assert_eq!(spread_main_lists(&q), q, "{mode:?} {text}: once");
+            }
+        }
+        let hv = into_box(
+            CompatMode::Hvcc,
+            (&[&first, &plain], &one, (1, 0)),
+            "+ 1",
+            0,
+        );
+        assert_eq!(spread_main_lists(&hv), hv, "hvcc {made}");
+    }
+}
+
+/// Where a `$k` inside a name is a number, a name made at run time or past the message, the post reads the name as it
+/// comes.
+#[test]
+fn a_name_with_an_unknown_atom_inside_is_a_run_time_name() {
+    for (first, made) in [
+        ("5", "x\\$1 3"),
+        ("list 7 b", "p\\$1-\\$2 3"),
+        ("bang", "x\\$1 3"),
+        ("symbol foo", "x\\$2 3"),
+    ] {
+        let first = format!("msg {first}");
+        let made = format!("msg {made}");
+        let src: Source = (&[&first, &made], &[(0, 0, 1, 0)], (1, 0));
+        for mode in PD_MODES {
+            for (k, line) in [
+                (0, "swap: no method for '%s'"),
+                (1, "inlet: expected 'float' but got '%s'"),
+            ] {
+                let q = spread_main_lists(&into_box(mode, src, "swap 7", k));
+                assert_eq!(
+                    named_posts(&q),
+                    [format!("makefilename {line}")],
+                    "{mode:?} {first} {made} {k}"
+                );
+            }
+        }
+    }
+}
+
 /// A name made at run time: past the class's methods and Pd's own selectors, the `route` leads to a post that reads it.
 #[test]
 fn a_name_made_at_run_time_is_posted_as_it_comes() {

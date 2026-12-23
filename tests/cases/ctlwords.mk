@@ -464,3 +464,38 @@ p390_x_prepr_plus-libpd p390_x_prepr_plus-pdlang:
 
 p390_x_write_metro-libpd p390_x_write_metro-pdlang:
 	refused $@ $^ '`list` (object 10): a run-time symbol (a `symbol` box'
+
+# A message box's selector with a `$k` inside its name, which Pd builds from the message that fires the box. One row per
+# shape, into `+` and `metro` (inlets 0 and 1), `stripnote`, `change`, `line` and `swap`: `5` into `[x$1 3(`, `symbol op`
+# into `[st$1(` (the method `stop`), `symbol foo` into `[$1-a 3(`, `7 b` into `[p$1-$2 3(`, `[x$0 3(` (`$0` is 0 there),
+# `[; NAME x$1 3(` through a receive, and a name `makefilename` makes; `p391w_x_bang`: a bang, which has no atom 1.
+p391w_num-libpd p391w_num-pdlang: golden/libpd/p391w_num.out
+	exact $@ $^
+	trace $@ $^
+
+p391w_method-libpd p391w_method-pdlang: golden/libpd/p391w_method.out
+	exact $@ $^
+	trace $@ $^
+
+p391w_lead-libpd p391w_lead-pdlang: golden/libpd/p391w_lead.out
+	exact $@ $^
+	trace $@ $^
+
+p391w_two-libpd p391w_two-pdlang: golden/libpd/p391w_two.out
+	exact $@ $^
+	trace $@ $^
+
+p391w_zero-libpd p391w_zero-pdlang: golden/libpd/p391w_zero.out
+	exact $@ $^
+	trace $@ $^
+
+p391w_remote-libpd p391w_remote-pdlang: golden/libpd/p391w_remote.out
+	exact $@ $^
+	trace $@ $^
+
+p391w_mkfn-libpd p391w_mkfn-pdlang: golden/libpd/p391w_mkfn.out
+	exact $@ $^
+	trace $@ $^
+
+p391w_x_bang-libpd p391w_x_bang-pdlang:
+	refused $@ $^ 'message atom `x$$1`: `$$1` beyond the incoming 0-atom message'
