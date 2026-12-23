@@ -5272,6 +5272,67 @@ fn a_symbol_a_selector_and_a_bang_are_dealt_as_the_list_they_are() {
     }
 }
 
+/// A word no method of the class takes is Pd's `no method for` post with names after it as with floats, and calls
+/// nothing, whether or not the class takes names in a list. A class whose `anything` method takes the word is called; one
+/// whose `anything` slot admits no name keeps the refusal, and so do Pd's own selectors with a name after them, which Pd
+/// answers with other posts (`list a 1` into a class with no method for it: `no method for 'symbol'`).
+#[test]
+fn a_word_no_method_takes_is_pds_post_with_names_after_it_too() {
+    use super::resolve_ext_atoms;
+    dealt_classes();
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        for class_box in ["dealtdelace", "plaindelace", "dealtslice 1", "dealtspread"] {
+            for msg in ["foo 1 a", "foo a", "foo a b 2", "foo 1"] {
+                let q = queue(&pt(&robin_patch(msg, class_box), mode))
+                    .unwrap_or_else(|e| panic!("{:?}: `{}` {}: {}", mode, msg, class_box, e));
+                let mut h = Dealer {
+                    sent: Vec::new(),
+                    got: Vec::new(),
+                };
+                let out = q.run_ext(48000.0, 64, &mut h);
+                assert!(h.got.is_empty(), "{:?}: `{}`: {:?}", mode, msg, h.got);
+                let class = class_box.split(' ').next().expect("a class");
+                let posts: Vec<String> = out
+                    .iter()
+                    .map(|(_, label, atoms)| {
+                        let words = atoms.iter().map(|a| match a {
+                            TVal::S(s) => s.clone(),
+                            other => format!("{:?}", other),
+                        });
+                        format!("{}: {}", label, words.collect::<Vec<_>>().join(" "))
+                    })
+                    .collect();
+                assert_eq!(
+                    posts,
+                    [format!("error: {}: no method for 'foo'", class)],
+                    "{:?}: `{}`",
+                    mode,
+                    msg
+                );
+            }
+        }
+    }
+    load_fixtures();
+    let f = |x: f32| QAtom::F(QV::K(x));
+    let s = |t: &str| QAtom::Sym(t.to_string());
+    let of = |class: &str, msg: &[QAtom]| {
+        resolve_ext_atoms(ext_class(class).expect("described"), &[], msg)
+    };
+    let foo = [s("foo"), f(1.0), s("a")];
+    let called = of("dealtunmerge", &foo).expect("a call").expect("a method");
+    assert_eq!((called.0, called.1.len()), (4, 3));
+    assert_eq!(of("plainunmerge", &foo), Err(PD_EXT_MSG_REFUSAL));
+    // `pfxavg~` has a bang method and none for a float, a symbol or a list
+    assert_eq!(of("pfxavg~", &foo), Ok(None));
+    for msg in [
+        vec![s("list"), s("a"), f(1.0)],
+        vec![s("float"), s("a")],
+        vec![s("pointer"), s("a")],
+    ] {
+        assert_eq!(of("pfxavg~", &msg), Err(PD_EXT_MSG_REFUSAL), "{:?}", msg);
+    }
+}
+
 /// A rule whose count a message sets places no name of a list of two or more atoms: `unmerge` with its size inlet
 /// connected is refused with the run-time text, names or none. One atom alone is placed: `slice`'s sign picks its
 /// outlet, so both have its arms.
