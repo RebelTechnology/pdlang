@@ -855,8 +855,8 @@ it is format 1, the format of every descriptor the generator writes without a `f
 `close_sends`, `leaks`, `needs`, `heap_pow2`, `aliases`, `fft_points`, `words`, `heap_shape`, `letshapes`, `listsends`,
 `symatoms`, `outshapes`, `echoparts` or `stored` line. The compiler reads formats 1 to its newest (`FORMAT_MAX`, 21), and
 pairs each key with the format that introduced it (`KEYS`, one table): format 2 added `flags`, format 3 `heap_args`,
-format 4 `heap_sr`, format 5 `tables`, format 6 `close_sends`, format 7 `leaks`, format 8 `needs`, format 9 `heap_pow2` (and the `flags` line's
-`hangs` entry, which the parser refuses in a descriptor of an earlier format), format 10 `aliases`, `fft_points` and
+format 4 `heap_sr`, format 5 `tables`, format 6 `close_sends`, format 7 `leaks`, format 8 `needs`, format 9
+`heap_pow2` (and the `flags` line's `hangs` entry, which the parser refuses in a descriptor of an earlier format), format 10 `aliases`, `fft_points` and
 `words` (and the `tables method <selector>` form and a `flags` entry's `ilog2` rule), format 11 `heap_shape`, format 12
 `letshapes` and format 13 `listsends` (both 2.11), format 14 the `tables method <selector> atoms <k>...` form
 (docs/DESIGN-extra-bonk-pique.md 5.5, P1), which an older reader would refuse as an unknown key, but whose
@@ -2365,8 +2365,8 @@ list of 2) past it, part 3 fixed `quantizer`'s deviation measured above and part
    `listspread` rows leave its outlets unconnected, printing nothing of theirs. Refused rows:
    `pel_yl_unmerge_refused_list` (the long-list refusal) and `pel_yl_router_refused_9` (past the grid,
    `check_shape`'s text). Moves the census's `router` (6: values 3 and 5) and `selector` (1: value 6)
-   boxes past the lets refusal, measured by rule (each value is in a row, and the rows of those values build), and `unmerge`'s 5 to the long-list one (above). Where the moved boxes stop next is not
-   measured.
+   boxes past the lets refusal, measured by rule (each value is in a row, and the rows of those values build), and
+   `unmerge`'s 5 to the long-list one (above). Where the moved boxes stop next is not measured.
 3. *Signal classes* (built). pdlang-else: its manifest lists the 11 signal classes of one entry (`xfade~`,
    `rotate~`, `select~`, `unmerge~`, `xgate2~`, `xselect2~`, `pan~`, `autofade~`, `autofade2~`, `xgate~`,
    `xselect~`) under `letshapes`, their 11 descriptors regenerated with their rows (the other 255 byte for byte as
@@ -3429,7 +3429,9 @@ row, `EXTRT_ABI` 4.
    `pel_v_changed` and `pel_v_chg_out1` are exact too. No other descriptor of either library moves. Unit tests: the
    lines' parse, formats and refusals (`ext_tests.rs`); the routes, the arms of a row's outlets, a bang's arms, a fresh
    box's, one box after another, and a class without the lines as before (`ext_q_tests.rs`); the generator's lines for
-   four synthetic classes, two of which get none (`test_ext_descgen.py`).
+   four synthetic classes, two of which get none (`test_ext_descgen.py`). `else-ext` has 1,464 rows and 2,732 checks
+   (1,408 and 2,618 before), `cyclone-ext` at its pin 1,556 and 3,086, as before; the release irdiffs vs the base,
+   default rows, are `differing=0` in hvcc, libpd and pdlang mode (4,817, 6,501 and 6,461 comparisons).
 
 ## 3. Deviations and constraints
 
