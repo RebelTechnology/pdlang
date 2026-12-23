@@ -1494,7 +1494,7 @@ fn bang_tilde_lowered_in_every_mode_its_own_way() {
             .queue
             .expect("a run-time queue plan");
         assert_eq!(q.bangs.len(), 1, "{:?}", mode);
-        assert_eq!(q.bangs[0].node, 1, "{:?}", mode);
+        assert_eq!(q.bangs[0].node, NodeId::new(1), "{:?}", mode);
         assert!(
             q.targets.iter().all(|t| t.host != Some(h)),
             "{:?}: no `__hv_bang~` host target",

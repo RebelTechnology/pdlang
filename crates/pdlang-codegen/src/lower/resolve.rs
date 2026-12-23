@@ -1289,12 +1289,12 @@ fn resolve_sig(patch: &Patch, src: &pdparse::Node, srp: &SendRecvPlan) -> Result
             .as_ref()
             .and_then(|c| c.queue.as_ref())
             .map(|q| {
-                q.snaps.iter().any(|s| s.node == i.untyped())
+                q.snaps.iter().any(|s| s.node == i)
                             // In libpd / pdlang mode a queue-lowered `env~` / `threshold~`
                             // outlet is a message too (Pd's clock, run at the next tick start).
                             || (q.pd
-                                && (q.envs.iter().any(|e| e.node == i.untyped())
-                                    || q.thrs.iter().any(|t| t.node == i.untyped())))
+                                && (q.envs.iter().any(|e| e.node == i)
+                                    || q.thrs.iter().any(|t| t.node == i)))
             })
             .unwrap_or(false)
     };
@@ -2200,7 +2200,7 @@ fn resolve_table(
             // The narrowed `set` candidate list the control layer computed, the single
             // source of truth codegen's reader `alts` read (`QueuePlan::tabsel_names`), so a candidate outside the
             // reader's id range is not resolved (and not refused for a tabwrite~ / resize outside the range).
-            let tabsel_names: &[(usize, Vec<String>)] = srp
+            let tabsel_names: &[(NodeId, Vec<String>)] = srp
                 .ctl
                 .as_ref()
                 .and_then(|c| c.queue.as_ref())
@@ -2892,7 +2892,7 @@ fn resolve_simple_filter(
                 .ctl
                 .as_ref()
                 .and_then(|c| c.queue.as_ref())
-                .map(|q| q.bp_cells.iter().any(|(n, _)| *n == src.index.untyped()))
+                .map(|q| q.bp_cells.iter().any(|(n, _)| *n == src.index))
                 .unwrap_or(false);
             if let Some(e) = patch.edges.iter().find(|e| {
                 e.dst_node == src.index

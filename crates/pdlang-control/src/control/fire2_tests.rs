@@ -61,9 +61,9 @@ fn env_targets_and_capacity() {
     let q = plan.queue.expect("a queue plan");
     assert_eq!(q.envs.len(), 2);
     // leaves in node order: print LO (3) walks back to env~ 1 first, print F (6) to env~ 5
-    assert_eq!(q.envs[0].node, 1);
+    assert_eq!(q.envs[0].node, NodeId::new(1));
     assert_eq!((q.envs[0].window, q.envs[0].period), (256, 128));
-    assert_eq!(q.envs[1].node, 5);
+    assert_eq!(q.envs[1].node, NodeId::new(5));
     assert_eq!((q.envs[1].window, q.envs[1].period), (1024, 512));
     for (k, e) in q.envs.iter().enumerate() {
         let tg = &q.targets[e.target as usize];

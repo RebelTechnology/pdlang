@@ -11,6 +11,7 @@ use super::*;
 use pdlang_control::control::{
     sclock_print_eps, sclock_rule, sclock_tick, sclock_timer_ms, sclock_units, sclock_us, PdLine,
 };
+use pdlang_front::ids::NodeId;
 use pdlang_front::pdparse::CompatMode;
 
 type Ev = pdlang_control::control::HostEvent;
@@ -78,7 +79,7 @@ fn reference(pd: &str, mode: CompatMode, sr: f64, ev: &[Ev], node: usize) -> (Ve
     let c = q
         .sig_cells
         .iter()
-        .find(|(n, _)| *n == node)
+        .find(|(n, _)| *n == NodeId::new(node))
         .map(|(_, c)| *c)
         .expect("a queue-driven sig~");
     q.run_host_cell(sr, ev, c)

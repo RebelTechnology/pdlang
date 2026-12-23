@@ -564,7 +564,7 @@ fn a_method_from_a_delay_is_a_queue_cell() {
         let qp = plan.queue.as_ref().expect("a queue plan");
         for c in carriers(&q) {
             assert!(
-                qp.sig_cells.iter().any(|(n, _)| *n == c.index.untyped()),
+                qp.sig_cells.iter().any(|(n, _)| *n == c.index),
                 "{:?} carrier {}",
                 mode,
                 c.index

@@ -228,7 +228,7 @@ fn a_parameter_into_a_lop_or_hip_cutoff_runs_its_chain_on_the_queue() {
         assert!(q_sig_target(&p, p.node(NodeId::new(2)).unwrap()), "{}", cls);
         let q = qp(&pd);
         assert_eq!(q.lop_cells.len(), 1, "{}", cls);
-        assert_eq!(q.lop_cells[0].0, 2);
+        assert_eq!(q.lop_cells[0].0, NodeId::new(2));
         let c = q.lop_cells[0].1;
         assert_eq!(
             q.cells[c.index() + 2],
@@ -316,7 +316,7 @@ fn a_parameter_into_a_vcf_q_runs_its_chain_on_the_queue() {
     assert!(q_sig_target(&p, p.node(NodeId::new(3)).unwrap()));
     let q = qp(&pd);
     assert_eq!(q.vcf_cells.len(), 1);
-    assert_eq!(q.vcf_cells[0].0, 3);
+    assert_eq!(q.vcf_cells[0].0, NodeId::new(3));
     let c = q.vcf_cells[0].1.index();
     let want = vcf_q_values(2.0);
     assert_eq!(
@@ -447,7 +447,7 @@ fn a_parameter_armed_snapshot_runs_on_the_queue() {
     .expect("queue");
     assert_eq!(q.snaps.len(), 1);
     let s = &q.snaps[0];
-    assert_eq!((s.node, q.cells[s.cell.index()]), (2, 0.0));
+    assert_eq!((s.node, q.cells[s.cell.index()]), (NodeId::new(2), 0.0));
     assert!(q.targets.iter().flat_map(|t| t.arms()).any(|b| b
         .iter()
         .any(|x| matches!(x, QStmt::Store(c, QV::K(v)) if *c == s.cell && *v == 1.0))));

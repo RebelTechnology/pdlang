@@ -8768,11 +8768,7 @@ impl<'a> QSim<'a> {
         let cell = CellId::new(self.cells.len() as u32);
         self.cells
             .extend(std::iter::repeat_n(0.0, super::HOST_LOAD_CELLS as usize));
-        self.host_loads.push(super::QHostLoad {
-            node: node.untyped(),
-            read,
-            cell,
-        });
+        self.host_loads.push(super::QHostLoad { node, read, cell });
         let sr = self.let_(out, QE::Load(cell.offset(2)))?;
         let hdr = self.let_(out, QE::Load(cell.offset(3)))?;
         let ch = self.let_(out, QE::Load(cell.offset(4)))?;

@@ -27,7 +27,7 @@ fn hostless_receive_is_a_host_receiver() {
     .expect("has control");
     assert!(p.warnings.is_empty(), "{:?}", p.warnings);
     let q = p.queue.expect("a queue plan");
-    assert_eq!(q.plain_host, vec![(5, "nobody".to_string())]);
+    assert_eq!(q.plain_host, vec![(NodeId::new(5), "nobody".to_string())]);
     assert_eq!(
         q.params
             .iter()

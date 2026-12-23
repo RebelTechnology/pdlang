@@ -232,7 +232,7 @@ fn an_unbound_id_into_the_writer_posts_no_such_array_once_at_the_set() {
 fn tabsel(q: &QueuePlan, node: usize) -> Vec<String> {
     q.tabsel_names
         .iter()
-        .find(|(n, _)| *n == node)
+        .find(|(n, _)| *n == NodeId::new(node))
         .map(|(_, v)| v.clone())
         .unwrap_or_else(|| panic!("no tabsel_names entry for node {}", node))
 }

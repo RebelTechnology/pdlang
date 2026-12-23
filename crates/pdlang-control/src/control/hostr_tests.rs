@@ -60,7 +60,7 @@ fn an_unconnected_receive_is_inert_on_the_queue() {
          #X connect 0 0 1 0;\n#X connect 3 0 4 0;\n",
     );
     let q = build_queue(&p).expect("lowers");
-    assert_eq!(q.plain_host, vec![(3, "yy".to_string())]);
+    assert_eq!(q.plain_host, vec![(NodeId::new(3), "yy".to_string())]);
     assert!(!q.targets.iter().any(|t| t.host == Some(hv_hash_str("zz"))));
     assert!(q.targets.iter().any(|t| t.host == Some(hv_hash_str("yy"))));
     // all-unconnected: nothing is a host receiver, and the queue still lowers it

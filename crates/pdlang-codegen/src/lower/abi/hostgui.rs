@@ -431,7 +431,7 @@ pub(crate) fn build_gui_report<'ctx>(
     // this alloca), written after the copy.
     let typed = q.gui.iter().any(|g| g.sym || g.list);
     let ncallp = typed.then(|| builder.build_alloca(i32t, "gui.ncallp").unwrap());
-    let firstp = crate::lower::qwc(builder, base, lay.cw(q.gui_first as usize), "gui.firstp");
+    let firstp = crate::lower::qwc(builder, base, lay.cw(q.gui_first.index()), "gui.firstp");
     let first = builder
         .build_load(i32t, firstp, "gui.first")
         .unwrap()

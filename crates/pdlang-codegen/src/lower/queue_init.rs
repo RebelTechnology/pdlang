@@ -1070,7 +1070,7 @@ pub(super) fn q_vcf_driven(srp: &SendRecvPlan, node: NodeId) -> bool {
     srp.ctl
         .as_ref()
         .and_then(|c| c.queue.as_ref())
-        .map(|q| q.vcf_cells.iter().any(|(n, _)| *n == node.untyped()))
+        .map(|q| q.vcf_cells.iter().any(|(n, _)| *n == node))
         .unwrap_or(false)
 }
 
@@ -1079,7 +1079,7 @@ pub(super) fn q_lop_driven(srp: &SendRecvPlan, node: NodeId) -> bool {
     srp.ctl
         .as_ref()
         .and_then(|c| c.queue.as_ref())
-        .map(|q| q.lop_cells.iter().any(|(n, _)| *n == node.untyped()))
+        .map(|q| q.lop_cells.iter().any(|(n, _)| *n == node))
         .unwrap_or(false)
 }
 
@@ -1619,7 +1619,7 @@ pub(super) fn build_queue_init<'ctx>(
     let snap_fns: Vec<(NodeId, FunctionValue<'ctx>)> = (0..q.snaps.len())
         .map(|k| {
             (
-                NodeId::from_untyped(q.snaps[k].node),
+                q.snaps[k].node,
                 build_snap_kernel(module, builder, q, &lay, k),
             )
         })
@@ -1654,7 +1654,7 @@ pub(super) fn build_queue_init<'ctx>(
     let tabpd_fns: Vec<(NodeId, FunctionValue<'ctx>)> = (0..q.tabp_dones.len())
         .map(|k| {
             (
-                NodeId::from_untyped(q.tabp_dones[k].node),
+                q.tabp_dones[k].node,
                 build_pd_tabpdone_kernel(module, builder, q, &lay, k),
             )
         })
@@ -1662,7 +1662,7 @@ pub(super) fn build_queue_init<'ctx>(
     let bang_fns: Vec<(NodeId, FunctionValue<'ctx>)> = (0..q.bangs.len())
         .map(|k| {
             (
-                NodeId::from_untyped(q.bangs[k].node),
+                q.bangs[k].node,
                 build_pd_bang_kernel(module, builder, q, &lay, k),
             )
         })
@@ -1741,15 +1741,11 @@ pub(super) fn build_queue_init<'ctx>(
             .envs
             .iter()
             .zip(env_fns)
-            .map(|(e, f)| (NodeId::from_untyped(e.node), f))
+            .map(|(e, f)| (e.node, f))
             .collect(),
         snap_fns,
         thr_fns,
-        thr_nodes: q
-            .thrs
-            .iter()
-            .map(|t| NodeId::from_untyped(t.node))
-            .collect(),
+        thr_nodes: q.thrs.iter().map(|t| t.node).collect(),
         pd_tick_parts,
         tabpd_fns,
         bang_fns,
