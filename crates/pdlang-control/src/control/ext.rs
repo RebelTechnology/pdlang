@@ -1006,8 +1006,9 @@ pub struct BoxLets<'a> {
     pub proxies: &'a [ProxyInlet],
     pub sends: Option<&'a [MethodSends]>,
     pub outshapes: &'a [(usize, Vec<OutShape>)],
-    /// The row's heap in bytes; `None` for the class's own lets, whose heap its rules give ([`ExtClass::ctor_heap`]).
-    pub heap: Option<u32>,
+    /// The heap in bytes of the row, or of the class's creation rule; `None` when the class's heap rules give it
+    /// ([`ExtClass::ctor_heap`]).
+    pub heap: Option<u64>,
 }
 
 /// What one call of a method sends for a float or a list of L floats, by a rule of the closed set the `listsends` line
@@ -2011,8 +2012,8 @@ impl ExtClass {
     /// holding the flags of two `heap` entries, their `pair` entry over the two floats (a flag given more than once read
     /// at its largest float), and each entry of the `heap_args` line over the largest float atom from its position on
     /// ([`ArgHeap`]); a class with a `heap_pow2` line takes that line's sum in place of `heap_ctor` ([`HeapPow2`]), and
-    /// a box at a value of a `letshapes` row the row's heap ([`ExtClass::box_lets`]); and
-    /// to all that what the terms of the `heap_shape` line add ([`ShapeTerm`]: `fiddle~`'s peaks buffer, `sigmund~`'s
+    /// a box at a value of a `letshapes` row, or of a class whose creation rule gives the heap (`bonk~`), that heap
+    /// ([`ExtClass::box_lets`]); and to all that what the terms of the `heap_shape` line add ([`ShapeTerm`]: `fiddle~`'s peaks buffer, `sigmund~`'s
     /// outlet array). An
     /// error when the atoms hold a flag of a `hangs` entry, when `heap_ctor` or the `heap_pow2` line cannot be
     /// evaluated for the atoms or the line's sum passes its `upto`, when a flag of a `heap` entry has no
@@ -2106,9 +2107,10 @@ impl ExtClass {
                 ))
             }
         };
-        // a box at a value of a `letshapes` row has the row's measured heap in place of `heap_ctor`
+        // a box at a value of a `letshapes` row has the row's measured heap in place of `heap_ctor`, and one of a class
+        // whose creation rule gives a heap that heap
         let ctor = match (&self.heap_pow2, self.box_lets(args).heap) {
-            (_, Some(h)) => u64::from(h),
+            (_, Some(h)) => h,
             (Some(h), None) => h.eval(self, args)?,
             (None, None) => u64::from(self.heap_ctor.eval(args).map_err(|e| {
                 super::coded_as(
@@ -2362,19 +2364,19 @@ impl ExtClass {
     }
 
     /// The outlets of a box of the class created with the atoms `args`, the ones its constructor makes: by the class's
-    /// rule over its creation floats ([`CREATION_RULES`]: `fiddle~ 1024 2` has two pitch outlets), or by its creation
+    /// rule over its creation atoms ([`CREATION_RULES`]: `fiddle~ 1024 2` has two pitch outlets, `bonk~ -nsigs 2` two
+    /// raw lists; the line's for atoms the rule refuses, which are never built), or by its creation
     /// words, one outlet per word of the `words` line in the atoms' order (`sigmund~ pitch env note`: three float
     /// outlets), when every such word gives its outlets ([`WordLets::Lets`]). Any other class, and a box with no such
     /// word, has the `outlets` line's. A box whose words are refused ([`ExtClass::words_refusal`]) is never built, and
     /// gets the line's. Each rule chooses only control outlets, so a box's signal outlets are the class's. A class with
     /// neither has its box's outlets ([`ExtClass::box_lets`]): a `letshapes` row's at a value of the row.
     pub fn box_outlets(&self, args: &[Arg]) -> std::borrow::Cow<'_, [Let]> {
-        if let Some(rule) = self.creation_rule() {
-            let lets = (rule.outlets)(args)
-                .into_iter()
-                .map(|t| {
-                    parse_let(t, true, false).expect("a creation-outlets rule writes valid lets")
-                })
+        if let Some(shape) = self.creation_shape(args) {
+            let lets = shape
+                .outlets
+                .iter()
+                .map(|t| parse_let(t, true, false).expect("a creation rule writes valid lets"))
                 .collect();
             return std::borrow::Cow::Owned(lets);
         }
@@ -2387,7 +2389,9 @@ impl ExtClass {
     /// The lets of a box of the class created with the atoms `args`, with its inlet scalars, proxies, sends and heap:
     /// the `letshapes` row's when the atom of the class's `letvalues` entry is a float in the row's range (compared as
     /// Pd's box holds it, rounded to a 32-bit float) and every atom before it a float, else the class's own lines
-    /// (`heap` then `None`). [`ExtClass::check_shape`] builds a value of a row.
+    /// (`heap` then `None`), with the signal inlets and the heap of the class's creation rule where it gives them
+    /// ([`CREATION_RULES`], whose outlets [`ExtClass::box_outlets`] gives). [`ExtClass::check_shape`] builds a value of
+    /// a row.
     pub fn box_lets(&self, args: &[Arg]) -> BoxLets<'_> {
         let row = match self.letvalues.as_slice() {
             [lv] if !self.letshapes.is_empty() => match args.get(lv.arg) {
@@ -2407,18 +2411,30 @@ impl ExtClass {
                 proxies: &s.proxies,
                 sends: s.sends.as_deref(),
                 outshapes: &s.outshapes,
-                heap: Some(s.heap),
+                heap: Some(u64::from(s.heap)),
             },
-            None => BoxLets {
-                inlets: &self.inlets,
-                outlets: &self.outlets,
-                inlet_scalars: &self.inlet_scalars,
-                proxies: &self.proxies,
-                sends: self.sends.as_deref(),
-                outshapes: &self.outshapes,
-                heap: None,
-            },
+            None => {
+                let shape = self.creation_shape(args);
+                BoxLets {
+                    inlets: match shape.as_ref().and_then(|s| s.signal_inlets) {
+                        Some(n) => &SIGNAL_INLETS[..n],
+                        None => &self.inlets,
+                    },
+                    outlets: &self.outlets,
+                    inlet_scalars: &self.inlet_scalars,
+                    proxies: &self.proxies,
+                    sends: self.sends.as_deref(),
+                    outshapes: &self.outshapes,
+                    heap: shape.and_then(|s| s.heap),
+                }
+            }
         }
+    }
+
+    /// The shape the class's creation rule gives a box with the atoms `args`; `None` for a class with no rule and for
+    /// atoms the rule refuses ([`ExtClass::creation_shape_refusal`]).
+    fn creation_shape(&self, args: &[Arg]) -> Option<CreationShape> {
+        (self.creation_rule()?.shape)(args).ok()
     }
 
     /// The class's entry of [`CREATION_RULES`], if it has one.
@@ -2645,13 +2661,13 @@ impl ExtClass {
     /// a float: an `inlet_scalars` entry `<inlet>=arg<j>` (any symbol for `arglast`), a `letvalues` entry and a
     /// `multiout` `arg<i>` entry. The generator measured each rule with float atoms, and a flag before the atom moves
     /// the value the constructor reads (`autofade~ lin 10 2`). First, the refusal of creation words
-    /// ([`ExtClass::words_refusal`]) and of a class built at its default shape only ([`ExtClass::default_shape_refusal`]),
-    /// then of a flag the `flags` line holds as `refused`, wherever it is.
+    /// ([`ExtClass::words_refusal`]) and of atoms the class's creation rule gives no shape
+    /// ([`ExtClass::creation_shape_refusal`]), then of a flag the `flags` line holds as `refused`, wherever it is.
     pub fn symbol_args_refusal(&self, args: &[Arg]) -> Option<String> {
         if let Some(why) = self.words_refusal(args) {
             return Some(why);
         }
-        if let Some(why) = self.default_shape_refusal(args) {
+        if let Some(why) = self.creation_shape_refusal(args) {
             return Some(why);
         }
         if let Some((i, f)) = args.iter().enumerate().find_map(|(i, a)| {
@@ -6201,21 +6217,229 @@ fn fiddle_outlets(args: &[Arg]) -> Vec<&'static str> {
     out
 }
 
-/// A class whose creation floats choose its outlets by a rule of its C that the descriptor, measured at the default
-/// creation, does not hold ([`ExtClass::box_outlets`]); the heap of each shape is the descriptor's (`heap_shape`).
+/// The creation atoms of a `bonk~` box as `bonk_new` reads and clips them (extra/bonk~/bonk~.c at f009fd8d), each value
+/// through a 32-bit float and the integers truncated, as the C converts them.
+struct BonkArgs {
+    npts: i32,
+    hop: i32,
+    nsigs: usize,
+    nfilters: i32,
+    halftones: f64,
+    overlap: f64,
+    firstbin: f64,
+    minbandwidth: f64,
+}
+
+/// The flags `bonk_new` takes, each with a float.
+const BONK_FLAGS: [&str; 9] = [
+    "-npts",
+    "-hop",
+    "-nsigs",
+    "-nfilters",
+    "-halftones",
+    "-overlap",
+    "-firstbin",
+    "-minbandwidth",
+    "-spew",
+];
+
+impl BonkArgs {
+    /// Read the atoms: a float first is the old form (the hop, then the signal inputs; `bonk_new` reads no later atom),
+    /// anything else pairs of a flag and a float, the last of a repeated flag winning. The error is why the box is not
+    /// built, a phrase after the box's text.
+    fn read(args: &[Arg]) -> Result<BonkArgs, String> {
+        let mut b = BonkArgs {
+            npts: 256,
+            hop: 128,
+            nsigs: 1,
+            nfilters: 11,
+            halftones: 6.0,
+            overlap: 1.0,
+            firstbin: 1.0,
+            minbandwidth: 1.5,
+        };
+        let mut nsigs = 1;
+        if let Some(Arg::Num(hop)) = args.first() {
+            b.hop = *hop as f32 as i32;
+            nsigs = match args.get(1) {
+                Some(Arg::Num(n)) => *n as f32 as i32,
+                _ => 0,
+            };
+        } else {
+            for (k, pair) in args.chunks(2).enumerate() {
+                let (flag, value) = match pair {
+                    [Arg::Sym(f), rest @ ..] if BONK_FLAGS.contains(&f.as_str()) => match rest {
+                        [Arg::Num(x)] => (f.as_str(), *x as f32),
+                        _ => {
+                            return Err(format!(
+                                "has the flag `{}` with no float after it at creation argument {}",
+                                f,
+                                2 * k
+                            ))
+                        }
+                    },
+                    [a, ..] => {
+                        let what = match a {
+                            Arg::Sym(f) => format!("the flag `{}`", f),
+                            Arg::Num(x) => format!("the float {}", x),
+                        };
+                        return Err(format!(
+                            "has {} at creation argument {}, where `bonk~` takes only {}, each with a float",
+                            what,
+                            2 * k,
+                            BONK_FLAGS.map(|f| format!("`{}`", f)).join(" / ")
+                        ));
+                    }
+                    [] => unreachable!("`chunks` gives no empty chunk"),
+                };
+                match flag {
+                    "-npts" => b.npts = value as i32,
+                    "-hop" => b.hop = value as i32,
+                    "-nsigs" => nsigs = value as i32,
+                    "-nfilters" => b.nfilters = value as i32,
+                    "-halftones" => b.halftones = f64::from(value),
+                    "-overlap" => b.overlap = f64::from(value),
+                    "-firstbin" => b.firstbin = f64::from(value),
+                    "-minbandwidth" => b.minbandwidth = f64::from(value),
+                    _ => {}
+                }
+            }
+        }
+        // the constructor's own checks of these three do not reach its analysis, which takes the values as given
+        if b.npts < 64 {
+            return Err(format!(
+                "asks for an analysis of {} points (`-npts`), and `bonk~` is built from 64 points on",
+                b.npts
+            ));
+        }
+        if !(1..=64).contains(&b.nfilters) {
+            return Err(format!(
+                "asks for {} filters (`-nfilters`), and `bonk~` is built with 1 to 64: its raw list has an atom a \
+                 filter, and an outlet message at most 64",
+                b.nfilters
+            ));
+        }
+        if b.hop < 0 {
+            return Err(format!(
+                "asks for a hop of {} samples, and with a negative hop `bonk~` writes past its input buffer",
+                b.hop
+            ));
+        }
+        b.nsigs = nsigs.clamp(1, 8) as usize;
+        if b.halftones < 0.01 {
+            b.halftones = 6.0;
+        }
+        b.halftones = b.halftones.min(12.0);
+        b.firstbin = b.firstbin.max(0.5);
+        b.overlap = b.overlap.max(1.0);
+        Ok(b)
+    }
+
+    /// An upper bound on the heap `bonk_new` takes on a 64-bit host, in bytes, each getbytes block rounded to 16 with
+    /// its header unit: the template block of no template, the signal inputs, an input buffer each, the filter bank and
+    /// its kernels.
+    fn heap(&self) -> u64 {
+        let block = |n: u64| n.div_ceil(16) * 16 + 16;
+        let nsigs = self.nsigs as u64;
+        block(0)
+            + block(9624 * nsigs)
+            + nsigs * block(4 * self.npts as u64)
+            + block(48)
+            + block(32 * self.nfilters as u64)
+            + self
+                .kernel_points()
+                .into_iter()
+                .map(|n| block(8 * n))
+                .sum::<u64>()
+    }
+
+    /// The points of each kernel `bonk_newfilterbank` makes, by its arithmetic. The C keeps 32-bit floats, and a build
+    /// with `-ffast-math` reorders them, so a kernel can be a point longer than exact arithmetic gives, or one more
+    /// filter fit below Nyquist: each is counted when it is within 1e-5 of that.
+    fn kernel_points(&self) -> Vec<u64> {
+        const SLACK: f64 = 1e-5;
+        let npts = f64::from(self.npts);
+        let h = (2f64.ln() / 12.0 * self.halftones).exp();
+        let relspace = (h - 1.0) / (h + 1.0);
+        let minbandwidth = self.minbandwidth.max(1.5);
+        let mut cf = self.firstbin.max(minbandwidth / 1.5);
+        let mut bw = (cf * relspace * self.overlap).max(0.5 * minbandwidth);
+        let mut kernels = Vec::new();
+        for _ in 0..self.nfilters {
+            let points = (npts * 0.75 / bw * (1.0 + SLACK)).floor();
+            if cf * (1.0 - SLACK) > f64::from(self.npts / 2) || points < 4.0 {
+                break;
+            }
+            kernels.push(points.min(npts) as u64);
+            let next = (cf + bw / self.overlap) / (1.0 - relspace);
+            bw = next * self.overlap * relspace;
+            if bw < 0.5 * minbandwidth {
+                bw = 0.5 * minbandwidth;
+                cf += minbandwidth / self.overlap;
+            } else {
+                cf = next;
+            }
+        }
+        kernels
+    }
+}
+
+/// The shape of a `bonk~` box: a signal inlet and a raw list (an atom a filter) per signal input, then the cooked list.
+fn bonk_shape(args: &[Arg]) -> Result<CreationShape, String> {
+    let b = BonkArgs::read(args)?;
+    let mut outlets = vec![format!("c:list{}", b.nfilters); b.nsigs];
+    outlets.push("c:list3".to_string());
+    Ok(CreationShape {
+        signal_inlets: Some(b.nsigs),
+        outlets,
+        heap: Some(b.heap()),
+    })
+}
+
+/// The most signal inlets a [`CreationShape`] gives.
+static SIGNAL_INLETS: [Let; 8] = [const { Let::Signal }; 8];
+
+/// What a box's creation atoms make of a class of [`CREATION_RULES`].
+struct CreationShape {
+    /// The box's inlets, all signal ones, at most as many as [`SIGNAL_INLETS`]; `None` for the class's `inlets` line.
+    signal_inlets: Option<usize>,
+    /// The box's outlets as an `outlets` line writes them.
+    outlets: Vec<String>,
+    /// The constructor's heap in bytes; `None` when the descriptor's rules give it (`heap_ctor`, `heap_shape`).
+    heap: Option<u64>,
+}
+
+/// A class whose creation atoms choose its lets, or its lets and its heap, by a rule of its C that the descriptor,
+/// measured at the default creation, does not hold ([`ExtClass::box_outlets`], [`ExtClass::box_lets`]).
 struct CreationRule {
     /// The descriptor's library and its `setup` symbol.
     library: &'static str,
     setup: &'static str,
-    /// The box's outlets as an `outlets` line writes them.
-    outlets: fn(&[Arg]) -> Vec<&'static str>,
+    /// The shape of a box with these atoms, or why it is not built (a phrase after the box's text).
+    shape: fn(&[Arg]) -> Result<CreationShape, String>,
 }
 
-const CREATION_RULES: &[CreationRule] = &[CreationRule {
-    library: "pd-extra",
-    setup: "fiddle_tilde_setup",
-    outlets: fiddle_outlets,
-}];
+const CREATION_RULES: &[CreationRule] = &[
+    CreationRule {
+        library: "pd-extra",
+        setup: "fiddle_tilde_setup",
+        shape: |args| {
+            Ok(CreationShape {
+                signal_inlets: None,
+                outlets: fiddle_outlets(args)
+                    .into_iter()
+                    .map(str::to_string)
+                    .collect(),
+                heap: None,
+            })
+        },
+    },
+    CreationRule {
+        library: "pd-extra",
+        setup: "bonk_tilde_setup",
+        shape: bonk_shape,
+    },
+];
 
 /// The classes refused on a target, with why: `fiddle~`'s analysis keeps its spectra in locals of `sigfiddle_doit`, a
 /// stack frame of about 166 KB that a Cortex-M device's stack does not hold. Each is (the descriptor's library, its
@@ -6378,13 +6602,6 @@ const REFUSED_METHODS: &[(&str, &str, &str, MethodRefusal, &str)] = &[
     ),
 ];
 
-/// The creation atoms a class is built with when it is built at its default shape only: each atom a flag of the list
-/// followed by a float, which moves neither the lets nor the heap the descriptor measured (`bonk~`'s `-hop` and
-/// `-spew`); every other creation atom (another flag, `bonk~`'s old form of two floats) is refused by name. Each is
-/// (the descriptor's library, its `setup` symbol, the flags).
-const DEFAULT_SHAPE_FLAGS: &[(&str, &str, &[&str])] =
-    &[("pd-extra", "bonk_tilde_setup", &["-hop", "-spew"])];
-
 impl ExtClass {
     /// The refusal of a message of `selector` with the atoms `atoms` (a constant or one only the running patch knows)
     /// into a box of the class when it calls a method of [`REFUSED_METHODS`]; `None` for every other method.
@@ -6412,40 +6629,15 @@ impl ExtClass {
         }
     }
 
-    /// The refusal of a box of a class of [`DEFAULT_SHAPE_FLAGS`] whose creation atoms are not pairs of one of its flags
-    /// and a float, naming the first atom that is not; `None` for every other class and box.
-    pub fn default_shape_refusal(&self, args: &[Arg]) -> Option<String> {
-        let lib = self.library_name();
-        let (_, _, flags) = DEFAULT_SHAPE_FLAGS
-            .iter()
-            .find(|(l, s, _)| *l == lib && *s == self.setup)?;
-        let mut i = 0;
-        while i < args.len() {
-            match (&args[i], args.get(i + 1)) {
-                (Arg::Sym(f), Some(Arg::Num(_))) if flags.contains(&f.as_str()) => i += 2,
-                (a, _) => {
-                    let what = match a {
-                        Arg::Sym(f) if flags.contains(&f.as_str()) => {
-                            format!("the flag `{}` with no float after it", f)
-                        }
-                        Arg::Sym(f) => format!("the flag `{}`", f),
-                        Arg::Num(x) => format!("the float {}", x),
-                    };
-                    let allowed: Vec<String> = flags.iter().map(|f| format!("`{}`", f)).collect();
-                    return Some(format!(
-                        "`{}` has {} at creation argument {}: `{}` is built at its default shape, with no creation \
-                         argument but {} and a float, which move neither its lets nor its heap, so it is not \
-                         lowered in libpd / pdlang mode",
-                        self.call(args),
-                        what,
-                        i,
-                        self.name,
-                        allowed.join(" / ")
-                    ));
-                }
-            }
-        }
-        None
+    /// The refusal of a box whose creation atoms its class's rule ([`CREATION_RULES`]) gives no shape; `None` for every
+    /// other class and box.
+    pub fn creation_shape_refusal(&self, args: &[Arg]) -> Option<String> {
+        let why = (self.creation_rule()?.shape)(args).err()?;
+        Some(format!(
+            "`{}` {}, so it is not lowered in libpd / pdlang mode",
+            self.call(args),
+            why
+        ))
     }
 }
 
