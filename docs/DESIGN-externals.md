@@ -3247,7 +3247,8 @@ row, `EXTRT_ABI` 4.
    3,086 checks; 1,539 and 3,056 before). Unit tests: `*`'s parse and format (`ext_tests.rs`), the reference machine's
    `1 foo 3`, `list a 7`, the 64-arm bound and an arm taking a message by its names (`ext_q_tests.rs`), a name arm's IR
    (one compare per atom, no search, no libc) and a float-only call's IR (`queue_gen/ext_tests.rs`), the generator's
-   `*` probes and format (`test_ext_descgen.py`). Left in step 3: B, `break`.
+   `*` probes and format (`test_ext_descgen.py`). The release irdiffs vs the base, default rows, are `differing=0` in
+   hvcc, libpd and pdlang mode (4,817, 6,345 and 6,305 comparisons). Left in step 3: B, `break`.
 
    B. *`break`: the `echoparts` line and Pd's defaults.* Files: `harness/ext_descgen.py` (`echoparts`,
    `measure_echoparts`, `MANIFEST_CLASS_KEYS`, `outprobes` read for it, `symatoms_fits` taking a part, the default-form
