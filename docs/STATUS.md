@@ -4,7 +4,7 @@ An at-a-glance map of how much of hvcc's Pd object surface (`core/hv2ir/HLang*.p
 covers, per object. A change that moves an object's status edits its row in the same commit
 (protocol at the end). Evidence and commentary do not go here.
 
-Last updated: 2026-12-22
+Last updated: 2026-12-23
 
 ## Legend
 
@@ -180,6 +180,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `linedrive` | a float out as a list [value delay], clipped or curved to the maximum output, cyclone's C via --ext-path | subset | pd only | pd only |
 | `scale` | a float or bang mapped between two ranges (five right inlets), out as a list of 1, cyclone's C via --ext-path | subset | pd only | pd only |
 | `onebang` | one bang, left when open, right when closed; a constant symbol or anything message too, cyclone's C via --ext-path | subset | pd only | pd only |
+| `listfunnel` | each atom out as a list [index atom], constant names sent on as constants, cyclone's C via --ext-path | subset | pd only | pd only |
 | `bang`/`b` | bang | full | trace | trace |
 | `timer` | elapsed time | subset | trace | trace |
 | `metro` | periodic bang | subset | trace | trace |
