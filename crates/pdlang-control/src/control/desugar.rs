@@ -3149,8 +3149,8 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
         let ctl_only = |es: &[&Edge]| !es.is_empty() && es.iter().all(|e| !sig_src(e.src_node));
         let left = ins(InletIdx::new(0));
         // A unary class's scalar needs a source that may send a float ([`unary_meth_edge`] for the others).
-        // A list of two or more atoms into a `log~`'s left inlet that [`spread_main_lists`] leaves (a box that may send
-        // a symbol atom, a signal on the left inlet) keeps its edge, refused by the control plan by name.
+        // A list of two or more atoms into a `log~`'s left inlet that [`spread_main_lists`] leaves (a signal on the left
+        // inlet) keeps its edge, refused by the control plan by name.
         let left_ctl = ctl_only(&left)
             && (!pd_unary_sigscalar(n) || left.iter().any(|e| !unary_meth_edge(patch, e)))
             && !(n.name == "log~" && left.iter().any(|e| msg_sends_multi_list(patch, e.src_node)));
