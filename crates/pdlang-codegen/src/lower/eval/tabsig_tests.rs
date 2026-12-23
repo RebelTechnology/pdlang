@@ -296,6 +296,16 @@ fn writable_or_unsized_tables_are_refused() {
             "{extra}: {got}"
         );
     }
+    // A message box that hands the table's name to `pique`, which reads it, writes nothing; wired to another box too,
+    // it may.
+    let names = "#X msg 0 0 64 t t 2;\n#X obj 0 0 pique;\n#X obj 0 0 print;\n#X connect 4 0 5 0;\n";
+    assert_eq!(
+        reader_table(&reader_with(&decl, names)).unwrap(),
+        TAB.to_vec()
+    );
+    assert!(e(&format!("{names}#X connect 4 0 6 0;\n"))
+        .text()
+        .contains("a message box names it"));
     // A `tabwrite~` that takes no message never records (Pd: MAX_PHASE), so its table reads as loaded.
     assert_eq!(
         reader_table(&reader_with(&decl, "#X obj 0 0 tabwrite~ t;\n")).unwrap(),

@@ -204,6 +204,64 @@ fn a_symbol_call_is_one_call_fs_with_a_constant_array() {
     }
 }
 
+/// `pique` on `pkre`, which a `tabwrite~` a message starts fills, and on `pkim`, which nothing writes: the first is
+/// registered once with its own cells in the ctx (`pdlang_ext_table_live`; in the writer's slot, or for 1024 points in
+/// their own block), the second with its saved points (`pdlang_ext_table`), after the constructor. With no message into
+/// the `tabwrite~` both are saved points and the module does not import the live entry.
+#[test]
+fn a_table_a_tabwrite_fills_is_registered_with_its_cells() {
+    let patch = |points: usize, bang: &str| {
+        format!(
+            "#N canvas 0 0 450 300 12;\n#X obj 0 0 loadbang;\n#X msg 0 30 64 pkre pkim 10;\n#X obj 0 60 pique;\n\
+             #X obj 0 90 print PK;\n#X obj 90 0 osc~ 440;\n#X obj 90 60 tabwrite~ pkre;\n#X obj 0 120 table pkre {points};\n\
+             #X obj 0 150 table pkim {points};\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+             #X connect 4 0 5 0;\n{bang}"
+        )
+    };
+    let build = |text: &str, mode| {
+        let ctx = Context::create();
+        let mut p = pdlang_front::pdtree::parse_patch_file("t.pd", text).expect("parses");
+        p.compat = mode;
+        let m = crate::lower::build_ctx_module_from_graph_opts(
+            &ctx,
+            "t",
+            &p,
+            None,
+            crate::lower::DEFAULT_MAX_SR,
+        )
+        .unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
+        m.print_to_string().to_string()
+    };
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        for points in [64, 1024] {
+            let ir = build(&patch(points, "#X connect 0 0 5 0;\n"), mode);
+            let live: Vec<&str> = ir
+                .lines()
+                .filter(|l| l.contains("call i32 @pdlang_ext_table_live("))
+                .collect();
+            let saved: Vec<&str> = ir
+                .lines()
+                .filter(|l| l.contains("call i32 @pdlang_ext_table("))
+                .collect();
+            assert_eq!((live.len(), saved.len()), (1, 1), "{:?}\n{}", mode, ir);
+            assert!(live[0].contains(&format!("i32 {})", points)), "{}", live[0]);
+            assert!(
+                live[0].matches("ptr %").count() == 2,
+                "the block and the cells are the ctx's: {}",
+                live[0]
+            );
+            assert!(
+                ir.find(live[0]) > ir.rfind("call i32 @pdlang_ext_new_floats("),
+                "{:?}",
+                mode
+            );
+            let idle = build(&patch(points, ""), mode);
+            assert!(!idle.contains("pdlang_ext_table_live"), "{:?}", mode);
+            assert_eq!(idle.matches("call i32 @pdlang_ext_table(").count(), 2);
+        }
+    }
+}
+
 /// Registers the class `name` from its descriptor `text`, in a directory of its own. The tests of one binary run on
 /// parallel threads of one process: each caller holds a [`Once`], so no test reads a descriptor another one is
 /// writing.

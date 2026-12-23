@@ -766,6 +766,7 @@ fn build_graph_module_inner<'ctx>(
     let steps = bgm_osc_steps(ir, patch, set, &oscs_order)?;
     let oscs = bgm_osc_slots(ir, patch, srp, &oscs_order, steps);
     let lops = bgm_filters(ir, patch, srp, &lops_order, &sigs.tab_ws);
+    let written = bgm_written_tables(ir, patch, &sigs.tab_ws, &lops);
     let noise_meth: Vec<bool> = noises_order
         .iter()
         .map(|n| sigmeth_slot(patch, *n))
@@ -780,13 +781,14 @@ fn build_graph_module_inner<'ctx>(
         .into_iter()
         .map(|g| g.map(|f| f.untyped()))
         .collect();
-    bgm_units(ir, patch, srp, abi, &mut sigs, &mut del_rt)?;
+    let src = super::unit::ext::ExtSource {
+        patch,
+        queue: srp.ctl.as_ref().and_then(|c| c.queue.as_ref()),
+        written: &written,
+    };
+    bgm_units(ir, patch, srp, abi, &mut sigs, &mut del_rt, src)?;
     // A patch with units made its externals with them; one with only control classes makes them here.
     if sigs.unit.is_none() {
-        let src = super::unit::ext::ExtSource {
-            patch,
-            queue: srp.ctl.as_ref().and_then(|c| c.queue.as_ref()),
-        };
         super::unit::ext::emit_init(ir.ctx, ir.module, ir.builder, ir.st, ir.sr, src, None)?;
     }
     // A host-loaded `-resize` read swaps its table's block pointer: only the ctx ABI has blocks.
@@ -4875,6 +4877,33 @@ fn bgm_ctl_tables(ir: BgmIr<'_, '_>, patch: &Patch, srp: &SendRecvPlan) -> Resul
     Ok(())
 }
 
+/// Per message-driven `tabwrite~` of a pd-mode patch, the table it names and the pointer to that table's cells (their
+/// first point, in the writer's slot or the points' own block), for the C externals that look the table up.
+fn bgm_written_tables<'ctx>(
+    ir: BgmIr<'_, 'ctx>,
+    patch: &Patch,
+    tab_ws: &[TabW],
+    lops: &[FilterInstance<'ctx>],
+) -> Vec<(String, PointerValue<'ctx>)> {
+    if patch.compat.rules().table_model() != TableModel::Pd {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for tw in tab_ws {
+        let Some(pdparse::Arg::Sym(name)) = patch.node(tw.node).and_then(|n| n.args.first()) else {
+            continue;
+        };
+        let hdr = lops[tw.slot].ym_ptr;
+        let own = ir.st.ctxp.and_then(|_| ir.st.tabw_pts_ptr(hdr));
+        let cells = own.unwrap_or_else(|| {
+            let k = ir.i32t.const_int(tabsig::TABW_BUF as u64, false);
+            tabsig::tabw_word(ir.builder, ir.i32t, hdr, k, "ext.cells")
+        });
+        out.push((name.clone(), cells));
+    }
+    out
+}
+
 /// Phase 16a: the cut of a patch with block units (`lower/unit.rs`): the plan, and the unit and tap buffers in the
 /// ctx. A patch without a unit is untouched. What a cut tick does not carry yet is refused by name.
 fn bgm_units<'ctx>(
@@ -4884,6 +4913,7 @@ fn bgm_units<'ctx>(
     abi: StateAbi,
     sigs: &mut BgmSigs,
     del_rt: &mut DelayRt<'ctx>,
+    src: super::unit::ext::ExtSource<'_, 'ctx>,
 ) -> Result<(), Diag> {
     // The `tabwrite~` boxes Pd runs before every reader of their table: their inputs and stores are a segment of a cut
     // tick before the last (segment 0, or the one after the deepest unit the input reads: `unit::build_plan`), also in a
@@ -5230,10 +5260,7 @@ fn bgm_units<'ctx>(
         ir.builder,
         ir.st,
         ir.sr,
-        super::unit::ext::ExtSource {
-            patch,
-            queue: srp.ctl.as_ref().and_then(|c| c.queue.as_ref()),
-        },
+        src,
         Some((&plan, del_rt)),
     )?;
     sigs.unit = Some(plan);

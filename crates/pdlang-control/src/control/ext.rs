@@ -6112,13 +6112,60 @@ impl ExtClass {
 /// A box of `p` that writes the table `name` at run time, and how, for [`ExtClass::patch_tables`]: a control or
 /// signal table writer (`tabwrite`, `tabwrite~`, `tabsend~`, an `array` but `array define`) naming it or naming its
 /// table at run time (no symbol argument), any `soundfiler`, a `send` to it, or a message box that names it after a
-/// `;`.
+/// `;`. A `set` that points a `tabwrite` or `tabwrite~` of another table at `name` makes it a writer too.
 pub(crate) fn table_writer(p: &super::Patch, name: &str) -> Option<(NodeId, String)> {
+    table_writer_but(p, name, &|_| false)
+}
+
+/// What fills a table that a message to a C external names ([`message_table`]).
+#[derive(Debug, PartialEq)]
+pub(crate) enum MessageTable {
+    /// Nothing at run time: the table keeps its saved points.
+    Saved,
+    /// One `tabwrite~` that names only this table, no `set` re-targeting it.
+    Live,
+    /// A writer whose cells no lookup can follow, or a second one, and how it writes.
+    Refused(NodeId, String),
+}
+
+/// How the table `name` is filled in `p` for a C external that looks it up when a message names it. A `tabwrite~` no
+/// message reaches never records (Pd starts it stopped), so it is no writer here.
+pub(crate) fn message_table(p: &super::Patch, name: &str) -> MessageTable {
+    let idle = |n: &crate::pdparse::Node| n.name == "tabwrite~" && !super::q_tabw_target(p, n);
+    let Some((w, why)) = table_writer_but(p, name, &idle) else {
+        return MessageTable::Saved;
+    };
+    let live = p.node(w).filter(|n| {
+        n.name == "tabwrite~" && matches!(n.args.as_slice(), [Arg::Sym(s)] if s == name)
+    });
+    let Some(live) = live else {
+        return MessageTable::Refused(w, why);
+    };
+    if super::q_tabsel_target(p, live) {
+        return MessageTable::Refused(w, "a `set` message re-targets it".into());
+    }
+    match table_writer_but(p, name, &|n| n.index == w || idle(n)) {
+        None => MessageTable::Live,
+        Some((w2, why)) => MessageTable::Refused(w2, format!("{}, a second writer", why)),
+    }
+}
+
+/// [`table_writer`] over the boxes `skip` does not hold.
+fn table_writer_but(
+    p: &super::Patch,
+    name: &str,
+    skip: &dyn Fn(&crate::pdparse::Node) -> bool,
+) -> Option<(NodeId, String)> {
     use crate::pdparse::NodeKind;
+    let set_at = |n: &crate::pdparse::Node| {
+        matches!(n.name.as_str(), "tabwrite" | "tabwrite~")
+            && super::pd_tab_set_names_rt(p, n, &|_| true, false)
+                .is_ok_and(|(v, _)| v.iter().any(|t| t == name))
+    };
     let names =
         |n: &crate::pdparse::Node| n.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == name));
     let no_name = |n: &crate::pdparse::Node| !n.args.iter().any(|a| matches!(a, Arg::Sym(_)));
-    for n in &p.nodes {
+    for n in p.nodes.iter().filter(|n| !skip(n)) {
         match n.kind {
             NodeKind::Object if n.name == "soundfiler" => {
                 return Some((n.index, "`soundfiler` may load any table".into()))
@@ -6133,6 +6180,9 @@ pub(crate) fn table_writer(p: &super::Patch, name: &str) -> Option<(NodeId, Stri
                 }
                 if no_name(n) || (n.name == "array" && n.args.len() < 2) {
                     return Some((n.index, "it names its table at run time".into()));
+                }
+                if set_at(n) {
+                    return Some((n.index, "a `set` message points it at the table".into()));
                 }
             }
             NodeKind::Object

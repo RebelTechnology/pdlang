@@ -24,8 +24,8 @@
 //! * a message that is not a bang, a float, a list of floats or a message of a class method with float arguments (a
 //!   symbol, `anything`, a run-time symbol) is refused naming the class ([`PD_EXT_MSG_REFUSAL`]), except a constant
 //!   name at an atom the descriptor admits a symbol at ([`ExtClass::symbol_atoms`]: `pique`'s table names), which the
-//!   call carries in its `syms`; a table atom only the running patch knows, or naming a table something writes at run
-//!   time, is refused by name ([`table_atoms_refusal`]);
+//!   call carries in its `syms`; a table atom only the running patch knows, or naming a table written at run time by
+//!   anything but one `tabwrite~`, is refused by name ([`table_atoms_refusal`]);
 //! * a list of two or more floats into a class that sends a list as long as the one it got (a `list` method and a
 //!   `c:list1` outlet: `scale`) is refused ([`PD_EXT_LONG_LIST_REFUSAL`]) unless its descriptor's `listsends` line has
 //!   an entry for the method ([`ExtClass::list_sends`]): a call of such a method has an arm per (outlet, length) the
@@ -1398,12 +1398,27 @@ fn named_list_arms(outlet: usize, atoms: &[ListAtom], syms: &[Option<String>]) -
         .collect()
 }
 
+/// Does the message box `n` only hand names to C externals that read the tables they name (a `tables method` class's
+/// first inlet), with no `;` part?
+pub fn names_tables_to_read(p: &super::Patch, n: &crate::pdparse::Node) -> bool {
+    let mut out = p.edges.iter().filter(|e| e.src_node == n.index).peekable();
+    out.peek().is_some()
+        && !n.body.iter().any(|t| t.ends_with(';'))
+        && out.all(|e| {
+            e.dst_inlet == InletIdx::new(0)
+                && p.node(e.dst_node)
+                    .and_then(|d| ext_class(&d.name))
+                    .is_some_and(|c| !c.table_atoms.is_empty())
+        })
+}
+
 /// The refusal of a message `msg` into the first inlet of a box of `cls` in `p` that calls the class's `tables method`
 /// with table atoms ([`ExtClass::table_atoms`]), naming the atom: one only the running patch knows (a run-time float,
 /// such as a `$` argument the queue does not fold, a run-time symbol, an atom of a list built at run time), whose name
-/// reaches no C external; and a constant name of a table something writes at run time, whose cells the module
-/// registers once, as constants. A constant float at a table atom, or a table atom the message lacks, is Pd's empty
-/// symbol, which names no table. `None` for every other message.
+/// reaches no C external; and a constant name of a table whose run-time writer is no single `tabwrite~` of that table
+/// alone ([`message_table`](super::ext::message_table)): a lookup reads the saved points or that writer's cells. A
+/// constant float at a table atom, or a table atom the message lacks, is Pd's empty symbol, which names no table.
+/// `None` for every other message.
 pub(crate) fn table_atoms_refusal(
     p: &super::Patch,
     cls: &ExtClass,
@@ -1428,11 +1443,13 @@ pub(crate) fn table_atoms_refusal(
                 ))
             }
             Some(QAtom::Sym(name)) => {
-                if let Some((w, why)) = super::ext::table_writer(p, name) {
+                if let super::ext::MessageTable::Refused(w, why) =
+                    super::ext::message_table(p, name)
+                {
                     let wn = p.node(w).map_or("?", |w| w.name.as_str());
                     return Some(format!(
                         "`{}`: atom {} of the `{}` message names the table `{}`, which `{}` (node {}) writes at run \
-                         time: {}; a table a message names is registered once, as constants",
+                         time: {}; a table a message names may have one writer, a `tabwrite~` of that table alone",
                         cls.name, k, sel, name, wn, w, why
                     ));
                 }

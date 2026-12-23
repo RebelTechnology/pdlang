@@ -167,7 +167,7 @@ pub(crate) use classes::{
 pub use ext::{
     ext_class, ext_class_names, start_ext_registry, ExtClass, Let, MethodSends, SendCount,
 };
-pub use ext_q::{box_heaps, ext_boxes};
+pub use ext_q::{box_heaps, ext_boxes, names_tables_to_read};
 mod plan;
 pub(in crate::control) use plan::pd_bind_serial;
 pub(in crate::control) use plan::pd_creation_unit;
