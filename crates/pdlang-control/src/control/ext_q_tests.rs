@@ -5159,7 +5159,12 @@ fn a_name_in_a_dealt_list_leaves_from_the_outlet_the_rule_gives_its_atom() {
                 format!("{}:{}", label, v.collect::<String>())
             })
             .collect();
-        assert_eq!(prints, ["c: symbol b", "b: 1 c", "a: a 2"], "{:?}", mode);
+        assert_eq!(
+            prints,
+            ["c: symbol b", "b: 1 c", "a: list a 2"],
+            "{:?}",
+            mode
+        );
         let (_, _, floats, names) = dealt(0, "list", "a 1 b 2 c");
         assert_eq!(
             host.got,

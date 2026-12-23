@@ -3476,7 +3476,9 @@ row, `EXTRT_ABI` 4.
    and empty forms, a fed count, `listspread`'s arms, the heap of a run-time atom, and the classes without the line
    refused as before (`ext_q_tests.rs`); the arms' IR, a float list's as without the line (`queue_gen/ext_tests.rs`);
    the generator's lines for two synthetic classes, and none for two that send a name as the float 0
-   (`test_ext_descgen.py`).
+   (`test_ext_descgen.py`). `else-ext` has 1,505 rows and 2,812 checks (1,464 and 2,732 before), `cyclone-ext` at its
+   pin 1,556 and 3,086, as before; the release irdiffs vs the base, default rows, are `differing=0` in hvcc, libpd and
+   pdlang mode (4,817, 6,577 and 6,537 comparisons).
 
 ## 3. Deviations and constraints
 
