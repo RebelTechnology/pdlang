@@ -1,6 +1,4 @@
 # row	check	reason	reference (tab-separated). Every check below exact in cases/*.mk needs a line here.
-atyp_b_list-libpd	refused	the list `2 inf` holds the symbol `inf`, which the static loadbang schedule does not send into `+~` (Pd: "inlet: expected 'float' but got 'symbol'")	docs/DESIGN-parser.md 2.24
-atyp_b_list-pdlang	refused	the list `2 inf` holds the symbol `inf`, which the static loadbang schedule does not send into `+~` (Pd: "inlet: expected 'float' but got 'symbol'")	docs/DESIGN-parser.md 2.24
 atyp_e_dollar-libpd	refused	the symbol `inf` reaches an `unpack` (the list `inf 2` into `+~`), a value box the static loadbang schedule does not model	docs/DESIGN-parser.md 2.24
 atyp_e_dollar-pdlang	refused	the symbol `inf` reaches an `unpack` (the list `inf 2` into `+~`), a value box the static loadbang schedule does not model	docs/DESIGN-parser.md 2.24
 atyp_f_unpack-libpd	refused	the list `inf 2` into `unpack f f`, a value box the static loadbang schedule does not model (Pd: "unpack: type mismatch")	docs/DESIGN-parser.md 2.24

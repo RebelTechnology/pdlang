@@ -978,7 +978,8 @@ libpd; both modes give the same result on every row. No probe renders inf, nan o
 Since the static schedule posts Pd's error for a symbol or a selector a signal object's inlet has no method for
 (docs/DESIGN-control-runtime.md section 106), `atyp_a_msg`, `atyp_i_nan`, `atyp_j_minf` and `atyp_k_plus` build with
 Pd's `+~: no method for '<sel>'` post and `atyp_g_pack` (a pd-mode `pack` is Pd's) with `inlet: expected 'float' but
-got 'symbol'`, each `exact` and `trace`; `atyp_b_list`, `atyp_e_dollar` and `atyp_f_unpack` stay refused.
+got 'symbol'`, each `exact` and `trace`; `atyp_e_dollar` and `atyp_f_unpack` stay refused. `atyp_b_list` builds too, with that post, the
+list spread over `+~`'s inlets (docs/DESIGN-control-runtime.md section 27 item 9).
 
 **After step 3** the creation-argument probes are `atyp_` rows too, in libpd and pdlang mode against libpd, each
 giving the same result in both modes:

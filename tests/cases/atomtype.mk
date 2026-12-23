@@ -29,9 +29,11 @@ atyp_l_route-libpd atyp_l_route-pdlang: golden/libpd/atyp_l_route.out
 	exact $@ $^
 	trace $@ $^
 
-# A symbol atom the static schedule takes nowhere: `[2 inf(` (a list into `+~`).
-atyp_b_list-libpd atyp_b_list-pdlang:
-	refused $@ $^ 'symbol atom `inf`: symbols other than `stop` are not supported by the static schedule'
+# A list with a symbol atom: `[2 inf(` into `+~` sets its left inlet, and Pd posts "inlet: expected 'float' but got
+# 'symbol'" for its right one.
+atyp_b_list-libpd atyp_b_list-pdlang: golden/libpd/atyp_b_list.out
+	exact $@ $^
+	trace $@ $^
 
 # A symbol `inf` reaching a value box: `[symbol inf(` -> `[$1 2(` (its list into `+~` is unpacked), `[list inf 2(`
 # -> `[unpack f f]`; `[2 inf(` -> `[pack 0 0]` and `[inf(` -> `[f]` build (below).
