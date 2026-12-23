@@ -485,7 +485,7 @@ fn symbol_holding_lists_into_signals() {
     }
 }
 
-/// What stays refused: Pd's type mismatch and a `pack` symbol slot (the run-time queue refuses it too); a pointer slot
+/// What stays refused: Pd's type mismatch and a `pack` symbol slot into `f` (the run-time queue refuses it too); a pointer slot
 /// into a signal object is the static schedule's, which the run-time queue builds. A symbol itself into a signal object's path through `/` (which takes numbers) is Pd's post, `/` sending
 /// nothing.
 #[test]
@@ -510,12 +510,21 @@ fn symbols_into_signals_and_mismatches_stay_refused() {
             m,
             e
         );
-        let e = build_in(&into_sig("symbol foo", "pack s 5", 0), m).unwrap_err();
+        let into_float = into_sig("symbol foo", "pack s 5", 0).replace("/ 40", "f");
+        let e = build_in(&into_float, m).unwrap_err();
         assert!(
             e.text().contains("value computation is not modelled"),
             "{:?}: {}",
             m,
             e
+        );
+        // Into `/` the list `foo 5` is Pd's post too.
+        let p = build_in(&into_sig("symbol foo", "pack s 5", 0), m);
+        let ops = p.expect("builds").expect("engaged").root_ops;
+        assert!(
+            matches!(&ops[..], [CtlOp::Print { label, atoms }]
+                if label == "error" && atoms.first() == Some(&MAtom::Sym("/:".into()))),
+            "{m:?}: {ops:?}"
         );
         // A pointer slot's class-level refusal is built on the run-time queue, which posts Pd's type mismatch.
         let got = build_in(&into_sig("3 4", "unpack p f", 0), m);

@@ -455,34 +455,389 @@ fn a_control_class_posts_pds_line_under_pds_class_name() {
     }
 }
 
-/// A line of a text may start with any word, whose atoms must not reach the inlets.
+/// `src` with `obj` as its last box, outlet `src.2` wired to inlet `k` of it.
+fn into_box(mode: CompatMode, (boxes, wires, (s, o)): Source, obj: &str, k: usize) -> Patch {
+    let obj = format!("obj {obj}");
+    let mut b = boxes.to_vec();
+    b.push(&obj);
+    let mut w = wires.to_vec();
+    w.push((s, o, boxes.len(), k));
+    patch(mode, &b, &w)
+}
+
+/// The formats of the hidden `makefilename` boxes, which post a name made at run time.
+fn named_posts(q: &Patch) -> Vec<String> {
+    let named = q.nodes.iter().filter(|n| n.name == "makefilename");
+    named.map(text).filter(|t| t.contains("'%s'")).collect()
+}
+
+/// Each source of a word whose name is in the patch: Pd's line names it, and its atoms do not reach the inlet.
 #[test]
-fn a_word_not_known_here_does_not_reach_the_unpack() {
+fn a_word_made_in_the_patch_is_posted_by_name() {
+    let through = [(0, 0, 1, 0), (1, 0, 2, 0)];
+    let sources: [(Source, &str); 18] = [
+        (
+            (&["msg a foo 3", "obj route a"], &[(0, 0, 1, 0)], (1, 0)),
+            "foo",
+        ),
+        (
+            (&["msg 4 foo 3", "obj route 4"], &[(0, 0, 1, 0)], (1, 0)),
+            "foo",
+        ),
+        (
+            (
+                &["msg list foo 3", "obj list trim"],
+                &[(0, 0, 1, 0)],
+                (1, 0),
+            ),
+            "foo",
+        ),
+        (
+            (
+                &["msg list foo 3", "obj route list"],
+                &[(0, 0, 1, 0)],
+                (1, 0),
+            ),
+            "foo",
+        ),
+        (
+            (&["msg symbol foo", "msg \\$1 3"], &[(0, 0, 1, 0)], (1, 0)),
+            "foo",
+        ),
+        (
+            (&["msg 7 foo", "msg \\$2 3"], &[(0, 0, 1, 0)], (1, 0)),
+            "foo",
+        ),
+        (
+            (
+                &["msg symbol foo", "obj symbol", "msg \\$1 3"],
+                &through,
+                (2, 0),
+            ),
+            "foo",
+        ),
+        (
+            (&["msg foo 3", "obj symbol", "msg \\$1 3"], &through, (2, 0)),
+            "foo",
+        ),
+        (
+            (
+                &["msg bang", "obj symbol foo", "msg \\$1 3"],
+                &through,
+                (2, 0),
+            ),
+            "foo",
+        ),
+        (
+            (
+                &["msg symbol foo", "obj t s", "msg \\$1 3"],
+                &through,
+                (2, 0),
+            ),
+            "foo",
+        ),
+        (
+            (
+                &["msg 1 foo", "obj unpack f s", "msg \\$1 3"],
+                &[(0, 0, 1, 0), (1, 1, 2, 0)],
+                (2, 0),
+            ),
+            "foo",
+        ),
+        (
+            (
+                &["msg symbol foo", "obj pack s 3", "msg \\$1 \\$2"],
+                &through,
+                (2, 0),
+            ),
+            "foo",
+        ),
+        (
+            (
+                &["msg 3", "obj list prepend foo", "obj list trim"],
+                &through,
+                (2, 0),
+            ),
+            "foo",
+        ),
+        (
+            (
+                &["msg bang", "obj list store foo 3", "obj list trim"],
+                &through,
+                (2, 0),
+            ),
+            "foo",
+        ),
+        (
+            (
+                &["msg 1 foo 3", "obj list split 1", "obj list trim"],
+                &[(0, 0, 1, 0), (1, 1, 2, 0)],
+                (2, 0),
+            ),
+            "foo",
+        ),
+        (
+            (&["msg list foo", "obj list trim"], &[(0, 0, 1, 0)], (1, 0)),
+            "foo",
+        ),
+        (
+            (&["msg foo 3", "obj route a"], &[(0, 0, 1, 0)], (1, 1)),
+            "foo",
+        ),
+        (
+            (
+                &["msg a foo 3", "obj route a", "obj s x", "obj r x"],
+                &through,
+                (3, 0),
+            ),
+            "foo",
+        ),
+    ];
+    for (src, w) in sources {
+        for (obj, class) in [("+ 1", "+"), ("metro 100", "metro"), ("swap 7", "swap")] {
+            for (k, line) in [
+                (0, format!("{class}: no method for '{w}'")),
+                (1, format!("inlet: expected 'float' but got '{w}'")),
+            ] {
+                for mode in PD_MODES {
+                    let q = spread_main_lists(&into_box(mode, src, obj, k));
+                    let lines: Vec<String> = posts(&q).into_iter().map(|p| p.1).collect();
+                    assert!(
+                        lines.contains(&line),
+                        "{mode:?} {src:?} {obj} {k}: {lines:?}"
+                    );
+                    assert!(named_posts(&q).is_empty(), "{mode:?} {src:?} {obj} {k}");
+                    let fed = feeds(&q, src.0.len(), k);
+                    assert!(
+                        fed.iter().all(|f| f.starts_with("route ")),
+                        "{mode:?} {src:?} {obj} {k}: {fed:?}"
+                    );
+                    assert_eq!(spread_main_lists(&q), q, "{mode:?} {src:?} {obj} {k}: once");
+                }
+                let hv = into_box(CompatMode::Hvcc, src, obj, k);
+                assert_eq!(spread_main_lists(&hv), hv, "hvcc {src:?} {obj} {k}");
+            }
+        }
+    }
+}
+
+/// `bang`, `float` and `list` as the word are Pd's own selectors: `symbol list` into `[$1 3 4(` is the list `3 4`. The
+/// `$1` of `foo 3` is the number.
+#[test]
+fn a_word_that_is_pds_own_selector_is_no_post() {
     for mode in PD_MODES {
-        let boxes = ["obj text sequence t", "obj metro 100"];
-        let q = spread_main_lists(&patch(mode, &boxes, &[(0, 0, 1, 0)]));
-        let route = "route bang ft1 stop list float";
-        let u = q.nodes.iter().find(|n| n.name == "unpack").expect("one");
-        let into = feeds(&q, u.index.untyped(), 0);
-        assert_eq!(into, [format!("{route}:3"), format!("{route}:4")]);
-        let line = "metro: no method for the message".to_string();
-        assert_eq!(posts(&q), [(format!("{route}:5"), line)], "{mode:?}");
+        for (word, msg) in [("float", "\\$1 3"), ("bang", "\\$1")] {
+            let first = format!("msg symbol {word}");
+            let second = format!("msg {msg}");
+            let p = patch(
+                mode,
+                &[&first, &second, "obj + 1"],
+                &[(0, 0, 1, 0), (1, 0, 2, 0)],
+            );
+            assert_eq!(spread_main_lists(&p), p, "{mode:?} {word}");
+        }
+        let number: Source = (&["msg foo 3", "msg \\$1 9"], &[(0, 0, 1, 0)], (1, 0));
+        let q = spread_main_lists(&into_box(mode, number, "swap 7", 0));
+        assert!(posts(&q).is_empty(), "{mode:?}");
+        let src: Source = (
+            &["msg symbol list", "msg \\$1 3 4"],
+            &[(0, 0, 1, 0)],
+            (1, 0),
+        );
+        let q = spread_main_lists(&into_box(mode, src, "swap 7", 0));
+        assert!(posts(&q).is_empty(), "{mode:?}");
+        assert_eq!(feeds(&q, 2, 0), ["unpack f f:0"], "{mode:?}");
+    }
+}
+
+/// A name made at run time: past the class's methods and Pd's own selectors, the `route` leads to a post that reads it.
+#[test]
+fn a_name_made_at_run_time_is_posted_as_it_comes() {
+    let made: Source = (
+        &["msg 7", "obj makefilename w%d", "msg \\$1 3"],
+        &[(0, 0, 1, 0), (1, 0, 2, 0)],
+        (2, 0),
+    );
+    for mode in PD_MODES {
+        for (obj, k, route, line) in [
+            (
+                "% 3",
+                0,
+                "route symbol bang float list",
+                "%%: no method for '%s'",
+            ),
+            (
+                "line 0 9",
+                0,
+                "route stop set ft1 symbol bang float list",
+                "line: no method for '%s'",
+            ),
+            (
+                "+ 1",
+                1,
+                "route float list bang symbol",
+                "inlet: expected 'float' but got '%s'",
+            ),
+            (
+                "timer",
+                1,
+                "route float list bang symbol",
+                "inlet: expected 'bang' but got '%s'",
+            ),
+        ] {
+            let q = spread_main_lists(&into_box(mode, made, obj, k));
+            assert_eq!(
+                named_posts(&q),
+                [format!("makefilename {line}")],
+                "{mode:?} {obj}"
+            );
+            assert!(
+                q.nodes.iter().any(|n| text(n) == route),
+                "{mode:?} {obj} {k}"
+            );
+            assert_eq!(spread_main_lists(&q), q, "{mode:?} {obj} {k}: once");
+        }
+        // `spigot` has a method for every word.
+        let p = into_box(mode, made, "spigot 1", 0);
+        assert_eq!(spread_main_lists(&p), p, "{mode:?}");
+    }
+    let hv = into_box(CompatMode::Hvcc, made, "+ 1", 0);
+    assert_eq!(spread_main_lists(&hv), hv);
+}
+
+/// A source the walk does not follow keeps its edge: what it sends is not known to be a word.
+#[test]
+fn a_source_not_followed_is_left_as_it_is() {
+    let sources: [Source; 3] = [
+        (&["symbolatom 0 0 10 0 0 0 - - -"], &[], (0, 0)),
+        (
+            &["symbolatom 0 0 10 0 0 0 - - -", "obj list trim"],
+            &[(0, 0, 1, 0)],
+            (1, 0),
+        ),
+        (
+            &["symbolatom 0 0 10 0 0 0 - - -", "msg \\$1 3"],
+            &[(0, 0, 1, 0)],
+            (1, 0),
+        ),
+    ];
+    for src in sources {
+        for mode in PD_MODES {
+            let p = into_box(mode, src, "+ 1", 1);
+            let q = spread_main_lists(&p);
+            assert!(posts(&q).iter().all(|p| p.1.ends_with("'list'")), "{src:?}");
+            assert!(named_posts(&q).is_empty(), "{mode:?} {src:?}");
+        }
+    }
+}
+
+/// `pd_defaultlist` on `foo 3`: 3 into inlet 1, then the symbol to the main inlet, a post.
+#[test]
+fn a_list_headed_by_a_symbol_is_spread_before_its_post() {
+    for mode in PD_MODES {
+        let (lines, into) = sent_into(mode, "list foo 3", "+ 1", 0);
+        assert_eq!(lines, ["+: no method for 'symbol'"], "{mode:?}");
+        assert_eq!(into, ["route float list:2", "route float list:0"]);
+        let p = patch(
+            mode,
+            &["msg list foo 3 \\, 4 5", "obj + 1"],
+            &[(0, 0, 1, 0)],
+        );
+        let q = spread_main_lists(&p);
+        assert_eq!(feeds(&q, 1, 1), ["unpack s f:1"], "{mode:?}");
+        // The number lists go on to the box's own lowering.
+        assert!(feeds(&q, 1, 0).contains(&"route list:0".to_string()));
+        // An inlet that takes a bang posts the atom; `pipe`'s float slot reads the symbol as 0.
+        let (lines, _) = sent_into(mode, "list foo 3", "timer", 0);
+        let want = [
+            "timer: no method for 'symbol'",
+            "inlet: expected 'bang' but got 'float'",
+        ];
+        assert_eq!(lines, want, "{mode:?}");
+        let (lines, into) = sent_into(mode, "list foo 3", "pipe 10", 0);
+        assert!(lines.is_empty(), "{mode:?}");
+        assert!(into.contains(&"[0(".to_string()), "{mode:?}: {into:?}");
+    }
+}
+
+/// The lines of a text nothing writes are known; one the patch writes may hold any word.
+#[test]
+fn a_texts_words_are_read_from_its_lines() {
+    let define = "obj text define -k t";
+    let patch = |mode, boxes: &[&str], wires: &[(usize, usize, usize, usize)]| {
+        let mut p = patch(mode, boxes, wires);
+        p.nodes[0].body = ["set", "foo", "3", "\\;", "5", "\\;"]
+            .map(String::from)
+            .to_vec();
+        p
+    };
+    for mode in PD_MODES {
+        let get = [define, "obj text get t", "obj list trim", "obj + 1"];
+        let wires = [(1, 0, 2, 0), (2, 0, 3, 0)];
+        let q = spread_main_lists(&patch(mode, &get, &wires));
+        let foo = "+: no method for 'foo'".to_string();
+        assert_eq!(posts(&q), [("route foo:0".to_string(), foo)], "{mode:?}");
+        let mut written = get.to_vec();
+        written.push("obj text set t");
+        let q = spread_main_lists(&patch(mode, &written, &wires));
+        assert_eq!(named_posts(&q), ["makefilename +: no method for '%s'"]);
+        // `text sequence` sends a line as a list.
+        let seq = [define, "obj text sequence t", "obj metro 100"];
+        let q = spread_main_lists(&patch(mode, &seq, &[(1, 0, 2, 0)]));
+        let lines: Vec<String> = posts(&q).into_iter().map(|p| p.1).collect();
+        assert!(
+            lines.contains(&"metro: no method for 'symbol'".to_string()),
+            "{mode:?}: {lines:?}"
+        );
+        assert!(feeds(&q, 2, 1).contains(&"unpack s f:1".to_string()));
+    }
+}
+
+/// Words gathered in a loop make more lists than are told apart: the walk ends, no name kept.
+#[test]
+fn a_list_of_words_built_in_a_loop_is_bounded() {
+    let mut boxes: Vec<String> = ["obj list append", "obj list trim", "obj + 1"]
+        .map(String::from)
+        .to_vec();
+    let mut wires = vec![(0, 0, 0, 1), (0, 0, 1, 0), (1, 0, 2, 0)];
+    for k in 0..6 {
+        boxes.push(format!("msg list w{k} x{k}"));
+        wires.push((3 + k, 0, 0, 0));
+    }
+    let boxes: Vec<&str> = boxes.iter().map(String::as_str).collect();
+    for mode in PD_MODES {
+        let q = spread_main_lists(&patch(mode, &boxes, &wires));
+        assert_eq!(named_posts(&q), ["makefilename +: no method for '%s'"]);
     }
 }
 
 #[test]
 fn a_control_class_source_without_a_list_is_left_alone() {
-    let sources: [Source; 4] = [
+    let sources: [Source; 3] = [
         (&["msg 3 \\, bang"], &[], (0, 0)),
         (&["obj loadbang"], &[], (0, 0)),
-        // `list trim` sends the message `gain 0.5`, no list.
-        (
-            &["obj loadbang", "obj list append gain 0.5", "obj list trim"],
-            &[(0, 0, 1, 0), (1, 0, 2, 0)],
-            (2, 0),
-        ),
         (&["msg 3 5", "obj unpack f f"], &[(0, 0, 1, 0)], (1, 0)),
     ];
+    // `list trim` sends the message `gain 0.5`, no list: a post, for `int` in its own lowering.
+    let trimmed: Source = (
+        &["obj loadbang", "obj list append gain 0.5", "obj list trim"],
+        &[(0, 0, 1, 0), (1, 0, 2, 0)],
+        (2, 0),
+    );
+    for (class, name) in CTL {
+        for mode in PD_MODES {
+            let p = into_box(mode, trimmed, class, 0);
+            let q = spread_main_lists(&p);
+            if name == "int" {
+                assert_eq!(q, p, "{mode:?} {class}");
+                continue;
+            }
+            let line = format!("{name}: no method for 'gain'");
+            assert_eq!(posts(&q), [("route gain:0".to_string(), line)], "{mode:?}");
+        }
+        let hv = into_box(CompatMode::Hvcc, trimmed, class, 0);
+        assert_eq!(spread_main_lists(&hv), hv, "hvcc {class}");
+    }
     for (boxes, wires, (s, o)) in sources {
         for (class, _) in CTL {
             let obj = format!("obj {class}");
