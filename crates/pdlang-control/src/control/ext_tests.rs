@@ -1022,15 +1022,15 @@ fn a_format_value_that_is_not_a_positive_integer_is_refused() {
 #[test]
 fn a_newer_format_is_refused_before_any_key_check() {
     for (v, shown) in [
-        ("20", "20"),
-        ("0020", "0020"),
+        ("21", "21"),
+        ("0021", "0021"),
         ("99999999999999999999", "99999999999999999999"),
     ] {
         let text = format!("frobnicate 1\n{}format {}\n", text_of("pfxavg~"), v);
         assert_eq!(
             parse_descriptor(&text).unwrap_err().text(),
             format!(
-                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (19): a newer pdlang \
+                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (20): a newer pdlang \
                  reads it",
                 shown
             )
@@ -5413,6 +5413,142 @@ fn an_echoparts_line_gives_the_outlets_that_send_parts_of_the_message() {
             .into_text();
         assert!(
             e.contains("key `echoparts`") && e.contains(why),
+            "{}: {}",
+            lines,
+            e
+        );
+    }
+}
+
+/// The `stored` line (format 20): when the kept message goes out, the outlets and inlets, and what a bang, `set` and an
+/// inlet that kept nothing do; `*=*` gives every outlet the inlet of its number. The line's refusals, each naming the
+/// key and the part.
+#[test]
+fn a_stored_line_gives_the_outlets_that_send_what_an_inlet_kept() {
+    let text = |format: u32, clocks: u32, methods: &str, lines: &str| {
+        format!(
+            "format             {}\nclass              hot\nsetup              hot_setup\nlibrary            test\n\
+             pd                 0.56-5 f009fd8d  extrt 1\ncreation           A_DEFFLOAT\ninlets             c c:float\n\
+             outlets            c:list1 c:list1\nmethods            {}\nsize               80\n\
+             heap_ctor          const 0\nheap_msg           0\nclocks             {}\nalloc_in_perform   no\n\
+             emits_from_perform no\nvariadic           none\n{}",
+            format, methods, clocks, lines
+        )
+    };
+    let all = "list anything set(g)";
+    let of = |clocks: u32, line: &str| {
+        parse_descriptor(&text(20, clocks, all, line))
+            .unwrap_or_else(|e| panic!("{}: {}", line, e))
+            .stored
+            .expect("the line")
+    };
+    let hot = of(0, "stored             call *=* set zero\n");
+    assert_eq!(
+        hot,
+        Stored {
+            clock: false,
+            map: None,
+            bang: false,
+            set: true,
+            zero: true
+        }
+    );
+    assert_eq!((hot.inlet_of(0), hot.inlet_of(5)), (Some(0), Some(5)));
+    let limit = of(1, "stored             clock 1=0 bang\n");
+    assert_eq!(
+        limit,
+        Stored {
+            clock: true,
+            map: Some(vec![(1, 0)]),
+            bang: true,
+            set: false,
+            zero: false
+        }
+    );
+    assert_eq!((limit.inlet_of(0), limit.inlet_of(1)), (None, Some(0)));
+    assert_eq!(
+        parse_descriptor(&text(19, 0, all, "")).unwrap().stored,
+        None
+    );
+    for (format, methods, lines, why) in [
+        (
+            19,
+            all,
+            "stored             call *=*\n",
+            "a key of format 20, in a descriptor of format 19",
+        ),
+        (
+            20,
+            all,
+            "stored             later *=*\n",
+            "the line starts with `call` or `clock`",
+        ),
+        (
+            20,
+            all,
+            "stored             clock *=*\n",
+            "the class has no clock",
+        ),
+        (
+            20,
+            all,
+            "stored             call\n",
+            "no `<outlet>=<inlet>` map",
+        ),
+        (
+            20,
+            all,
+            "stored             call 0:0\n",
+            "the map is `*=*` or `<outlet>=<inlet>` entries",
+        ),
+        (
+            20,
+            all,
+            "stored             call 2=0\n",
+            "past the class's 2 outlet(s) and 2 inlet(s)",
+        ),
+        (
+            20,
+            all,
+            "stored             call 0=2\n",
+            "past the class's 2 outlet(s) and 2 inlet(s)",
+        ),
+        (
+            20,
+            all,
+            "stored             call 0=0,0=1\n",
+            "outlet 0 is given twice",
+        ),
+        (
+            20,
+            all,
+            "stored             call *=* zero set\n",
+            "in that order",
+        ),
+        (
+            20,
+            all,
+            "stored             call *=* bang bang\n",
+            "at most once",
+        ),
+        (
+            20,
+            "list anything",
+            "stored             call *=* set\n",
+            "the class has no `set` method",
+        ),
+        (
+            20,
+            all,
+            "echoparts          1\nstored             call *=*\n",
+            "outlet 1 has an entry of `echoparts` too",
+        ),
+    ] {
+        let e = parse_descriptor(&text(format, 0, methods, lines))
+            .unwrap_err()
+            .into_text();
+        assert!(
+            e.contains("key `stored`") && e.contains(why),
             "{}: {}",
             lines,
             e

@@ -7,8 +7,9 @@
 use super::super::*;
 use super::{
     else_lb_refusal, ext_boxes, is_ext_call_inlet, is_pd_ext_target, resolve_ext_msg,
-    EXT_CALL_MAX_FLOATS, EXT_ECHO_ARMS_MAX, PD_EXT_ECHO_REFUSAL, PD_EXT_LIST_REFUSAL,
-    PD_EXT_MSG_REFUSAL, PD_EXT_OUTLET_MADE_REFUSAL, PD_EXT_OUTLET_REFUSAL, PD_EXT_REENTER_REFUSAL,
+    EXT_CALL_MAX_FLOATS, EXT_ECHO_ARMS_MAX, EXT_PROXY_SHIFT, PD_EXT_ECHO_REFUSAL,
+    PD_EXT_LIST_REFUSAL, PD_EXT_MSG_REFUSAL, PD_EXT_OUTLET_MADE_REFUSAL, PD_EXT_OUTLET_REFUSAL,
+    PD_EXT_REENTER_REFUSAL, PD_EXT_STORED_REFUSAL,
 };
 use crate::pdparse::CompatMode;
 use pdlang_front::diag::Diag;
@@ -4289,6 +4290,299 @@ fn a_message_of_too_many_or_too_long_parts_is_refused_by_name() {
                 e
             );
         }
+    }
+}
+
+/// A descriptor as ELSE's `hot`'s under the class name `class`, with its `symatoms` and `stored` lines when `line`.
+fn hot_text(class: &str, line: bool) -> String {
+    let (format, lines) = if line {
+        (
+            20,
+            "symatoms           list=* anything=* set=*\nstored             call *=* set zero\n",
+        )
+    } else {
+        (1, "")
+    };
+    format!(
+        "format             {}\nclass              {}\nsetup              hot_setup\nlibrary            test\n\
+         pd                 0.56-5 f009fd8d  extrt 1\ncreation           A_DEFFLOAT\ninlets             c c\n\
+         outlets            c:list1 c:list1\nmethods            list anything set(g)\nsize               80\n\
+         heap_ctor          const 4352\nheap_msg           0\nclocks             0\nalloc_in_perform   no\n\
+         emits_from_perform no\nvariadic           none\nproxy_inlets       1=_hot_proxy:list,anything,set(g)\n\
+         sends              list=0:1,1:1 anything=0:1,1:1 set=none 1:list=0:1,1:1 1:anything=0:1,1:1 1:set=none\n{}",
+        format, class, lines
+    )
+}
+
+/// ELSE's `hot` and `limit` (pdlang-else's `descriptors/`), and `hotplain`, hot without the `stored` line, registered
+/// once per process.
+fn stored_classes() {
+    static DONE: std::sync::Once = std::sync::Once::new();
+    DONE.call_once(|| {
+        let d = std::env::temp_dir().join(format!("pdlang_ext_q_hot_{}", std::process::id()));
+        std::fs::create_dir_all(&d).expect("temp dir");
+        let limit = "format             20\nclass              limit\nsetup              limit_setup\n\
+                     library            test\npd                 0.56-5 f009fd8d  extrt 1\n\
+                     creation           A_DEFFLOAT A_DEFFLOAT\ninlets             c c:float\noutlets            c:anything\n\
+                     methods            bang float symbol list anything\nsize               128\n\
+                     heap_ctor          const 528\nheap_msg           1024\nclocks             1\n\
+                     alloc_in_perform   no\nemits_from_perform no\nvariadic           none\n\
+                     sends              bang=0:1 float=0:1 symbol=0:1 list=0:1 anything=0:1\n\
+                     symatoms           symbol=0 list=* anything=*\nstored             clock 0=0 bang\n";
+        for (class, text) in [
+            ("hot", hot_text("hot", true)),
+            ("hotplain", hot_text("hotplain", false)),
+            ("limit", limit.to_string()),
+        ] {
+            std::fs::write(d.join(format!("{}.desc", class)), text).expect("write");
+        }
+        ExtClass::load_ext_path(
+            &[d.to_string_lossy().to_string()],
+            &["hot", "hotplain", "limit"],
+        )
+        .expect("loads");
+    });
+}
+
+/// `[loadbang]` into `[<left>(` and `[<right>(` (the right one first, as Pd runs a fan-out made in that order), those
+/// into the left and right inlets of `[<class>]`, its outlets into `[print a]` and `[print b]`.
+fn hot_patch(class: &str, left: &str, right: &str) -> String {
+    format!(
+        "#X obj 0 0 loadbang;\n#X msg 0 0 {};\n#X msg 0 0 {};\n#X obj 0 0 {};\n#X obj 0 0 print a;\n\
+         #X obj 0 0 print b;\n#X connect 0 0 2 0;\n#X connect 0 0 1 0;\n#X connect 1 0 3 0;\n#X connect 2 0 3 1;\n\
+         #X connect 3 0 4 0;\n#X connect 3 1 5 0;\n",
+        left, right, class
+    )
+}
+
+/// hot run as its C runs (ELSE's `hot.c`): each inlet keeps its last message, and every message but `set` sends what
+/// the inlets keep, the last first.
+#[derive(Default)]
+struct Hot([Option<HotKept>; 2]);
+
+/// A message an inlet of [`Hot`] keeps: its selector, its floats and its names.
+type HotKept = (String, Vec<f32>, Vec<Option<String>>);
+
+impl ExtHost for Hot {
+    fn call(&mut self, inst: u32, method: u32, args: &[f32]) -> Vec<(u32, Vec<f32>)> {
+        self.call_msg(inst, method, args, &[])
+            .into_iter()
+            .map(|m| (m.0, m.2))
+            .collect()
+    }
+
+    fn call_msg(
+        &mut self,
+        _inst: u32,
+        method: u32,
+        args: &[f32],
+        syms: &[Option<String>],
+    ) -> Vec<crate::control::ExtMsg> {
+        // the right inlet's messages are the calls of its proxy's methods
+        let (inlet, method) = if method >= EXT_INLET_METHOD {
+            (1, ((method - EXT_INLET_METHOD) >> EXT_PROXY_SHIFT) - 1)
+        } else {
+            (0, method)
+        };
+        let mut syms = syms.to_vec();
+        syms.resize(args.len(), None);
+        let msg = match (method, args.len()) {
+            (3, 1) if syms[0].is_none() => Some(("float".to_string(), args.to_vec(), syms)),
+            (3, 0) => None,
+            (3, _) => Some(("list".to_string(), args.to_vec(), syms)),
+            (4, _) => Some((
+                syms[0].clone().expect("a selector"),
+                args[1..].to_vec(),
+                syms[1..].to_vec(),
+            )),
+            _ => panic!("hot has no call {}", method),
+        };
+        if msg.is_some() {
+            self.0[inlet] = msg;
+        }
+        (0..2)
+            .rev()
+            .map(|o| {
+                let (sel, f, s) =
+                    self.0[o]
+                        .clone()
+                        .unwrap_or(("float".to_string(), vec![0.0], vec![None]));
+                let s = if s.iter().any(Option::is_some) {
+                    s
+                } else {
+                    Vec::new()
+                };
+                (o as u32, Some(sel), f, s)
+            })
+            .collect()
+    }
+}
+
+/// An arm of a call: its selector, atom count and names.
+type ArmRow = (Option<String>, u32, Vec<Option<String>>);
+
+/// The arms of outlet `outlet` of every call of an external in the plan.
+fn outlet_arms(q: &QueuePlan, outlet: usize) -> Vec<Vec<ArmRow>> {
+    q.targets
+        .iter()
+        .flat_map(|t| &t.body)
+        .filter_map(|s| match s {
+            QStmt::ExtCall { arms, .. } => Some(
+                arms.iter()
+                    .filter(|a| a.outlet == OutletIdx::new(outlet))
+                    .map(|a| (arm_sel(a).map(str::to_string), a.nfloats, a.syms.clone()))
+                    .collect(),
+            ),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Every call of `hot` has, on each outlet, one arm per message the outlet's inlet can keep, whichever inlet the call
+/// is into: the left inlet's own (the float 0 of an inlet that kept nothing among them) on outlet 0, the right one's
+/// on outlet 1. An outlet whose messages are all floats and lists of floats has the arms of their counts, with no
+/// selector. The reference machine prints what ELSE's C prints under libpd. In both pd modes.
+#[test]
+fn a_stored_class_sends_what_each_inlet_kept() {
+    stored_classes();
+    let names = |s: &str| -> Vec<Option<String>> {
+        s.split_whitespace()
+            .map(|w| (w != "f").then(|| w.to_string()))
+            .collect()
+    };
+    let arm = |sel: &str, n: u32, atoms: &str| (Some(sel.to_string()), n, names(atoms));
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let q = queue(&pt(&hot_patch("hot", "foo x 1 \\, 2", "3 4"), mode))
+            .unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
+        let left = outlet_arms(&q, 0);
+        assert_eq!(left.len(), 3, "{:?}: three calls", mode);
+        for arms in &left {
+            assert_eq!(arms.len(), 2, "{:?}: {:?}", mode, arms);
+            assert!(arms.contains(&arm("float", 1, "")), "{:?}", arms);
+            assert!(arms.contains(&arm("foo", 2, "x f")), "{:?}", arms);
+        }
+        for arms in outlet_arms(&q, 1) {
+            assert_eq!(arms.len(), 2, "{:?}: {:?}", mode, arms);
+            assert!(arms.contains(&(None, 1, Vec::new())), "{:?}", arms);
+            assert!(arms.contains(&(None, 2, Vec::new())), "{:?}", arms);
+        }
+        let prints: Vec<String> = q
+            .run_ext(48000.0, 64, &mut Hot::default())
+            .into_iter()
+            .map(|(_, label, atoms)| {
+                let v = atoms.iter().map(|a| match a {
+                    TVal::F(f) => format!(" {}", f),
+                    TVal::S(s) => format!(" {}", s),
+                    TVal::Bang => " bang".to_string(),
+                });
+                format!("{}:{}", label, v.collect::<String>())
+            })
+            .collect();
+        assert_eq!(
+            prints,
+            ["b: 3 4", "a: 0", "b: 3 4", "a: foo x 1", "b: 3 4", "a: 2"],
+            "{:?}",
+            mode
+        );
+    }
+}
+
+/// A message an inlet of a `stored` class can get but the build cannot list, a name made from a number, is refused by
+/// name; the same patch into a class without the line keeps the refusal of a message with a name, and its float calls
+/// have the arms of their outlets' tokens.
+#[test]
+fn a_message_the_build_cannot_list_into_a_stored_class_is_refused() {
+    stored_classes();
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let text = "#X obj 0 0 loadbang;\n#X msg 0 0 3;\n#X msg 0 0 tone\\$1;\n#X obj 0 0 hot;\n#X obj 0 0 print a;\n\
+                    #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n";
+        let e = queue(&pt(text, mode)).map(|_| ()).unwrap_err();
+        assert!(
+            e.text().contains("`hot`") && e.text().contains(PD_EXT_STORED_REFUSAL),
+            "{:?}: {}",
+            mode,
+            e
+        );
+        let e = queue(&pt(&hot_patch("hotplain", "foo x 1", "3"), mode))
+            .map(|_| ())
+            .unwrap_err();
+        assert!(e.text().contains(PD_EXT_MSG_REFUSAL), "{:?}: {}", mode, e);
+        let q = queue(&pt(&hot_patch("hotplain", "2", "3"), mode)).expect("lowers");
+        for arms in outlet_arms(&q, 0) {
+            assert_eq!(arms, vec![(None, 1, Vec::new())], "{:?}", mode);
+        }
+    }
+}
+
+/// An outlet of a `stored` class takes 64 distinct messages, the float 0 of a fresh inlet among them, and one more is
+/// refused by name.
+#[test]
+fn a_stored_class_takes_64_distinct_messages_and_refuses_one_more() {
+    stored_classes();
+    let names = |k: usize| {
+        let v: Vec<String> = (0..k).map(|i| format!("n{}", i)).collect();
+        v.join(" \\, ")
+    };
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let q = queue(&pt(
+            &hot_patch("hot", &names(EXT_ECHO_ARMS_MAX - 1), "3"),
+            mode,
+        ))
+        .unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
+        assert!(outlet_arms(&q, 0)
+            .iter()
+            .all(|a| a.len() == EXT_ECHO_ARMS_MAX));
+        let e = queue(&pt(&hot_patch("hot", &names(EXT_ECHO_ARMS_MAX), "3"), mode))
+            .map(|_| ())
+            .unwrap_err();
+        assert!(
+            e.text().contains("`hot`") && e.text().contains(PD_EXT_ECHO_REFUSAL),
+            "{:?}: {}",
+            mode,
+            e
+        );
+    }
+}
+
+/// `limit` sends a call's own message or nothing, so a method call has the arm of its message alone; its clock sends
+/// what the box kept, so the clock's firing has an arm for each message into the box, a bang among them.
+#[test]
+fn a_class_that_keeps_for_its_clock_has_the_union_on_the_clock_alone() {
+    stored_classes();
+    let text = "#X obj 0 0 loadbang;\n#X msg 0 0 1 \\, foo x \\, bang;\n#X obj 0 0 limit 100;\n#X obj 0 0 print l;\n\
+                #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
+    let sel = |arms: &[ArmRow]| -> Vec<Option<String>> {
+        let mut v: Vec<_> = arms.iter().map(|a| a.0.clone()).collect();
+        v.sort();
+        v
+    };
+    let some = |s: &str| Some(s.to_string());
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let q = queue(&pt(text, mode)).unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
+        let mut calls = 0;
+        for (method, arms) in q
+            .targets
+            .iter()
+            .flat_map(|t| &t.body)
+            .filter_map(|s| match s {
+                QStmt::ExtCall { method, arms, .. } => Some((*method, arms)),
+                _ => None,
+            })
+        {
+            let arms: Vec<_> = arms
+                .iter()
+                .map(|a| (arm_sel(a).map(str::to_string), a.nfloats, a.syms.clone()))
+                .collect();
+            calls += 1;
+            let want = match method {
+                0 => vec![some("bang")],
+                1 => vec![None],
+                4 => vec![some("foo")],
+                _ => vec![some("bang"), some("float"), some("foo")],
+            };
+            assert_eq!(sel(&arms), want, "{:?}: method {}", mode, method);
+        }
+        assert_eq!(calls, 4, "{:?}: three calls and the clock's firing", mode);
     }
 }
 

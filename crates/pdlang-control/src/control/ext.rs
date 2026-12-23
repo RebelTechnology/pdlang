@@ -4172,13 +4172,6 @@ impl Stored {
             Some(m) => m.iter().find(|(o, _)| *o == outlet).map(|(_, i)| *i),
         }
     }
-
-    /// Does an outlet send what `inlet` keeps?
-    pub fn keeps(&self, inlet: usize) -> bool {
-        self.map
-            .as_ref()
-            .is_none_or(|m| m.iter().any(|(_, i)| *i == inlet))
-    }
 }
 
 /// Parse the `stored` value ([`Stored`]) of the class `cls`, its `outshapes`, `letshapes` and `echoparts` read. The

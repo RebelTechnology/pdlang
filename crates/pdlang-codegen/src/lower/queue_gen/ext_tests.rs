@@ -603,6 +603,93 @@ fn brk_patch(class: &str, msg: &str) -> String {
     )
 }
 
+/// ELSE's `hot` (format 20: it keeps the last message of each inlet, and every call sends them), and `hoq`, the same
+/// class without those lines, each registered once per process.
+fn hot_classes() {
+    static DONE: Once = Once::new();
+    let text = |format: u32, class: &str, lines: &str| {
+        format!(
+            "format             {format}\nclass              {class}\nsetup              {class}_setup\n\
+             library            test\npd                 0.56-5 f009fd8d  extrt 1\n\
+             creation           A_DEFFLOAT\ninlets             c c\noutlets            c:list1 c:list1\n\
+             methods            list anything set(g)\nsize               80\nheap_ctor          const 4352\n\
+             heap_msg           0\nclocks             0\nalloc_in_perform   no\nemits_from_perform no\n\
+             variadic           none\nproxy_inlets       1=_hot_proxy:list,anything,set(g)\n\
+             sends              list=0:1,1:1 anything=0:1,1:1 set=none 1:list=0:1,1:1 1:anything=0:1,1:1 1:set=none\n\
+             {lines}"
+        )
+    };
+    DONE.call_once(|| {
+        let lines =
+            "symatoms           list=* anything=* set=*\nstored             call *=* set zero\n";
+        register("hot", &text(20, "hot", lines));
+        register("hoq", &text(1, "hoq", ""));
+    });
+}
+
+/// `msg` from a loadbang into the left inlet of `[<class>]`, its left outlet into a `print`.
+fn hot_patch(class: &str, msg: &str) -> String {
+    format!(
+        "#N canvas 0 0 450 300 12;\n#X obj 0 0 loadbang;\n#X msg 0 30 {};\n#X obj 0 60 {};\n#X obj 0 90 print h;\n\
+         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+        msg, class
+    )
+}
+
+/// A box of a `stored` class with messages of names has an arm of the hook for each message its inlet can keep, on
+/// every call, matched by selector and names on the atom hook: a call of `2` may send the `foo x` an earlier call
+/// kept. A box whose messages are all floats runs on the float hook, its arms matched by count, and with one float
+/// alone its module is the one of the class without the line, but for the class's name.
+#[test]
+fn an_arm_per_kept_message_and_floats_alone_as_without_the_line() {
+    hot_classes();
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let mixed = ir(&hot_patch("hot", "foo x \\, 2"), mode);
+        assert_eq!(
+            mixed.matches("call i32 @pdlang_ext_call_a(").count(),
+            2,
+            "{:?}\n{}",
+            mode,
+            mixed
+        );
+        assert!(
+            !mixed.contains("@pdlang_ext_call_f("),
+            "{:?}\n{}",
+            mode,
+            mixed
+        );
+        for hook in ["pdlang_q_xo0", "pdlang_q_xo1"] {
+            let f = body(&mixed, hook);
+            let sels = selector_bytes(f);
+            assert!(
+                sels.contains("foo\0") && sels.contains("float\0") && sels.len() == 10,
+                "{:?} {}: {:?}",
+                mode,
+                hook,
+                sels
+            );
+            assert_eq!(name_bytes(f), "x\0", "{:?} {}", mode, hook);
+        }
+        let floats = ir(&hot_patch("hot", "1 \\, 2 3"), mode);
+        assert_eq!(
+            floats.matches("call i32 @pdlang_ext_call_f(").count(),
+            2,
+            "{:?}\n{}",
+            mode,
+            floats
+        );
+        assert!(
+            !floats.contains("pdlang_ext_call_a"),
+            "{:?}\n{}",
+            mode,
+            floats
+        );
+        let one = ir(&hot_patch("hot", "5"), mode);
+        let plain = ir(&hot_patch("hoq", "5"), mode);
+        assert_eq!(one, plain.replace("hoq", "hot"), "{:?}", mode);
+    }
+}
+
 /// The outlet of parts of break's call `-a 1 2 -b x 3 -c` has the ten arms of its parts on the one atom hook, each its
 /// selector's bytes and then its names' compared inline, with no search of the symbol table and no libc call. A float
 /// call's module is the one of the class without the lines, on the float hook, but for the class's name.

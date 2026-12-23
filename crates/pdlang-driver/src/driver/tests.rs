@@ -2937,6 +2937,54 @@ fn the_header_declares_the_call_entry_of_a_call_with_a_shape_arm() {
     assert!(h.contains("float2bits_setup("), "{}", h);
 }
 
+/// The clock of a class that sends from it a message it kept (the `stored` line) fires through
+/// `pdlang_ext_clock_fire_a` when a message of the box holds a name, and the header declares that entry with the
+/// runtime's prototype; with messages of floats alone the clock keeps `pdlang_ext_clock_fire_f`.
+#[test]
+fn the_header_declares_the_clock_entry_of_a_kept_message_with_a_name() {
+    let d = Dir::new("header_ext_clock_a");
+    d.write(
+        "limit.desc",
+        "format             20\nclass              limit\nsetup              limit_setup\n\
+         library            test\npd                 0.56-5 f009fd8d  extrt 1\ncreation           A_DEFFLOAT A_DEFFLOAT\n\
+         inlets             c c:float\noutlets            c:anything\nmethods            bang float symbol list anything\n\
+         size               128\nheap_ctor          const 528\nheap_msg           1024\nclocks             1\n\
+         alloc_in_perform   no\nemits_from_perform no\nvariadic           none\n\
+         sends              bang=0:1 float=0:1 symbol=0:1 list=0:1 anything=0:1\n\
+         symatoms           symbol=0 list=* anything=*\nstored             clock 0=0 bang\n",
+    );
+    let header = |msg: &str| {
+        let text = format!(
+            "#N canvas 0 50 450 300 12;\n#X obj 30 30 loadbang;\n#X msg 30 70 {};\n#X obj 30 110 limit 100;\n\
+             #X obj 30 150 print l;\n#X obj 30 190 osc~ 440;\n#X obj 30 230 dac~;\n#X connect 0 0 1 0;\n\
+             #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 4 0 5 0;\n",
+            msg
+        );
+        let pd = d.write("p.pd", &text);
+        let (rc, _, err) = drive(&[
+            "-c",
+            "-fcompat=libpd",
+            "-emit-header",
+            &format!("--ext-path={}", d.p("")),
+            &pd,
+            "-o",
+            &d.p("p.o"),
+        ]);
+        assert_eq!(rc, 0, "{}", err);
+        std::fs::read_to_string(d.p("p.h")).unwrap()
+    };
+    let named = header("1 \\, foo 2");
+    assert!(
+        named.contains("int pdlang_ext_clock_fire_a(void *block, void *ud, void (*outa)(void *ud, int inst, int outlet, int mode, const char *sel, int argc, const float *argv, const char *const *syms), void (*post)(void *ud, int level, const char *line), int inst, int n);"),
+        "{}",
+        named
+    );
+    assert!(!named.contains("pdlang_ext_clock_fire_f("), "{}", named);
+    let floats = header("1 \\, 2 3");
+    assert!(floats.contains("pdlang_ext_clock_fire_f("), "{}", floats);
+    assert!(!floats.contains("pdlang_ext_clock_fire_a"), "{}", floats);
+}
+
 /// A message with constant table names into `pique` is called through `pdlang_ext_call_fs`, which the header declares
 /// with the runtime's prototype; the patch has no float-only call, so it imports no `pdlang_ext_call_f`.
 #[test]

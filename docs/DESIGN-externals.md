@@ -809,7 +809,7 @@ build's start on its static state, one heap the instances share), `heap` (the ne
 kinds the caller compiled against: a difference leaves the instance inert, every later call a no-op and its outputs zero,
 counted by `failed`; `inert` asks), `dsp`, `perform` / `perform_f` (`perform` with the outlet hook of `call_f`), `method_index`, `call` / `call_f` (a method with float arguments and the
 hooks of that one call), `send` (a message to an inlet by selector), `set_systime`, `clock_pending`, `clock_take`,
-`clock_fire` / `clock_fire_f`, `run_clocks`, and, compiled with `-DEXTRT_DESCRIBE`, `describe` (the introspection the
+`clock_fire` / `clock_fire_f` / `clock_fire_a`, `run_clocks`, and, compiled with `-DEXTRT_DESCRIBE`, `describe` (the introspection the
 generator reads). A `frame` (a `jmp_buf`, the mode `SETUP` / `INIT` / `METHOD` / `PERFORM`, the instance) is pushed by each
 call into the external and popped on return (re-entrancy is refused at build time, 1.2). An allocation the heap cannot serve
 leaves the call by `longjmp` with one post naming the class (`heap full (N bytes requested)`, then `message dropped` in a
@@ -3305,10 +3305,9 @@ row, `EXTRT_ABI` 4.
 
    What stays refused after both: a run-time symbol into either class (the run-time symbol pool, DESIGN-symbols.md S6),
    a call needing more than 64 arms on an outlet, and the census's other echo classes (`delace`, `unmerge`,
-   `routeall`, `listspread`'s symbols, `changed`, `hot`, `routetype`), each lifted by its own manifest lines on A's `*`
+   `routeall`, `listspread`'s symbols, `changed`, `routetype`), each lifted by its own manifest lines on A's `*`
    and arms; `changed`, `robin` and `router` also need a float routed to `anything` under `float` (they have neither a
-   `float` nor a `list` method: `pd_defaultfloat`, m_class.c 338-352), a route beside B's that their own step adds;
-   `limit` waits for step 4.
+   `float` nor a `list` method: `pd_defaultfloat`, m_class.c 338-352), a route beside B's that their own step adds.
 4. *The clock and perform forms: `limit`.* `pdlang_ext_clock_fire_a` and `pdlang_ext_perform_a` in
    `externals/extrt/extrt.c`, `ext_clock_targets` (`control/ext_q.rs`) and the clock call in `lower/queue_gen/ext.rs`,
    `header.rs`, docs/STATE-ABI.md.
@@ -3347,6 +3346,31 @@ row, `EXTRT_ABI` 4.
    dropped or sent as another. Also refused, as before: a run-time symbol into the box, more than 64 distinct messages
    on an outlet or one of more than 64 atoms (`PD_EXT_ECHO_REFUSAL`), and a feedback path into the box. A pointer has no
    source in a patch pdlang builds: `class_addpointer` files no slot and `outlet_pointer` is dropped with the shape post.
+
+   **Step 5 built for `hot`.** As designed, with this change to the runtime: `hot`'s constructor makes its proxies
+   before its own object, so `pd_new` takes an object of a class with no constructor from the heap wherever it comes,
+   and the first of a class with one from the object pool, which the box's `size` counts (it took the first object of
+   any class). No other descriptor of either library moves. `hot`'s says `heap_ctor const 4352`, `letvalues arg0=<3`
+   with a `letshapes` row for each of 3 to 8 slots, `symatoms list=* anything=* set=*` and the `stored` line. The walk
+   (`QSim::kept_messages`, `control/ext_q.rs`) needs one hook in the sim: while it runs, `QSim::emit` records a message
+   instead of delivering it (`qsim.rs`). pdlang-else's rows `pel_hot_f`, `_mix`, `_run`, `_set`, `_bang`, `_kinds` (four
+   slots, every form of `set`, names) and `_src` (messages from `route`, `pack`, `list`, `spigot`, a send and a `;`
+   message) are exact and line-exact vs libpd running ELSE's C in both pd modes, `pel_hot_mix` also linked with the
+   library, for wasm32 and thumbv7em too. `pel_hot_refused_made` is refused with `PD_EXT_STORED_REFUSAL`: a name made
+   from a number (`tone$1`), even one a constant message gives, since the walk takes every float as a run-time value.
+
+   **Step 4 built for `limit`.** `pdlang_ext_clock_fire_a` fires a clock on the atom hook when an arm of it has a
+   selector; a clock whose messages are floats and float lists alone keeps `pdlang_ext_clock_fire_f`. The rows
+   `pel_lim_f`, `_mix`, `_run` and `_kinds` (names, lists, `set 5`, its time changed) are exact and line-exact in both
+   pd modes, and `pel_c_limit` and `pel_hp_limit_quiet` pass unchanged. `limit 100 1`, whose second outlet sends the
+   messages it ignores, stays refused for its lets (`variadic table`): its two outlets would each need an entry of the
+   `stored` map of that shape alone, which the line, one for the class, does not give.
+
+   What is left of the two steps: `pdlang_ext_perform_a` (no class of either library keeps a message and sends it from
+   `perform`), and `routetype`, which the generator now describes, by a count of its creation words, but does not
+   describe right: each word makes an outlet of one type (`f`, `b`, `s`, `l`, `a`), which sends the messages of that
+   type alone, and the last outlet the rest. Its descriptor would need a line that maps a creation word to its outlet's
+   kind and to the method whose message that outlet echoes, and arms that echo the call's own message on that outlet.
 
 ## 3. Deviations and constraints
 
