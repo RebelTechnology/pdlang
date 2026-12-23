@@ -3366,6 +3366,15 @@ row, `EXTRT_ABI` 4.
    messages it ignores, stays refused for its lets (`variadic table`): its two outlets would each need an entry of the
    `stored` map of that shape alone, which the line, one for the class, does not give.
 
+   Both steps: `else-ext` has 1,408 rows and 2,618 checks (1,381 and 2,566 before), `cyclone-ext` at its pin 1,556 and
+   3,086, as before. Unit tests: the line's parse, format and refusals (`ext_tests.rs`); each inlet's arms and what the
+   reference machine sends, a message outside the set refused, a class without the line as before, 64 messages built
+   and 65 refused, the union on `limit`'s clock alone (`ext_q_tests.rs`); the arms' IR, a float-only box's as without
+   the line (`queue_gen/ext_tests.rs`); the clock entry in the header (`driver/tests.rs`); the generator's line for
+   three synthetic classes (`test_ext_descgen.py`); a pointer method, a proxy made first and the clock's atom hook
+   (`externals/test_extrt_callsel.c`). The release irdiffs vs the base, default rows, are `differing=0` in hvcc, libpd
+   and pdlang mode (4,817, 6,371 and 6,331 comparisons).
+
    What is left of the two steps: `pdlang_ext_perform_a` (no class of either library keeps a message and sends it from
    `perform`), and `routetype`, which the generator now describes, by a count of its creation words, but does not
    describe right: each word makes an outlet of one type (`f`, `b`, `s`, `l`, `a`), which sends the messages of that
