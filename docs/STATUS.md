@@ -540,8 +540,10 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | That list into `unmerge` or `slice` with its group-size or count inlet connected, or past the outlet hook's 64 floats | refused |
 | A C external's messages under selectors of its own C, of an `outshapes` entry (ELSE's `float2bits`: `list` of 32 bits; `mantissa`, `exponent`, `sign` after `split`): an arm per shape matching its selector, through `pdlang_ext_call_a` (pd modes) | PASS |
 | ELSE's `factor` (float or list of 1 to 24) and `listspread` (bang / float per outlet, each `letshapes` row's own): shape arms (pd modes) | PASS |
-| A constant name in a list into ELSE's `delace`, `unmerge` or `listspread`: it leaves from the outlet that sends its atom (pd modes) | PASS |
-| A constant name into ELSE's `routeall`, or a name made at run time into any of the four | refused |
+| A constant name in a list into ELSE's `delace`, `unmerge`, `slice` or `listspread`: it leaves from the outlet that sends its atom (pd modes) | PASS |
+| A message into ELSE's `routeall` with no creation argument or one (float or name), constant names in it: sent on whole from the outlet its C picks (pd modes) | PASS |
+| `routeall` with two or more creation arguments, or a name made at run time into any of the five | refused |
+| A word a C external has no method for, with constant names after it: Pd's `no method for` post (pd modes) | PASS |
 | ELSE's `symbol2any` of a plain constant name: the name sent on as its selector (`outshapes` `(s)`), found in the sorted symbol index (pd modes) | PASS |
 | A message a C external keeps and sends later (`stored`: ELSE's `hot`, `limit`): an arm per message the box can get (pd modes) | PASS |
 | A message into such a box whose name is made from a number (`tone$1`), or more than 64 distinct messages into one inlet | refused |

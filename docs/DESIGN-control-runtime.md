@@ -6016,7 +6016,7 @@ S4. Each is one change of its own; the rows are a new `tests/patches/msgloop/` f
   parameter of its `Reentrant`, one more carried local of its `Loop`, 0 on the first run (or the enclosing header's
   value), and each re-entry passes it grown by the outlet calls on its path (3 a step in `pmsgloop_deep`). Each
   outlet call generated inside such a body, and after it in the same event, is an `If` on Pd's `overflow` cell (a
-  plain cell, `STK_OVF_NODE`) and, inside, on `sd + calls >= 1000`: the failing arm sets `overflow` and prints
+  plain cell, `QSim::ovf`) and, inside, on `sd + calls >= 1000`: the failing arm sets `overflow` and prints
   Pd's `error: stack overflow`, the other delivers; the event's first emit clears `overflow` when it returns. So the
   failing call falls where Pd's does, every later outlet call of the event posts once, and deliveries already
   under way in an outlet's connection loop still happen. No new statement: `Let`, `Store`, `If` and `Print`, which
