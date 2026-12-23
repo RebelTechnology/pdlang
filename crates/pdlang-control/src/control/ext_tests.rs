@@ -1074,15 +1074,15 @@ fn a_format_value_that_is_not_a_positive_integer_is_refused() {
 #[test]
 fn a_newer_format_is_refused_before_any_key_check() {
     for (v, shown) in [
-        ("24", "24"),
-        ("0024", "0024"),
+        ("25", "25"),
+        ("0025", "0025"),
         ("99999999999999999999", "99999999999999999999"),
     ] {
         let text = format!("frobnicate 1\n{}format {}\n", text_of("pfxavg~"), v);
         assert_eq!(
             parse_descriptor(&text).unwrap_err().text(),
             format!(
-                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (23): a newer pdlang \
+                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (24): a newer pdlang \
                  reads it",
                 shown
             )
@@ -2526,7 +2526,8 @@ fn proxy_inlets_name_their_class_methods_and_sends() {
 fn a_variadic_table_is_parsed_row_by_row() {
     let c = class("pfxpak");
     let l = |s: &str| Let::Control(Some(s.to_string()));
-    let rows: Vec<(Vec<Arg>, usize, Vec<Let>)> = c
+    let f = RowAtom::Float;
+    let rows: Vec<(Vec<RowAtom>, usize, Vec<Let>)> = c
         .table
         .iter()
         .map(|r| (r.args.clone(), r.inlets.len(), r.outlets.clone()))
@@ -2535,8 +2536,8 @@ fn a_variadic_table_is_parsed_row_by_row() {
         rows,
         vec![
             (vec![], 2, vec![l("list2")]),
-            (vec![num(1.0), num(2.0)], 2, vec![l("list2")]),
-            (vec![num(1.0), num(2.0), num(3.0)], 3, vec![l("list")]),
+            (vec![f, f], 2, vec![l("list2")]),
+            (vec![f, f, f], 3, vec![l("list")]),
         ]
     );
     assert!(c
@@ -2661,6 +2662,123 @@ fn a_malformed_variadic_table_is_refused() {
         "{}",
         e
     );
+}
+
+const PFXPAK_ROW: &str = "[* * *] in c c c out c:list3 heap 240 proxies 0=pfxpak-inlet:bang,float \
+                          1=pfxpak-inlet:bang,float 2=pfxpak-inlet:bang,float sends 0:bang=0:1 0:float=0:1 \
+                          1:bang=0:1 1:float=none 2:bang=0:1 2:float=none";
+
+/// `pfxpak` with the table rows `rows` after its first, under the line `format <fmt>`.
+fn pfxpak_rows(fmt: u32, rows: &str) -> Result<ExtClass, Diag> {
+    parse_descriptor(&format!(
+        "format             {}\n{}",
+        fmt,
+        with_line(
+            &text_of("pfxpak"),
+            "variadic",
+            &format!("variadic           table [-] in c c out c:list2 ; {}", rows),
+        )
+    ))
+}
+
+/// A table row with parts builds a box of its own lets, with the heap, the proxies and the sends of the row; a `*` atom
+/// takes a float and a symbol, a digit a float only, and a row without parts keeps the class's own numbers.
+#[test]
+fn a_table_row_with_parts_gives_a_box_its_lets_heap_and_proxies() {
+    let c = pfxpak_rows(24, &format!("[1 2] in c c out c:list2 ; {}", PFXPAK_ROW)).expect("parses");
+    assert_eq!(c.table[2].args, vec![RowAtom::Any; 3]);
+    assert!(c.table[0].lets.is_none() && c.table[1].lets.is_none());
+    for args in [
+        [num(1.0), num(2.0), num(3.0)],
+        [sym("a"), sym("b"), sym("c")],
+        [num(1.0), sym("b"), num(-2.5)],
+    ] {
+        assert_eq!(c.check_shape(&args), Ok(()));
+        let b = c.box_lets(&args);
+        assert_eq!((b.inlets.len(), b.outlets.len()), (3, 1));
+        assert_eq!(b.outlets[0].list_len(), Some(3));
+        assert_eq!(b.proxies.len(), 3);
+        assert_eq!(c.heap_ctor_bytes(&args), Ok(240));
+        assert!(c.proxy(InletIdx::new(2), &args).is_some());
+    }
+    let two = [num(1.0), num(2.0)];
+    assert_eq!(c.box_lets(&two).inlets.len(), 2);
+    assert_eq!(c.heap_ctor_bytes(&two), Ok(160));
+    assert!(c.proxy(InletIdx::new(2), &two).is_none());
+    assert!(c.check_shape(&[sym("a"), num(2.0)]).is_err());
+    assert_eq!(
+        c.check_shape(&[num(1.0), num(2.0), num(3.0), num(4.0)])
+            .map_err(Diag::into_text),
+        Err(
+            "creation arguments (4) are not covered by the descriptor of `pfxpak`: its `variadic` table has rows of 0, \
+             2, 3 argument(s), and an instance no row matches is not lowered in libpd / pdlang mode"
+                .to_string()
+        )
+    );
+}
+
+/// The reader refuses a row's parts or a `*` below format 24, two rows one box would match, parts on a row of the
+/// class's own lets, and a row whose parts are missing, malformed or of another kind of class.
+#[test]
+fn a_malformed_table_row_with_parts_is_refused() {
+    let bad = |fmt: u32, rows: &str| {
+        pfxpak_rows(fmt, rows)
+            .expect_err("refused")
+            .text()
+            .to_string()
+    };
+    for rows in [
+        PFXPAK_ROW.to_string(),
+        PFXPAK_ROW.replace("* * *", "1 2 3"),
+        "[* *] in c c out c:list2".to_string(),
+    ] {
+        let e = bad(23, &rows);
+        assert!(
+            e.contains("is of format 24, and the descriptor declares format 23"),
+            "{}",
+            e
+        );
+    }
+    let e = bad(24, &format!("{} ; [1 2 3] in c c c out c:list", PFXPAK_ROW));
+    assert!(e.contains("two rows take 3 creation argument(s)"), "{}", e);
+    for (from, to, want) in [
+        (
+            "in c c c out c:list3",
+            "in c c out c:list2",
+            "its lets are the `inlets` / `outlets` lines'",
+        ),
+        ("heap 240 ", "", "has no `heap`"),
+        (
+            "heap 240",
+            "heap -1",
+            "`heap -1`: `-1` is not a non-negative integer",
+        ),
+        (
+            "in c c c out c:list3",
+            "in s c c out c:list3",
+            "its lets make a",
+        ),
+        (
+            "c:list3 heap",
+            "c:list0 heap",
+            "malformed list outlet `c:list0`",
+        ),
+        ("2:bang=0:1 2:float=none", "2:bang=0:1", "`sends`:"),
+        ("2:bang=0:1", "2:bang=1:1", "`sends`:"),
+    ] {
+        let row = PFXPAK_ROW.replace(from, to);
+        assert_ne!(row, PFXPAK_ROW, "{}", from);
+        let e = bad(24, &row);
+        // proxies past the row's inlets are refused before its lets are compared
+        let row_error =
+            e.contains(want) || (to == "in c c out c:list2" && e.contains("`proxies`:"));
+        assert!(row_error, "{} -> {}: {}", from, to, e);
+    }
+    let e = bad(
+        24,
+        "[1 2] in c c out c:list2 heap 160 proxies 0=pfxpak-inlet:bang 1=pfxpak-inlet:bang sends 0:bang=0:1 1:bang=0:1",
+    );
+    assert!(e.contains("whose heap is the class's"), "{}", e);
 }
 
 #[test]

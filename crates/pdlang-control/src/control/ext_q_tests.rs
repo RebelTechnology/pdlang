@@ -2106,6 +2106,75 @@ fn a_variadic_table_instance_lowers_only_on_a_row_of_the_descriptors_lets() {
     }
 }
 
+/// `pfxrow`, a class of `pfxpak`'s shape whose boxes of one and of three creation atoms, floats or names, have the lets of
+/// a table row, registered from a directory of its own (once per process).
+fn row_class() {
+    static DONE: std::sync::Once = std::sync::Once::new();
+    DONE.call_once(|| {
+        let text = std::fs::read_to_string(format!("{}/pfxpak.desc", FIXTURES)).expect("pfxpak");
+        let row = |n: usize, heap: u32| {
+            let each = |f: &dyn Fn(usize) -> String| (0..n).map(f).collect::<Vec<_>>().join(" ");
+            format!(
+                "[{}] in {} out c:list{} heap {} proxies {} sends {}",
+                each(&|_| "*".to_string()),
+                each(&|_| "c".to_string()),
+                n,
+                heap,
+                each(&|k| format!("{}=pfxrow-inlet:float,list", k)),
+                each(&|k| format!("{}:float=0:1 {}:list=0:1", k, k)),
+            )
+        };
+        let t = text.replace("pfxpak", "pfxrow").replace(
+            "[1 2 3] in c c c out c:list\n",
+            &format!("{} ; {}\n", row(1, 80), row(3, 240)),
+        );
+        assert!(t.contains("heap 240"));
+        let d = std::env::temp_dir().join(format!("pdlang_ext_q_row_{}", std::process::id()));
+        std::fs::create_dir_all(&d).expect("temp dir");
+        std::fs::write(
+            d.join("pfxrow.desc"),
+            format!("format             24\n{}", t),
+        )
+        .expect("write");
+        ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], &["pfxrow"]).expect("loads");
+    });
+}
+
+/// A box on a table row with parts lowers in both pd modes with the row's inlets, numbers and names alike: a message
+/// into its third inlet calls that inlet's proxy, one past the row's last inlet is refused, and a box of one inlet,
+/// which sends one atom whatever its proxy gets, takes a long list.
+#[test]
+fn a_box_of_a_table_row_with_parts_lowers_with_the_rows_lets() {
+    row_class();
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        for obj in ["pfxrow 1 2 3", "pfxrow a b c", "pfxrow a 2 c"] {
+            let q = queue(&pt(&rig_of(obj, "pfxrow", "3", InletIdx::new(2)), mode))
+                .unwrap_or_else(|e| panic!("{}: {}", obj, e));
+            assert_eq!(
+                ext_calls_of(&q),
+                vec![(super::proxy_method(InletIdx::new(2), 1), vec![0])],
+                "{}",
+                obj
+            );
+        }
+        let q = queue(&pt(
+            &rig_of("pfxrow 5", "pfxrow", "7 8 9", InletIdx::new(0)),
+            mode,
+        ))
+        .expect("lowers");
+        assert_eq!(ext_calls_of(&q).len(), 1);
+        let e = refusal(&pt(
+            &rig_of("pfxrow a b c d", "pfxrow", "3", InletIdx::new(0)),
+            mode,
+        ));
+        assert!(
+            e.contains("creation arguments (4) are not covered by the descriptor of `pfxrow`"),
+            "{}",
+            e
+        );
+    }
+}
+
 /// `osc~ 220 -> [box] -> dac~`, with `osc~ 3` into the box's inlet 1 when `sig2`, and `[loadbang] -> [msg(` into its
 /// inlet 0 when `msg` is given.
 fn multi_rig(bx: &str, sig2: bool, msg: Option<&str>) -> String {

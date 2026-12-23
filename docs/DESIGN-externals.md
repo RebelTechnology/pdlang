@@ -574,9 +574,9 @@ refuses a patch whose creation arguments are not a table row ("creation argument
 is handed (all of them for `A_GIMME`, else those up to the last creation type: Pd drops the rest), by their count and,
 position by position, float or symbol (`ExtClass::table_row`). The lowering builds a class with the lets of its `inlets` /
 `outlets` lines only (but for a box whose outlets its creation atoms choose by a rule the compiler holds, Pd's `fiddle~`, or
-its creation words by the descriptor's `words` line, Pd's `sigmund~`: `ExtClass::box_outlets`, docs/DESIGN-extra-fft.md 5),
-so an instance whose row has other lets is refused too, naming them and the lines' ("creation
-arguments (3) give `pak 1 2 3` the lets `in c c c out c:list` ...: a C external with lets other than its `inlets` / `outlets`
+its creation words by the descriptor's `words` line, Pd's `sigmund~`: `ExtClass::box_outlets`, docs/DESIGN-extra-fft.md 5,
+or for a box whose table row has parts of its own, below), so an instance whose row has other lets and no parts is
+refused too, naming them and the lines' ("creation arguments (3) give `pak 1 2 3` the lets `in c c c out c:list` ...: a C external with lets other than its `inlets` / `outlets`
 lines (`in c c out c:list2`) is not lowered in libpd / pdlang mode"); both are `ExtClass::check_shape`, called beside the
 creation check for every external box (`ext_boxes`, which the signal units' lowering also reads, and the queue's call of a
 box), reached or not. The generator measures what the lines describe at the vectors of the first one's shape: `sends` and the
@@ -585,6 +585,34 @@ past the two of the no-argument instance, where no one rule fits every vector); 
 lines' tokens, any other with its lets as created (a `c:list` outlet there carries no length, which the reader takes only in
 a row). The count forms (`outlets = arg0 + 1`) are still refused by the reader. None of the five is variadic; cyclone's `pak`
 is the first user (`[pak]` and `[pak 1 2]` lowered, `[pak 1 2 3]` refused).
+
+**A table row with parts, format 24.** A class its library's manifest lists under `tablelets` (`--tablelets` for one
+class) has, in each row of other lets than the lines', what else differs there, in the form of a `letshapes` row (2.11):
+
+    variadic table [-] in c c:float out c:list1 c:list1 ; [*] in ... ; [* *] in c c:float out c:list1 c:list1 c:list1 heap 48 sends list=0:1,1:1,2:1 ...
+
+`heap <bytes>` is on every such row and marks it, then come `scalars`, `proxies` and `sends` as far as the class has
+them (`outshapes` is read, and no generator writes it). `ExtClass::box_lets` gives a box of the row the row's lets and
+parts, so every reader of a `letshapes` box reads these too, `check_shape` builds it, and `ctor_heap` counts the row's
+heap. A row without parts keeps the meaning above. The atom `*` in a row's `[...]` is a float or a symbol
+(`RowAtom::Any`): `routeall a b`, `routeall 1 2` and `routeall a 2` are one row, where a row of each combination of kinds
+would be 2^n. The format moves since a reader of format 23 reads `heap` and what follows as outlet tokens and `*` as a symbol.
+
+The reader (`parse_table_parts`, which shares `parse_row_lets` with `letshapes`) refuses, naming the row, what it refuses
+in a `letshapes` row, and also: parts or a `*` in a descriptor of an earlier format; parts on a row of the lines' lets
+(the class's own lines give them); parts on a class with a `letvalues` or `words` line or a `CREATION_RULES` entry,
+which would be a second source of its lets; and two rows that one box would match, a `*` meeting either kind.
+
+The generator measures each vector at several values of the same kinds (`row_variants`: 1..n in every rotation, 100 at
+each atom in turn with 0 at the others, 0, -1, 2.5 and 100 at every atom, and names at each `*`), since a row claims its
+lets for all values. It writes the largest heap and counts, and refuses the class when the lets, the proxy inlets or the
+scalars differ between two values: the values set them, not the count, and that class needs `letvalues`. It refuses a
+class of a `sends` line with an outlet no probe sends from, whose entry would claim that nothing leaves there, and a class
+without a `list` method whose row has a `c:list1` outlet that sends more atoms than one. ELSE's `routeall`, `match~`,
+`chance` and `chance~` have rows of one to five arguments and `pack2` of one to eight; more are refused as not covered.
+`pack2 5` is a box of one proxy inlet that sends one atom whatever it gets, so the long-list refusal, which is for a class
+that sends the list it got, does not hold for it. `limit` stays without parts: `limit 100 1` has two outlets and `limit
+100 0` one, so its lets are its second argument's value's. Cyclone's `pak` is not listed.
 
 **Cross-check and refusal on mismatch** (proposal section 4, item 5), at four places: (a) the generator's libpd comparison
 (above); (b) **link time**: pdlang emits an undefined reference to `<setup>` and to the runtime's entry points, so a missing symbol
@@ -853,7 +881,7 @@ and gives each node its let shape. A descriptor class is consulted in `libpd` / 
 **The format.** A descriptor's optional `format <n>` line names the descriptor format it is written in; with no such line
 it is format 1, the format of every descriptor the generator writes without a `flags`, `heap_args`, `heap_sr`, `tables`,
 `close_sends`, `leaks`, `needs`, `heap_pow2`, `aliases`, `fft_points`, `words`, `heap_shape`, `letshapes`, `listsends`,
-`symatoms`, `outshapes`, `echoparts` or `stored` line. The compiler reads formats 1 to its newest (`FORMAT_MAX`, 23), and
+`symatoms`, `outshapes`, `echoparts` or `stored` line. The compiler reads formats 1 to its newest (`FORMAT_MAX`, 24), and
 pairs each key with the format that introduced it (`KEYS`, one table): format 2 added `flags`, format 3 `heap_args`,
 format 4 `heap_sr`, format 5 `tables`, format 6 `close_sends`, format 7 `leaks`, format 8 `needs`, format 9
 `heap_pow2` (and the `flags` line's `hangs` entry, which the parser refuses in a descriptor of an earlier format), format 10 `aliases`, `fft_points` and
@@ -864,7 +892,7 @@ format 4 `heap_sr`, format 5 `tables`, format 6 `close_sends`, format 7 `leaks`,
 `outshapes`, format 17 its given selector, format 18 a `symatoms` slot's `*`, format 19 `echoparts`, format 20 `stored`,
 format 21 `echoparts`' `*` and `whole` and the `stored bang` line, format 22 a `symatoms` `list` or `anything` slot
 beside a `listsends` rule that places the atoms, and format 23 an `echoparts` line beside a `listsends` entry of the
-`list` method.
+`list` method. Format 24 is 1.4's `variadic table` row with parts or a `*`.
 The `format` line is read first,
 wherever it stands: a value above the newest is refused before any other key is looked at, ``descriptor of `<class>`: key
 `format`: format <n> is newer than this pdlang reads (<newest>): a newer pdlang reads it``, so a descriptor written for a
@@ -1014,8 +1042,9 @@ at a value, `xfade~`, `rotate~`, `spread~`,
 `mtx~`, `select~`, `unmerge~`, `xgate2~`, `xselect2~`, `pan~`, `autofade~`, `autofade2~`, `delace`, `shift`, `unmerge`,
 `selector`, `robin`, `router`, `listspread`, and `xgate~` and `xselect~` (`arg0=<2` each: an outlet, or an inlet, per
 channel); the 6 whose argument count sets their lets (`chance~` and `chance`, an
-outlet per probability; `match~` and `routeall`, one per value and one more; `limit`, `pack2`) have vectors of 0 to 3
-atoms (`limit`'s two typed ones: 0 to 2), whose `variadic table` refuses a row of other lets and a count no row has.
+outlet per probability; `match~` and `routeall`, one per value and one more; `limit`, `pack2`) have a `variadic table`,
+which refuses a count no row has: the rows of the five other than `limit` have parts and build (1.4), and `limit`'s, of 0
+to 2 atoms, has none, so its row of other lets is refused.
 Only `select~` of these calls `signal_setmultiout` (its outlet takes the selected input's channels, one in pdlang's
 build); none needs a `multiout` line. `ext_descgen.py --survey --manifest M --desc-dir D` checks a library's
 descriptors against this: it creates each described class at 0 to 5 float creation atoms and at each value 1 to 4, 0,
@@ -2107,7 +2136,7 @@ each builds for a float (its first outlet sends it), against libpd running ELSE'
 
 **Lists: the classes.** `sends_the_list_it_got` holds for 20 classes of pdlang-else's committed descriptors (a `list`
 method and a `c:list1` outlet, at every value: the `letshapes` rows of `delace` and `unmerge` keep outlet 0
-`c:list1`, and `routeall`'s `variadic table` is not read by `box_lets`): `ceil`, `cents2ratio`, `delace`, `floor`,
+`c:list1`, and `routeall`'s table rows every outlet): `ceil`, `cents2ratio`, `delace`, `floor`,
 `fold`, `hz2rad`, `loop`, `op`, `quantizer`, `rad2hz`, `ratio2cents`, `rescale`, `rint`, `routeall`, `sign`, `sort`,
 `tanh`, `trunc`, `unmerge` and `wrap2`; and one of pdlang-cyclone's, `scale` (not measured here). A list of two or
 more floats into any of them is refused with `PD_EXT_LONG_LIST_REFUSAL`; a float, a bang and a list of one float
@@ -2304,9 +2333,8 @@ missing is the descriptor's word for what a list of L floats sends.
   L, so it builds: an arm of L floats on each of its outlets. A connected outlet's arm longer than the hook's buffer
   (`LIST_OUTLET_MAX`, 64 floats, clipped by the runtime) is refused with `PD_EXT_LIST_ARM_REFUSAL`, naming the
   class; an unconnected outlet's message goes nowhere, as in Pd. `ListRule::calls` takes the box's outlets from its
-  `variadic table` row when one matches its atoms (`routeall 1 2` has three, which `box_outlets` does not give);
-  such a box is still refused by its creation atoms (`check_shape`: the row's lets are not the lines'), before any
-  list. Unit tests in `control/ext_listsends_q_tests.rs` (declared from `ext_q.rs`). The `ext-outlet-shape`
+  `variadic table` row when one matches its atoms (`routeall 1 2` has three; its row has parts, so the box builds,
+  1.4). Unit tests in `control/ext_listsends_q_tests.rs` (declared from `ext_q.rs`). The `ext-outlet-shape`
   drop: a message from a connected outlet that matches no arm posts the same `pdlang: <class> outlet <n> emitted a
   message of an undeclared shape, dropped` line once per instance (`lower/queue_gen/ext.rs` `ext_out_fn`'s
   fall-through calls the runtime's `pdlang_ext_shape_drop`, which shares `posted_shape` with the non-float drop;
@@ -2326,8 +2354,8 @@ refused but dropped: the bang keeps the tokens' arms (one float), the list it se
 which the queue does not track across call sites, so no arm takes it: the drop posts (pdlang-else's
 `pel_ll_sort_drop`).
 `delace -z`: refused before any list, by `check_shape` (the symbol `-z` at the `letvalues` entry's atom 0,
-measured), and no census box has it. `routeall` at its `variadic table`'s values: refused by its
-creation atoms (4 census boxes), not by the list.
+measured), and no census box has it. `routeall` with more creation atoms than its `variadic table`'s longest row (five):
+refused by its creation atoms, not by the list.
 
 **What stays refused, and why.** A value above the grid's last integer (8): not measured, and the clips differ by
 class; the census has none. `mtx~` and `spread~` at any value outside their `letvalues` ranges: their two atoms'
@@ -2426,7 +2454,7 @@ list of 2) past it, part 3 fixed `quantizer`'s deviation measured above and part
       `resolve_ext_msg` of `[1 2 3(` into `unmerge 3` built and of `[0 3(` into `loop` refused with the long-list
       text; the arms of `unmerge 3` given 5 floats (outlet 3 two, outlets 2, 1, 0 one each, in that order) and the
       reference machine running them, of `delace 3` given 4 (outlet 2 one, outlets 1 and 0 two), of `routeall 1 2`
-      given 3 (`list_arm_shapes`: three floats on each of its three outlets; the box refused by its creation atoms)
+      given 3 (`list_arm_shapes`: three floats on each of its three outlets; a row without parts, whose box is refused)
       and of bare `routeall` given 3; `fold`'s empty list (one float); a connected inlet 1 refused with the new text,
       a float into the same box built; a 65-float arm on a connected outlet refused, 64 built, 65 on an unconnected
       one built with no arm. Rows (`pel_ll_*`, each exact, audio and trace, against libpd running ELSE's C in both pd
@@ -3518,8 +3546,11 @@ row, `EXTRT_ABI` 4.
    A creation atom that is a name builds by the descriptor's row of the vector `x`; a word no row spells has that row's
    lets, as one float has the row of `1`.
 
-   *What is refused.* A run-time symbol, as for the others. Two or more creation atoms: the `variadic table` gives three
-   or more outlets of `c:anything`, which 2.11 refuses for the creation atoms before any message.
+   *What is refused.* A run-time symbol, as for the others.
+
+   *Two to five creation atoms.* The `variadic table` has a row of each count with parts (1.4), every atom `*`, and
+   `echoparts * whole` counts the row's outlets, so each outlet has the arms above. Which atom picks an outlet stays the
+   C's. Rows `p392t_rta_2` to `_5`, `_mix` and `_index` of pdlang-else, exact and line-exact in both pd modes.
 
    Rows: `pel_rta_mix` (also linked with the library), `pel_rta_one`, `pel_rta_types`, `pel_rta_index`, `pel_rta_run`
    and `pel_rta_chain`, exact and line-exact vs libpd running ELSE's C in both pd modes, and `pel_rta_refused_runsym`.
