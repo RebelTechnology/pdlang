@@ -12,6 +12,8 @@
 # deviates from the default.
 EXT_LIB.p380a_click := 1
 EXT_LIB.p380k_two := 1
+EXT_LIB.p391b_npts := 1
+EXT_LIB.p391b_nsigs8 := 1
 
 # p380a: the default box (256 points, a hop of 128, 11 filters): seven hits, the first at 130.667 ms. Also linked with
 # externals/build.sh's library (EXT_LIB: its -extlib rows).
@@ -70,8 +72,7 @@ p380k_two-libpd p380k_two-pdlang: golden/libpd/p380k_two.out
 	exact $@ $^
 	trace $@ $^
 
-# p380l-o: the refused forms: `read` and `write` (a file), `learn 1` (a template a hit, a heap no cap bounds) and a
-# creation flag other than `-hop` / `-spew` (`-npts 512`, which moves the heap).
+# p380l-n: the refused messages: `read` and `write` (a file) and `learn 1` (a template a hit, a heap no cap bounds).
 p380l_read-libpd p380l_read-pdlang:
 	refused $@ $^ 'a `read` / `write` message reads or writes a file'
 
@@ -81,8 +82,10 @@ p380m_write-libpd p380m_write-pdlang:
 p380n_learn1-libpd p380n_learn1-pdlang:
 	refused $@ $^ 'a `learn` message grows `bonk~`'"'"'s heap at every hit'
 
-p380o_npts-libpd p380o_npts-pdlang:
-	refused $@ $^ 'has the flag `-npts` at creation argument 0: `bonk~` is built at its default shape'
+# p380o: `-npts 512` alone: an analysis twice the default's, at the default hop.
+p380o_npts-libpd p380o_npts-pdlang: golden/libpd/p380o_npts.out
+	exact $@ $^
+	trace $@ $^
 
 # p380p-q: the two uses of `bonk~` outside its help, each fed the click train in place of its input. p380p is Pd's
 # doc/7.stuff/tools/latency.pd chain (`bp~ 220 0.7`, two `rzero~ -1`, `*~ 0.15` into the box), its raw outlet into a
@@ -101,3 +104,57 @@ p380q_onset-libpd: golden/libpd/p380q_onset.out
 p380q_onset-pdlang: golden/libpd/p380q_onset.out
 	snr $@ $^ 199
 	trace $@ $^
+
+# p391b: the creation flags. Each patch feeds the click train into every signal inlet (inlet k at 1 / (k + 1) of its
+# level), prints every raw list (`R0`, `R1`, ...) and the cooked one (`HIT`), and sends the box a loadbang `print`; the
+# posts of the constructor are in the trace.
+# `-npts 512 -hop 128 -nfilters 20`: the constructor posts `only using 15 filters (ran past Nyquist)`, and the last five
+# values of each raw list are 0. Also linked with externals/build.sh's library (EXT_LIB).
+p391b_npts-libpd p391b_npts-pdlang: golden/libpd/p391b_npts.out
+	exact $@ $^
+	trace $@ $^
+
+# `-nsigs 2` and `-nsigs 8` (also EXT_LIB): a signal inlet and a raw outlet per input, the last input's list first.
+p391b_nsigs-libpd p391b_nsigs-pdlang: golden/libpd/p391b_nsigs.out
+	exact $@ $^
+	trace $@ $^
+
+p391b_nsigs8-libpd p391b_nsigs8-pdlang: golden/libpd/p391b_nsigs8.out
+	exact $@ $^
+	trace $@ $^
+
+# `-nfilters 64`: raw lists of 64 atoms, the most an outlet message holds.
+p391b_nf64-libpd p391b_nf64-pdlang: golden/libpd/p391b_nf64.out
+	exact $@ $^
+	trace $@ $^
+
+# Every flag but `-spew` together.
+p391b_all-libpd p391b_all-pdlang: golden/libpd/p391b_all.out
+	exact $@ $^
+	trace $@ $^
+
+# The old form `bonk~ 128 2`: the hop, then the signal inputs.
+p391b_old-libpd p391b_old-pdlang: golden/libpd/p391b_old.out
+	exact $@ $^
+	trace $@ $^
+
+# The values the constructor clips (`-nsigs 12 -halftones 0 -overlap 0 -firstbin 0`), and a repeated flag, whose last
+# value counts, beside a fraction, which is truncated (`-nsigs 3 -nsigs 1 -nfilters 11.9`).
+p391b_clip-libpd p391b_clip-pdlang: golden/libpd/p391b_clip.out
+	exact $@ $^
+	trace $@ $^
+
+p391b_dup-libpd p391b_dup-pdlang: golden/libpd/p391b_dup.out
+	exact $@ $^
+	trace $@ $^
+
+# The refused values: a raw list past 64 atoms, an analysis below 64 points (`-npts $1` in a patch with no argument is
+# `-npts 0`, on which Pd does not return) and a negative hop (on which the class's C, run by itself, does not either).
+p391b_nf65-libpd p391b_nf65-pdlang:
+	refused $@ $^ 'asks for 65 filters (`-nfilters`), and `bonk~` is built with 1 to 64'
+
+p391b_dollar-libpd p391b_dollar-pdlang:
+	refused $@ $^ 'asks for an analysis of 0 points (`-npts`), and `bonk~` is built from 64 points on'
+
+p391b_neghop-libpd p391b_neghop-pdlang:
+	refused $@ $^ 'asks for a hop of -8 samples, and with a negative hop `bonk~` writes past its input buffer'

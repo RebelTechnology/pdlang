@@ -17,7 +17,7 @@ host blocks at 48 kHz, 94 blocks), whose traces are quoted.
 
 | Class | Decision | Why |
 |---|---|---|
-| `bonk~` | **built**, libpd and pdlang modes, as a signal unit with two list outlets (section 3, steps B1-B4) | its analysis, `bang`, `print` and every threshold method run on the ABI; only `read` / `write` reach files and `learn` grows the heap at each hit, and those stay refused by name |
+| `bonk~` | **built**, libpd and pdlang modes, as a signal unit with a raw list outlet per signal input and the cooked one, every creation flag included (section 4, steps B1-B4) | its analysis, `bang`, `print` and every threshold method run on the ABI; only `read` / `write` reach files and `learn` grows the heap at each hit, and those stay refused by name |
 | `pique` | **built after the run-time table names** (section 4, steps P1-P3) | a control class whose one analysis, the `list` method, reads two tables the message names; the runtime already has the table calls, but a table named by a message is not built (docs/DESIGN-extrt-tables.md E-T4) |
 | `stdout` | **excluded** (section 5) | it writes the host process's standard output (`printf`, `fwrite`, `putc`, `fflush` on `stdout`) and reads Pd's start-up flags (`pd_extraflags`); a compiled patch owns no stream of its host |
 | `pd~` | **excluded** (section 6) | it forks and runs a second Pd process (`fork`, `execv`, `pipe`, `waitpid`) and exchanges its audio and messages over pipes |
@@ -175,9 +175,8 @@ outlets printed; one second):
   bit for bit the image's libpd `qrsqrt` (built `-O3 -ffast-math`) on 82,950 inputs (every 2^-10 mantissa step of
   the exponents -40..40, zeros, a negative, the extremes, infinity), both with Pd's tables and with none; 204 bytes of
   thumbv7em `.text`, no `.bss` (the arm runtime's `.bss` is held below 2,048 bytes).
-- **Flags.** The first build takes the shapes the census uses: no creation argument, plus `-hop` and `-spew`, which
-  move neither the lets nor the heap (measured). Every other flag, and the old two-float form, is refused by name until
-  B3 measures it.
+- **Flags.** `-hop` and `-spew` move neither the lets nor the heap (measured); the others move one or both, by a rule
+  over all of them at once that the descriptor's lines do not write. The compiler holds that rule (B3).
 - **`debug 1`** posts from the perform routine (`attack: growth = ...`, line 732) and from the clock: a console post
   from perform, which the generator's probes (`debug 0`) did not reach. Measured in B2's row: the host's print hook
   takes it, one tick earlier than Pd posts it (B2).
@@ -202,9 +201,18 @@ the 64-bit pointers).
 
 ### 4.5 What stays refused
 
-`read`, `write` (files), `learn` with anything but a constant 0 (an unbounded heap), and, until B3, every creation
-flag but `-hop` and `-spew`; after B3, `-nfilters` past 64 (an outlet list past 64 atoms) and a flag whose value the
-compiler does not see.
+`read`, `write` (files), `learn` with anything but a constant 0 (an unbounded heap), and these creation atoms, each by
+name:
+
+- `-nfilters` past 64: the raw list has an atom a filter, and one outlet message holds 64.
+- `-nfilters` below 1 and `-npts` below 64. `bonk_new` checks both, but stores its defaults in fields `bonk_donew` then
+  overwrites with the values as given (read in the source). `-npts $1` in a patch with no argument is `-npts 0`: Pd did
+  not return from it within 300 s.
+- A negative hop (`-hop -8`, the old form `-8 1`): the shift of the input buffer in `bonk_perform_generic` then writes
+  past the buffer's end and leaves its fill count past its size (read in the source). The generator did not return
+  from its audio probe of `-hop -8` within 30 minutes.
+- A flag `bonk~` lacks, a float where a flag belongs, and a flag with no float after it. `bonk_new` posts its usage on
+  the first two and on a last flag with no value, and reads no further atom; a word after a flag it reads as 0.
 
 ### 4.6 Build steps
 
@@ -238,14 +246,14 @@ Each step is one change with its files, rows and checks, and passes the checks o
   `heap_ctor const 22464`: the header getbytes adds 16 bytes to each of the constructor's 15 blocks (22,224 without it,
   as 4.1 measured). `crates/pdlang-control/src/control/ext.rs` holds the class in `DESCRIPTORS` and refuses by name, in
   both pd modes: a `read` / `write` message (``a `read` / `write` message reads or writes a file``), `learn` with any
-  count but a constant 0 (``a `learn` message grows `bonk~`'s heap at every hit``; `learn 0` and `forget` are built),
-  and every creation atom but `-hop` / `-spew` with a float (`-npts 512`, the old two-float form). `bonk~` left
+  count but a constant 0 (``a `learn` message grows `bonk~`'s heap at every hit``; `learn 0` and `forget` are built).
+  `bonk~` left
   `PD_DEFERRED` and moved into docs/VANILLA-SCOPE.md's scope; its vanilla probes `pvan_bonk_t`, `pvan_bonk_t_a`
   compile in the pd modes (each line-exact vs libpd: the loadbang bang's two lists). Rows (`tests/cases/extbonk.mk`,
-  `p380a`-`o`, both pd modes, the class built with libpd's flags): the default box on the click train, `bang` at load,
+  `p380a`-`n`, both pd modes, the class built with libpd's flags): the default box on the click train, `bang` at load,
   `print` and `print 1`, `thresh 50 100`, `mask 2 0.5`, `minvel 50, debounce 0.5, attack-frames 2`, `spew 1` at
   `-hop 1024`, `debug 1`, `learn 0, forget` and two boxes in one patch, each `exact` with a line-exact trace vs libpd
-  but `debug 1`; the refused rows `read`, `write`, `learn 1` and `-npts 512`; the default box and the two-box patch
+  but `debug 1`; the refused rows `read`, `write` and `learn 1`; the default box and the two-box patch
   linked with externals/build.sh's library (native `exact` and `trace`, wasm32 the same, thumbv7em `link`).
   Measured for `debug 1` (4.3's last point): the posts of the clock (`bonk out: ...`) are line-exact, and the posts
   of the perform routine (`attack: growth = ...`) reach the trace in the same order and text but one tick (1.333 ms)
@@ -253,13 +261,27 @@ Each step is one change with its files, rows and checks, and passes the checks o
   `trace-time` within 1.34 ms. plibpd's host takes no perform post into its trace (the posts are made outside a method
   or clock call, and go to the ctx's print hook). An unconnected `bonk~` is now built, as `sigmund~` and `fiddle~`
   are, not dropped; the lowering (`lower/unit/ext.rs`) needed no change.
-- **B3. The creation flags.** The generator measures the flags of 4.1 (`ctorflag` lines for `-npts`, `-nsigs`,
-  `-nfilters`, `-halftones`, `-overlap`, `-firstbin`, `-minbandwidth`) and gives the descriptor the rule the compiler
-  needs: lets from `-nsigs` and `-nfilters` (a box's outlets as `sigmund~`'s words choose them, `ExtClass::box_outlets`)
-  and a heap from the four together. The bank's bytes follow from `bonk_newfilterbank`'s arithmetic, which no one-flag
-  rule of the descriptor gives (*hypothesis*: a `heap_shape` rule over the grid the census needs is enough; the census
-  holds no box with a flag). Rows: `-npts 512 -hop 128 -nfilters 20` (its Nyquist post), `-nsigs 2`, `-nfilters 64`;
-  refused: `-nfilters 65`, a flag from a `$` argument the loader leaves.
+- **B3. The creation flags. Built.** `crates/pdlang-control/src/control/ext.rs` `CREATION_RULES` holds a rule for the
+  class, `bonk_shape`: it reads and clips the atoms as `bonk_new` does (`BonkArgs`: the old form, else pairs of a flag
+  and a float, the last of a repeated flag winning), and gives the box's signal inlets and heap (`ExtClass::box_lets`)
+  and its outlets (`ExtClass::box_outlets`). The heap is the sum of the constructor's getbytes blocks, the kernels'
+  lengths computed by `bonk_newfilterbank`'s arithmetic. The descriptor stays that of the default box.
+  - *The measured table.* `ext_descgen.py --shapes 'bonk~'` prints the lets and the heap the C makes at the 25 vectors of
+    the manifest's `shapes`; `harness/testdata/extbonk/shapes.tsv` is that output, with the header getbytes (12,880 to
+    1,079,488 bytes). `harness/test_ext_descgen.py` holds the file to the generator and a unit test of `ext_tests.rs` the
+    rule to the file, byte for byte.
+  - *The heap is an upper bound.* The rule computes in double and counts a kernel within 1e-5 of the next point as that
+    point, and a filter within 1e-5 of Nyquist as made. Measured on 400,000 pseudo-random shapes (64 to 8,192 points, 1
+    to 64 filters), the kernels' bytes only: the C's arithmetic gives the same lengths built `-O2` natively and for
+    wasm32 (run under wasmtime); built `-O3 -ffast-math` it gives other bytes at 74 shapes, more at 38 of them. The rule
+    is below neither build at any shape and above the `-O2` one at 3,215, by at most 416 bytes. Arithmetic on
+    thumbv7em was not run.
+  - *Rows* (`tests/cases/extbonk.mk`, both pd modes, `exact` with line-exact traces, the constructor's posts included):
+    `p380o` (`-npts 512`) and `p391b_*` (`-npts 512 -hop 128 -nfilters 20`, `-nsigs 2`, `-nsigs 8`, `-nfilters 64`, all
+    flags but `-spew` together, `128 2`, the clipped values, a repeated flag); the first and `-nsigs 8` also linked with
+    externals/build.sh's library (native, wasm32, thumbv7em `link`). Refused rows: `-nfilters 65`, `-npts $1`,
+    `-hop -8`. The row of all flags together is not linked with that library, which is built `-O2` without
+    `-ffast-math`: there one velocity prints as 79.6751 where Pd prints 79.6753.
 - **B4. The census's uses** (Pd's `latency.pd` and the ELSE onset tutorial, each with its input replaced by a probe
   signal) as rows of B2, once its rows pass. **Built.** `tests/cases/extbonk.mk` `p380p_latency` (latency.pd's
   `bp~ 220 0.7 -> rzero~ -1 -> rzero~ -1 -> *~ 0.15` chain into the box on the click train, its raw outlet into a `bng`
@@ -413,7 +435,5 @@ B2 moved `bonk~` into scope and P2 `pique`: no class of the vanilla inventory is
 ## 9. Open questions
 
 - `bonk~`'s heap on thumbv7em, and its run time and `pique`'s on a pedal (soft double; a device run).
-- Whether a `heap_shape` rule over `-npts`, `-nsigs`, `-nfilters` and the spacing flags bounds the bank (B3), or the
-  compiler takes the kernels' sizes from `bonk_newfilterbank`'s arithmetic.
 - Whether a console post from perform (`debug 1`) can be stamped at the end of its tick, as Pd stamps it (B2 measured
   it one tick early).

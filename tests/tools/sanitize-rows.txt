@@ -123,8 +123,21 @@ p380n_learn1-libpd
 p380o_npts-libpd
 p380p_latency-libpd
 p380q_onset-libpd
+p391b_npts-libpd
+p391b_nsigs-libpd
+p391b_nsigs8-libpd
+p391b_nf64-libpd
+p391b_all-libpd
+p391b_old-libpd
+p391b_clip-libpd
+p391b_dup-libpd
+p391b_nf65-libpd
+p391b_dollar-libpd
+p391b_neghop-libpd
 p380a_click-pdlang-extlib
 p380k_two-pdlang-extlib
+p391b_npts-pdlang-extlib
+p391b_nsigs8-pdlang-extlib
 # extcap
 p367a_inst_cap-libpd
 p367b_lets_cap-libpd

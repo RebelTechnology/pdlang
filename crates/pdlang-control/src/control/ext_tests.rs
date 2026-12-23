@@ -403,83 +403,135 @@ fn fiddles_outlets_and_heap_follow_its_creation_atoms() {
     assert_eq!(c.ctor_heap(&[num(1024.0), num(1.0)], 48000), Ok(10336));
 }
 
-/// `bonk~` is built at its default shape: a box with no creation atom, or with `-hop` / `-spew` and a float, is one
-/// instance of its descriptor's lets and heap (two list outlets, 22,464 bytes with the getbytes header); every other
-/// creation atom (`-npts`, the old two-float form, a flag with no float) is refused by name.
+/// The atoms of a creation text as a box holds them: numbers floats, other words symbols; `-` alone no atom.
+fn atoms_of(text: &str) -> Vec<Arg> {
+    text.split_whitespace()
+        .filter(|_| text != "-")
+        .map(|t| t.parse().map_or_else(|_| sym(t), num))
+        .collect()
+}
+
+/// `bonk~`'s creation atoms choose its signal inlets, its raw lists and its heap ([`bonk_shape`]): at every shape of
+/// the generator's table (`ext_descgen.py --shapes`) the rule gives the lets and the bytes the class's C makes, the
+/// descriptor's own at the default one. The runtime's tables count the box's lets.
 #[test]
-fn bonks_default_box_is_built_and_its_other_creation_atoms_refused() {
+fn bonks_creation_atoms_give_the_lets_and_heap_its_c_makes() {
     let c = ext_class("bonk~").unwrap();
-    let l = |s: &str| Let::Control(Some(s.to_string()));
-    assert_eq!(c.inlets, [Let::Signal]);
-    assert_eq!(c.outlets, [l("list11"), l("list3")]);
-    for ok in [
-        vec![],
-        vec![sym("-hop"), num(64.0)],
-        vec![sym("-spew"), num(1.0), sym("-hop"), num(1024.0)],
-    ] {
-        assert_eq!(c.symbol_args_refusal(&ok), None, "{:?}", ok);
-        assert_eq!(c.ctor_heap(&ok, 48000), Ok(22464), "{:?}", ok);
-        assert_eq!(*c.box_outlets(&ok), c.outlets[..], "{:?}", ok);
+    let table = include_str!("../../../../harness/testdata/extbonk/shapes.tsv");
+    let rows: Vec<Vec<&str>> = table
+        .lines()
+        .filter(|l| !l.starts_with('#'))
+        .map(|l| l.split('\t').collect())
+        .collect();
+    assert!(rows.len() >= 14);
+    let lets = |tokens: &str, outlet: bool| -> Vec<Let> {
+        tokens
+            .split(' ')
+            .map(|t| parse_let(t, outlet, false).unwrap())
+            .collect()
+    };
+    for row in &rows {
+        let [atoms, inlets, outlets, heap] = row[..] else {
+            panic!("a row of four fields: {:?}", row)
+        };
+        let args = atoms_of(atoms);
+        assert_eq!(c.symbol_args_refusal(&args), None, "{}", atoms);
+        assert!(c.check_shape(&args).is_ok(), "{}", atoms);
+        assert_eq!(c.box_lets(&args).inlets, lets(inlets, false), "{}", atoms);
+        assert_eq!(*c.box_outlets(&args), lets(outlets, true)[..], "{}", atoms);
+        let heap: u64 = heap.parse().unwrap();
+        assert_eq!(c.ctor_heap(&args, 48000), Ok(heap), "{}", atoms);
     }
+    assert_eq!(rows[0][0], "-");
+    assert_eq!(*c.box_outlets(&[]), c.outlets[..]);
+    assert_eq!(c.box_lets(&[]).inlets, &c.inlets[..]);
+    assert_eq!(c.ctor_heap(&[], 48000), Ok(22464));
+    let two = atoms_of("-nsigs 2");
+    let n = ExtClass::extrt_counts_with_heap(&[(c, &two)], 33120, ExtrtTarget::Native).unwrap();
+    assert_eq!((n.lets, n.sig), (3, 2));
+}
+
+/// A kernel of a filter bank is counted a point long when exact arithmetic leaves it within 1e-5 of that point: a build
+/// of the class with `-ffast-math` makes such a kernel. The first kernel at 256 points and a minimum bandwidth of 3.84
+/// is `256 * 0.75 / 1.92`, 100 points, and a slightly wider band gives 99.
+#[test]
+fn bonks_kernels_are_counted_to_the_next_point_at_a_boundary() {
+    let first = |minbandwidth: f64| {
+        let mut b = BonkArgs::read(&[]).unwrap();
+        b.minbandwidth = minbandwidth;
+        b.kernel_points()[0]
+    };
+    assert_eq!(first(3.84), 100);
+    assert_eq!(first(3.84 * (1.0 + 1e-6)), 100);
+    assert_eq!(first(3.84 * (1.0 + 1e-4)), 99);
+}
+
+/// The creation atoms `bonk~` is not built with, each refused by name: a flag it lacks, a flag or a float out of place,
+/// a flag with no float, and the values its constructor checks and then uses as given.
+#[test]
+fn bonks_other_creation_atoms_are_refused_by_name() {
+    let c = ext_class("bonk~").unwrap();
     for (bad, what) in [
         (
-            vec![sym("-npts"), num(512.0)],
-            "the flag `-npts` at creation argument 0",
+            "-npts 512 -foo 3 -nsigs 2",
+            "has the flag `-foo` at creation argument 2, where `bonk~` takes only `-npts` / `-hop` / ",
+        ),
+        ("-hop 64 5", "has the float 5 at creation argument 2, where"),
+        (
+            "-hop",
+            "has the flag `-hop` with no float after it at creation argument 0,",
         ),
         (
-            vec![num(128.0), num(2.0)],
-            "the float 128 at creation argument 0",
+            "-npts 512 -nsigs",
+            "has the flag `-nsigs` with no float after it at creation argument 2,",
         ),
         (
-            vec![sym("-hop"), num(64.0), sym("-nsigs"), num(2.0)],
-            "the flag `-nsigs` at creation argument 2",
+            "-npts -nsigs 2",
+            "has the flag `-npts` with no float after it at creation argument 0,",
         ),
-        (
-            vec![sym("-hop")],
-            "the flag `-hop` with no float after it at creation argument 0",
-        ),
+        ("-npts 63.9", "asks for an analysis of 63 points (`-npts`)"),
+        ("-npts 0", "asks for an analysis of 0 points (`-npts`)"),
+        ("-nfilters 65", "asks for 65 filters (`-nfilters`)"),
+        ("-nfilters 0.9", "asks for 0 filters (`-nfilters`)"),
+        ("-hop -8", "asks for a hop of -8 samples"),
+        ("-8 2", "asks for a hop of -8 samples"),
     ] {
-        let e = c.symbol_args_refusal(&bad).expect("refused");
+        let e = c.symbol_args_refusal(&atoms_of(bad)).expect("refused");
         assert!(
-            e.contains(what)
-                && e.contains("`bonk~` is built at its default shape")
-                && e.contains("`-hop` / `-spew`"),
-            "{:?}: {}",
+            e.starts_with(&format!("`bonk~ {}` {}", bad, what))
+                && e.ends_with("so it is not lowered in libpd / pdlang mode"),
+            "{}: {}",
             bad,
             e
         );
     }
-    // another class keeps its creation atoms
-    assert_eq!(
-        ext_class("sigmund~")
-            .unwrap()
-            .default_shape_refusal(&[sym("-npts"), num(512.0)]),
-        None
-    );
-    let p = desugared(
-        "bonk_default",
-        &format!(
-            "{}#X obj 10 10 osc~ 440;\n#X obj 10 40 bonk~;\n#X obj 10 70 print h;\n#X connect 0 0 1 0;\n\
-             #X connect 1 1 2 0;\n",
-            H
-        ),
-        &[],
-    );
-    let boxes = super::super::ext_q::ext_boxes(&p).expect("builds");
-    assert_eq!(boxes.len(), 1);
-    assert_eq!(boxes[0].class, "bonk~");
-    let p = desugared(
-        "bonk_npts",
-        &format!(
-            "{}#X obj 10 10 osc~ 440;\n#X obj 10 40 bonk~ -npts 512;\n#X obj 10 70 print h;\n\
-             #X connect 0 0 1 0;\n#X connect 1 1 2 0;\n",
-            H
-        ),
-        &[],
-    );
-    let e = super::super::ext_q::ext_boxes(&p).unwrap_err().into_text();
+    // the last of a repeated flag wins, and the old form reads no atom past its second
+    for ok in ["-npts 0 -npts 64", "128 2 -foo", "128 foo", "-hop 0"] {
+        assert_eq!(c.symbol_args_refusal(&atoms_of(ok)), None, "{}", ok);
+    }
+    // a class with no rule, and one whose rule refuses nothing, keep their creation atoms
+    for other in ["sigmund~", "fiddle~"] {
+        let o = ext_class(other).unwrap();
+        assert_eq!(o.creation_shape_refusal(&atoms_of("-foo 512")), None);
+    }
+    let boxes = |name: &str, atoms: &str| {
+        let p = desugared(
+            name,
+            &format!(
+                "{}#X obj 10 10 osc~ 440;\n#X obj 10 40 bonk~ {};\n#X obj 10 70 print h;\n\
+                 #X connect 0 0 1 0;\n#X connect 0 0 1 1;\n#X connect 1 2 2 0;\n",
+                H, atoms
+            ),
+            &[],
+        );
+        super::super::ext_q::ext_boxes(&p)
+            .map(|b| b.len())
+            .map_err(|e| e.into_text())
+    };
+    assert_eq!(boxes("bonk_nsigs2", "-nsigs 2"), Ok(1));
+    let e = boxes("bonk_foo", "-nsigs 2 -foo 1").unwrap_err();
     assert!(
-        e.contains("`bonk~ -npts 512` has the flag `-npts`"),
+        e.contains("`bonk~ -nsigs 2 -foo 1` has the flag `-foo`"),
         "{}",
         e
     );
