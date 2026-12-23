@@ -488,8 +488,8 @@ fn shape_atoms(shape: &[QShape]) -> Vec<QAtom> {
 
 /// The arms of the outlet `outlet` that sends one of the kept messages `msgs`: one per message, matched by its
 /// selector and names; when all are floats and lists of two or more floats, one per count, matched by it alone as an
-/// outlet token's are (a list of one float is no float to a box after it that keeps what it gets). `None` past [`EXT_ECHO_ARMS_MAX`] messages, or for one of more than [`LIST_OUTLET_MAX`] atoms, which
-/// the outlet hook clips.
+/// outlet token's are (a list of one float is no float to a box after it that keeps what it gets). `None` past
+/// [`EXT_ECHO_ARMS_MAX`] messages, or for one of more than [`LIST_OUTLET_MAX`] atoms, which the outlet hook clips.
 fn stored_shapes(outlet: usize, msgs: Vec<EchoPart>) -> Option<Vec<ArmShape>> {
     if msgs.len() > EXT_ECHO_ARMS_MAX || msgs.iter().any(|(_, a)| a.len() > LIST_OUTLET_MAX) {
         return None;
