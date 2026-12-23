@@ -2348,3 +2348,5 @@ p390_x_write_metro-libpd	refused	`text get` of a text the patch writes, through 
 p390_x_write_metro-pdlang	refused	`text get` of a text the patch writes, through `list trim` into `metro`: the run-time queue takes no such symbol into a `list` box	docs/DESIGN-control-runtime.md 27
 p391w_x_bang-libpd	refused	a bang into `[x$1 3(`: Pd posts "x$1: argument number out of range" and sends the name as written, a post pdlang does not make	docs/DESIGN-control-runtime.md 27
 p391w_x_bang-pdlang	refused	a bang into `[x$1 3(`: Pd posts "x$1: argument number out of range" and sends the name as written, a post pdlang does not make	docs/DESIGN-control-runtime.md 27
+p392h_rifft-libpd	snr	rifft~'s own rounding: values of 1e-17 where Pd has 0 (or the reverse), as from a message box's list	docs/DESIGN-control-runtime.md 27
+p392h_rifft-pdlang	snr	pdlang mode runs fft~ / ifft~ / rfft~ / rifft~ in binary32	docs/DESIGN-compat.md (fft-float)

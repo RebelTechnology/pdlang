@@ -1,0 +1,35 @@
+6400 list h0 0 2000
+6400 list h1 0 2000
+6400 list h2 0 2000 3
+6400 list h3 0 2000 3
+6400 list h4 0 2000
+6400 list h5 0 -0.1 0.2
+6400 list h6 0.5 2000
+12800 float h0 0.3
+12800 float h1 0.3
+12800 float h2 0.3
+12800 float h3 0.3
+12800 float h4 0.3
+12800 float h5 0.3
+12800 float h6 0.3
+19200 list h0 0 50 7
+19200 list h1 0 50 7
+19200 list h2 0 900 2 7
+19200 list h3 0 900 2 7
+19200 list h4 0 50 0.5 9
+19200 list h5 0 -0.3
+19200 list h6 0.9 50 7
+25600 float h0 0.1
+25600 float h1 0.1
+25600 float h2 0.1
+25600 float h3 0.1
+25600 float h4 0.1
+25600 float h5 0.1
+25600 float h6 0.1
+32000 list h0 0 900
+32000 list h1 0 900
+32000 list h2 0 700
+32000 list h3 0 700
+32000 list h4 0 300 0.2
+32000 list h5 0 -0.4 0.1 7
+32000 list h6 0.4 900

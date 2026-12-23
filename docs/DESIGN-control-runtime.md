@@ -2029,9 +2029,32 @@ As built and measured:
    right inlet sets at run time, and a list with a symbol `pack` stores at run time, by those boxes' own texts; an
    argument-less `log~` with a signal on its value inlet, by name.
 
-   Not built, silently taking a list's first float alone: a list the host sends (`pdlang_send` with several atoms) to an
-   exposed receive that feeds such an inlet. What a host will send is not in the patch, so the receive counts as a source
-   of floats and bangs (`300 0.25` into `osc~`: 1.7 dB; through an `[unpack f f]` written in the patch it is exact).
+   **A list the host sends** (`pdlang_send` with several atoms) enters at a receive, so at `--host-atoms=all` a receive
+   the host can address counts as a source of lists of 2 to `--max-host-atoms` numbers (`Walk::with_host_lists`), and of
+   that many floats behind each selector a `route` straight after it names (`foo 300 0.25` into `[route foo]`). Such a
+   receive is one `plain_host_recvs_all` returns (`--host-receive`, `--host-receive-all`, a value GUI's; one the patch
+   sends to as well) or one with an extern attribute (`@hv_param`, ...). A receive that is not exposed keeps its edge
+   and its IR. `post_unknown_messages` does not count these lists.
+   - **Exact** (rows `p392h_*`, both pd modes, audio and prints; `rifft~` 328 / 143 dB, its own rounding): every class
+     of the table above but the comparisons (spread too, but no oracle runs them) and `threshold~`, through `t`,
+     `spigot`, `route` and `list split`, and beside a signal on the main inlet. In a `block~` region: `lop~`, `hip~`,
+     `bp~`, `vcf~`, `rpole~`, `rzero~`, `rzero_rev~`, `slop~` and `expr~`; a class whose main inlet takes no float in a
+     region stays refused. A float from a receive beside a signal, and a root `tabread4~`'s index, are built by the same
+     `unpack`.
+   - **Kept as it was, with an `ignored-signal-message` warning that names the box** (`beside_a_list`): `lop~` when
+     `clear` also reaches its main inlet, whose lowering takes no `clear` once the cutoff inlet is fed, in a region or
+     not; and `fexpr~` when one of its methods comes from the same source. The main inlet takes the list's first float
+     and the others are lost. The spread form would be refused, and these patches build without it.
+   - **`--host-atoms=float` spreads nothing and warns of nothing**: it asks for the smallest object, for a host that
+     sends single floats. `pdlang_send` still takes a list there, whose floats after the first are lost at such an inlet;
+     an `[unpack f f]` written in the patch keeps them (`p392h_float`).
+   - **Cost.** Of about 3,000 repository patches, 120 change their IR in each pd mode, each with a host receive that leads
+     to such an inlet, and none in hvcc mode. `.text` at `-Os --host-receive-all` (x86_64, libpd mode): 105 of them
+     shrink (median of the 120: 2.2 KB less), 14 grow, at most by 1.3 KB (a receive into `int`). With
+     `--host-atoms=float` none changes size.
+
+   Not exact in the console alone: the host's bang into a signal object, for which Pd posts `<class>: no method for
+   'bang'` and pdlang nothing.
 
    Not exact in the console alone, audio and prints being Pd's: a symbol that only some of a source's lists have at a
    place (`list foo 3, 4`) into `int` or a signal object posts `unpack: type mismatch` for Pd's `int: no method for

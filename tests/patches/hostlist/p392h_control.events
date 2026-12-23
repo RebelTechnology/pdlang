@@ -1,0 +1,20 @@
+6400 list c0 3 4
+6400 list c1 3.5 4
+6400 list c2 3 2
+6400 list c3 1 50
+12800 float c0 8
+12800 float c1 8.5
+12800 float c2 8
+12800 float c3 0
+19200 list c0 5 6 7
+19200 list c1 5.5 6
+19200 list c2 7 9 1
+19200 list c3 1 20 7
+25600 bang c0
+25600 bang c1
+25600 float c2 3
+25600 bang c3
+32000 list c0 1 2
+32000 list c1 1.5 2
+32000 list c2 3 4
+32000 list c3 0 90

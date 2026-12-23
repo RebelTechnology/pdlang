@@ -453,6 +453,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A list into the main inlet of a signal binop, `dac~`, `log~`, oscillator, filter, `fft~` or `tabread4~`, spread as Pd's `obj_list` (pd modes) | PASS |
 | A list into the main inlet of `expr~`, `fexpr~`, `swap`, `int`, `moses` or `metro`, a bang beside it included, as Pd's `obj_list` (pd modes) | PASS |
 | A list into the main inlet of a cyclone comparison (`>~` ...), spread over its two inlets (pd modes) | PASS |
+| A list the host sends into any of those main inlets, spread as Pd's `obj_list`, in a `block~` region too (pd modes) | PASS |
+| That host list into `lop~` beside a `clear`, `fexpr~` beside a method (warned), or at `--host-atoms=float`: its first float alone (pd modes) | FAIL |
 | A word, symbol, list or bang a control box's inlet has no method for: Pd's console line and nothing else (pd modes) | PASS |
 | That word made in the patch: out of `list trim`, `route`, `$1`, `symbol`, `makefilename`, a text's line; a list led by a symbol (pd modes) | PASS |
 | That word out of `list trim` after `pack s`, `list prepend`'s right inlet or a text the patch writes (pd modes) | refused |

@@ -1,0 +1,15 @@
+6400 list h0 0.4 0.25
+6400 list h1 10.5 2
+6400 list h2 10.5 2
+12800 float h0 0.3
+12800 float h1 20.25
+12800 float h2 20.25
+19200 list h0 0.1 0.5
+19200 list h1 5.75 3 7
+19200 list h2 5.75 3 7
+25600 float h0 0.2
+25600 float h1 8
+25600 float h2 8
+32000 list h0 0.5 0.1
+32000 list h1 30.5 1
+32000 list h2 30.5 1
