@@ -3218,6 +3218,38 @@ row, `EXTRT_ABI` 4.
    hvcc mode `differing=0`; unit tests: `*`'s parse and format, a name arm's IR (the per-atom tests, no search), a
    float-only call's IR unchanged, the reference machine's `list 1 foo`.
 
+   **Step 3 A built for `listfunnel`.** As designed, with these changes. *The names:* an outlet's name arms are built
+   from the box's creation symbols and the names of the call being lowered (its `anything` selector, its symbol atoms,
+   `symbol`'s name), not every call's: `listfunnel` holds no name, so what one call sends on is that call's atoms, and
+   another call's name would only add arms that never match. *The probes:* `measure_symatoms` probes the `list` slot and
+   the `*` forms (`list 1 x 3`, `list 1 2 x`, `list x y z`; an `anything` message with `y` at atom 1 and 2, and two
+   names) only for a class with an `outshapes` manifest line: `onebang`, whose methods bang, would measure `list=*
+   anything=*` too and its descriptor move. A slot that fits at atom 0 and not past it is still written `=0`, with a
+   note naming the probe. `outshape_sets` sends an `anything` probe under a selector the class has no method for, so
+   its name is the probe's and measures as `s`, not `c<name>`. *The parse:* `*` is atoms 0 to 255
+   (`SYMATOMS_ALL_ATOMS`, the hook's `EXT_CALL_MAX_FLOATS`), and a `=*` entry in a descriptor below format 18 is refused
+   naming the key. *The reference machine:* `ExtHost::call_msg` returns each message's names per atom (`ExtMsg`); its
+   default is `call_sel`'s messages with no names, and `walk_ext` uses it when an arm has a selector. *The IR:* the
+   selector's inline compare is one helper, `bytes_eq` (`lower/queue_gen/ext.rs`), which both the selector and each name
+   atom use, the selector keeping its value names (`xo.sel`, ...), so a module without a name arm is byte for byte as
+   before. pdlang-cyclone's manifest makes `listfunnel` a `control` class.
+
+   Measured. The generator gives `listfunnel.desc` `format 18`, `symatoms symbol=0 list=* anything=*` and `outshapes
+   0=list:f2,list:f1+s1` (it gave `format 16`, `symbol=0 anything=0` and a third shape `list:f1+canything`, the
+   `anything` probe's own selector), its only descriptor change in either library (pdlang-cyclone's `make
+   check-descriptors`, 72 descriptors, and pdlang-else's, 267, at the new generator); `test_ext_descgen.py`'s `synfun`
+   (a class as `listfunnel`) gives the same two lines, and with no `outshapes` line no slot. `p386a_listfunnel_mix` (`0
+   1`, `1 foo`, `2 3`), `p386b_listfunnel_any` (`0 foo`, `1 1`, `2 2`, `0 bar`, `0 5`, `0 a`, `1 7`),
+   `p386c_listfunnel_off` (`10 1`, `11 2`, `3 a`, `4 b`, `3 4.5`), `p386d_listfunnel_route` (`r0: 1`, `r1: foo`, `r2:
+   3`) and `p386e_listfunnel_float` are exact and line-exact vs libpd running cyclone's C in both pd modes,
+   `p386a_listfunnel_mix` also linked with the library; `p386f_listfunnel_refused_runsym` is refused with the queue's
+   run-time symbol text and `p386g_listfunnel_refused_names` with `PD_EXT_ECHO_REFUSAL` (`cyclone-ext`: 1,556 rows,
+   3,086 checks; 1,539 and 3,056 before). Unit tests: `*`'s parse and format (`ext_tests.rs`), the reference machine's
+   `1 foo 3`, `list a 7`, the 64-arm bound and an arm taking a message by its names (`ext_q_tests.rs`), a name arm's IR
+   (one compare per atom, no search, no libc) and a float-only call's IR (`queue_gen/ext_tests.rs`), the generator's
+   `*` probes and format (`test_ext_descgen.py`). The release irdiffs vs the base, default rows, are `differing=0` in
+   hvcc, libpd and pdlang mode (4,817, 6,345 and 6,305 comparisons). Left in step 3: B, `break`.
+
    B. *`break`: the `echoparts` line and Pd's defaults.* Files: `harness/ext_descgen.py` (`echoparts`,
    `measure_echoparts`, `MANIFEST_CLASS_KEYS`, `outprobes` read for it, `symatoms_fits` taking a part, the default-form
    probes, `LATER_KEYS` 19) and `harness/test_ext_descgen.py` (a fixture as `break` written `echoparts 0`, one sending a

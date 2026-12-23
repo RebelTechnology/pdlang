@@ -401,6 +401,10 @@ pub struct QExtArm {
     /// The selector the message must have (a shape of the descriptor's `outshapes` line: [`QExtSel`]), or `None` for
     /// an arm matched by outlet and count alone, whatever the selector (docs/DESIGN-externals.md 2.13).
     pub sel: Option<QExtSel>,
+    /// The constant names the message must hold: empty for an arm of floats only, else one entry per atom (`nfloats`
+    /// of them), `Some(name)` at an atom that is that name and `None` at a float (a shape's `s` or `c<name>` atoms,
+    /// docs/DESIGN-externals.md 2.13); a name's atom is bound to no local.
+    pub syms: Vec<Option<String>>,
     pub body: Vec<QStmt>,
 }
 
@@ -416,12 +420,22 @@ pub enum QExtSel {
 }
 
 impl QExtArm {
-    /// Whether the arm takes a message of `nfloats` floats under the selector `sel` out of `outlet` (`sel` `None`: a
-    /// host that reports no selector, which only an arm of no selector takes); a [`QExtSel::Given`] arm takes any
-    /// selector (its id is looked up apart).
-    pub fn takes(&self, outlet: OutletIdx, sel: Option<&str>, nfloats: usize) -> bool {
+    /// Whether the arm takes a message of `nfloats` atoms under the selector `sel` out of `outlet`, its atom `i` the
+    /// name `syms[i]` where that is not `None` (`syms` empty: every atom a float); `sel` `None`: a host that reports no
+    /// selector, which only an arm of no selector takes. A [`QExtSel::Given`] arm takes any selector (its id is looked
+    /// up apart); an arm of names ([`QExtArm::syms`]) takes the message whose names are its own, an arm of floats one
+    /// of no name.
+    pub fn takes(
+        &self,
+        outlet: OutletIdx,
+        sel: Option<&str>,
+        nfloats: usize,
+        syms: &[Option<String>],
+    ) -> bool {
+        let names = |i: usize| syms.get(i).and_then(Option::as_deref);
         self.outlet == outlet
             && self.nfloats as usize == nfloats
+            && (0..nfloats).all(|i| names(i) == self.syms.get(i).and_then(Option::as_deref))
             && match &self.sel {
                 None => true,
                 Some(QExtSel::Const(s)) => Some(s.as_str()) == sel,
@@ -546,6 +560,9 @@ pub enum QClockOp {
 /// `ext-post`, the code generator's `queue_gen/ext.rs`); the reference machine's post of a dropped outlet message has it.
 const EXT_POST_LABEL: &str = "pdlang_post";
 
+/// One message a C external sent, as [`ExtHost::call_msg`] answers it: (outlet, selector, floats, names).
+pub type ExtMsg = (u32, Option<String>, Vec<f32>, Vec<Option<String>>);
+
 /// What runs a C external for the reference machine: no C, so a unit test scripts the external's answers.
 pub trait ExtHost {
     /// Run method `method` of instance `inst` on `args`; the messages it sends out, in order, as (outlet, floats). A
@@ -583,6 +600,22 @@ pub trait ExtHost {
         self.call_atoms(inst, method, args, syms)
             .into_iter()
             .map(|(o, f)| (o, None, f))
+            .collect()
+    }
+
+    /// [`ExtHost::call_sel`] answering each message's names as well, as (outlet, selector, floats, names): atom `i` of
+    /// a message is the name at `i` where that is not `None`, else the float at `i` (names empty: every atom a float),
+    /// as the atom hook gets them (`syms`). The default answers by [`ExtHost::call_sel`] with no name.
+    fn call_msg(
+        &mut self,
+        inst: u32,
+        method: u32,
+        args: &[f32],
+        syms: &[Option<String>],
+    ) -> Vec<ExtMsg> {
+        self.call_sel(inst, method, args, syms)
+            .into_iter()
+            .map(|(o, s, f)| (o, s, f, Vec::new()))
             .collect()
     }
 
@@ -3182,18 +3215,18 @@ impl<'a> QMachine<'a> {
             .take()
             .expect("an ExtHost for a plan with externals");
         // a call with an arm of a selector runs on the atom hook, which reports each message's selector
-        let sent = if arms.iter().any(|m| m.sel.is_some()) {
-            host.call_sel(*inst, *method, &a, syms)
+        let sent: Vec<ExtMsg> = if arms.iter().any(|m| m.sel.is_some()) {
+            host.call_msg(*inst, *method, &a, syms)
         } else {
             host.call_atoms(*inst, *method, &a, syms)
                 .into_iter()
-                .map(|(o, f)| (o, None, f))
+                .map(|(o, f)| (o, None, f, Vec::new()))
                 .collect()
         };
         self.ext = Some(host);
         // what the call did to the instance's clocks, at the dispatched node's time
         self.ext_clock_ops(*inst, self.pcur);
-        for (outlet, sel, fl) in sent {
+        for (outlet, sel, fl, names) in sent {
             let outlet = OutletIdx::new(outlet as usize);
             // a given selector's id (the module's search of its sorted index): a name the table lacks takes no arm
             let id = |m: &QExtArm| match m.sel {
@@ -3204,14 +3237,16 @@ impl<'a> QMachine<'a> {
             };
             if let Some((arm, k)) = arms
                 .iter()
-                .filter(|m| m.takes(outlet, sel.as_deref(), fl.len()))
+                .filter(|m| m.takes(outlet, sel.as_deref(), fl.len(), &names))
                 .find_map(|m| id(m).map(|k| (m, k)))
             {
                 if arm.sel == Some(QExtSel::Given) {
                     loc[arm.param as usize] = k as f32;
                 }
                 for (i, v) in fl.iter().enumerate() {
-                    loc[arm.param as usize + i] = *v;
+                    if arm.syms.get(i).is_none_or(Option::is_none) {
+                        loc[arm.param as usize + i] = *v;
+                    }
                 }
                 self.walk(&arm.body, ts, pay, loc);
             } else if arms.iter().any(|m| m.outlet == outlet) && !self.xposted[*inst as usize] {

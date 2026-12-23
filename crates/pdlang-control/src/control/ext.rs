@@ -136,10 +136,16 @@ const KEYS: [(&str, u32); 38] = [
 /// format 15 `symatoms`: a reader of format 14 would refuse a constant name the descriptor admits; format 16
 /// `outshapes`: a reader of format 15 would refuse a connection from an outlet whose messages the line gives; format
 /// 17 an `outshapes` selector class, `(s)` or `(n)` ([`OutSel`]): a reader of format 16 would take it for a literal
-/// selector, which no message matches.
-const FORMAT_MAX: u32 = 17;
+/// selector, which no message matches; format 18 a `symatoms` entry `<slot>=*`: a reader of format 17 would refuse
+/// it as malformed.
+const FORMAT_MAX: u32 = 18;
 /// The format of an `outshapes` shape whose selector is `(s)` or `(n)`.
 const OUTSHAPES_SEL_FORMAT: u32 = 17;
+/// The format of a `symatoms` entry `<slot>=*` (every atom of the slot's messages).
+const SYMATOMS_ALL_FORMAT: u32 = 18;
+/// The atoms a `symatoms` entry `<slot>=*` admits a name at: every atom one call carries (`ext_q`'s
+/// `EXT_CALL_MAX_FLOATS`, the runtime's call buffer).
+pub(crate) const SYMATOMS_ALL_ATOMS: usize = 256;
 
 /// The selectors `class_addbang` .. `class_addanything` file in a fixed slot of the runtime's class, in its method-index
 /// order.
@@ -3887,8 +3893,17 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, Diag> {
             parse_listsends(get("listsends")?, &cls).map_err(|e| refuse("listsends", e.text()))?;
     }
     if vals.iter().any(|(k, _)| *k == "symatoms") {
-        cls.symatoms = parse_symatoms(get("symatoms")?, &cls.methods)
-            .map_err(|e| refuse("symatoms", e.text()))?;
+        let v = get("symatoms")?;
+        cls.symatoms = parse_symatoms(v, &cls.methods).map_err(|e| refuse("symatoms", e.text()))?;
+        if desc_format < SYMATOMS_ALL_FORMAT && v.split_whitespace().any(|e| e.ends_with("=*")) {
+            return Err(refuse(
+                "symatoms",
+                &format!(
+                    "a `<slot>=*` entry is of format {}, and the descriptor declares format {}",
+                    SYMATOMS_ALL_FORMAT, desc_format
+                ),
+            ));
+        }
     }
     Ok(cls)
 }
@@ -4073,8 +4088,9 @@ fn parse_outshapes(v: &str, outlets: usize) -> Result<Vec<(usize, Vec<OutShape>)
 }
 
 /// Parse the `symatoms` value ([`ExtClass::symatoms`]) of a class of the methods `methods`: entries separated by
-/// spaces, each `<selector>=<k>[,<k>...]`, the atoms plain indices, ascending. The refusals name the entry: one not of
-/// that form, a selector that is no method of the class or one given twice, atoms not ascending.
+/// spaces, each `<selector>=<k>[,<k>...]`, the atoms plain indices, ascending, or `<selector>=*`, every atom of the
+/// slot's messages (0 to [`SYMATOMS_ALL_ATOMS`] - 1). The refusals name the entry: one not of that form, a selector
+/// that is no method of the class or one given twice, atoms not ascending.
 fn parse_symatoms(v: &str, methods: &[String]) -> Result<Vec<(String, Vec<usize>)>, Diag> {
     let mut out: Vec<(String, Vec<usize>)> = Vec::new();
     for entry in v.split_whitespace() {
@@ -4087,10 +4103,14 @@ fn parse_symatoms(v: &str, methods: &[String]) -> Result<Vec<(String, Vec<usize>
         let (sel, ks) = entry.split_once('=').ok_or_else(form)?;
         let sel = unescape_selector(sel)?;
         let mut atoms: Vec<usize> = Vec::new();
-        for k in ks.split(',') {
-            match plain_index(k) {
-                Some(k) if atoms.last().is_none_or(|l| *l < k) => atoms.push(k),
-                _ => return Err(form()),
+        if ks == "*" {
+            atoms.extend(0..SYMATOMS_ALL_ATOMS);
+        } else {
+            for k in ks.split(',') {
+                match plain_index(k) {
+                    Some(k) if atoms.last().is_none_or(|l| *l < k) => atoms.push(k),
+                    _ => return Err(form()),
+                }
             }
         }
         if !methods.contains(&sel) {

@@ -18,10 +18,55 @@ use super::{
     entry_alloca, pd_q_ins, print_call_args, qt_add, qt_load, qw, qwc, AddressSpace, Builder,
     FunctionValue, Linkage, Module, PointerValue, QGen, QLayout, QP_CUR,
 };
+use inkwell::basic_block::BasicBlock;
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FloatValue};
 use pdlang_control::control::{ExtClass, QExtArm, QExtClock, QExtSel, EXT_CLOCK_METHOD, QV};
 use pdlang_front::ids::OutletIdx;
 use std::collections::HashMap;
+
+/// The value names of [`bytes_eq`]'s compare of a shape arm's selector: (block, address, byte, compare).
+const SEL_NAMES: [&str; 4] = ["xo.sel", "xo.sp", "xo.sc", "xo.se"];
+/// The value names of [`bytes_eq`]'s compare of one of a shape arm's names ([`QExtArm::syms`]).
+const NAME_NAMES: [&str; 4] = ["xo.nm", "xo.np", "xo.nc", "xo.ne"];
+
+/// The inline compare of the NUL-terminated string at `p` with the constant `s` (no libc call, and no byte read past
+/// the first that differs): from the block `from` (`at.0`), each byte of `s` and its NUL against `p`'s, the first
+/// difference to `at.2`, a whole match to `at.1`; `names` the values' names ([`SEL_NAMES`]).
+fn bytes_eq<'ctx>(
+    b: &Builder<'ctx>,
+    f: FunctionValue<'ctx>,
+    p: PointerValue<'ctx>,
+    s: &str,
+    at: (BasicBlock<'ctx>, BasicBlock<'ctx>, BasicBlock<'ctx>),
+    names: [&str; 4],
+) {
+    let llctx = f.get_type().get_context();
+    let (i8t, i32t) = (llctx.i8_type(), llctx.i32_type());
+    let (mut chk, ok, next) = at;
+    for (i, byte) in s.bytes().chain(std::iter::once(0)).enumerate() {
+        b.position_at_end(chk);
+        // SAFETY: the bytes before `i` equal `s`'s, none of them NUL, so byte `i` is inside the runtime's
+        // NUL-terminated string.
+        let q =
+            unsafe { b.build_in_bounds_gep(i8t, p, &[i32t.const_int(i as u64, false)], names[1]) }
+                .unwrap();
+        let c = b.build_load(i8t, q, names[2]).unwrap().into_int_value();
+        let eq = b
+            .build_int_compare(
+                inkwell::IntPredicate::EQ,
+                c,
+                i8t.const_int(byte as u64, false),
+                names[3],
+            )
+            .unwrap();
+        chk = if byte == 0 {
+            ok
+        } else {
+            llctx.append_basic_block(f, names[0])
+        };
+        b.build_conditional_branch(eq, chk, next).unwrap();
+    }
+}
 
 /// The runtime's logical time, `pdlang_ext_set_systime(block, double units)`: `time` is a queue Pd time (the dispatched
 /// node's `cur`, or the tick end `A` in `perform`), in the queue's own representation, converted to Pd time units; `blk`
@@ -268,12 +313,14 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
     /// signature instead, `void (ptr ud, i32 inst, i32 outlet, i32 mode, ptr sel, i32 argc, ptr argv, ptr syms)`
     /// (`pdlang_ext_call_a`): such an arm also compares the message's selector with its own, byte by byte against
     /// constants up to the terminating NUL (no libc call, and no byte read past the first that differs); an arm of no
-    /// selector keeps its outlet and count test. Every arm of such a call also needs a null `syms`: a message holding a
-    /// symbol atom matches no arm and is dropped.
+    /// selector keeps its outlet and count test. Every arm of floats of such a call also needs a null `syms`: a message
+    /// holding a symbol atom matches no such arm. An arm of names ([`QExtArm::syms`]) needs a non-null `syms` instead,
+    /// and per atom a null entry at a float and, at a name, the entry's bytes the constant's (the same inline compare);
+    /// a name's atom is bound to no local. A message no arm takes is dropped.
     fn ext_out_fn(&self, arms: &[QExtArm]) -> FunctionValue<'ctx> {
         let b = self.builder;
         let llctx = self.module.get_context();
-        let (i8t, i32t, f32t) = (llctx.i8_type(), llctx.i32_type(), llctx.f32_type());
+        let (i32t, f32t) = (llctx.i32_type(), llctx.f32_type());
         let ptrt = llctx.ptr_type(AddressSpace::default());
         let shaped = arms.iter().any(|a| a.sel.is_some());
         let params: Vec<inkwell::types::BasicMetadataTypeEnum<'ctx>> = if shaped {
@@ -333,9 +380,16 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                 )
                 .unwrap();
             let mut both = b.build_and(o, n, "xo.m").unwrap();
-            if let Some(ns) = floats_only {
+            if let (Some(ns), true) = (floats_only, a.syms.is_empty()) {
                 both = b.build_and(both, ns, "xo.mn").unwrap();
+            } else if let Some(ns) = floats_only {
+                // an arm of names: `syms` is set, and its atoms are tested one by one below
+                let nn = b.build_not(ns, "xo.nn").unwrap();
+                both = b.build_and(both, nn, "xo.mn").unwrap();
             }
+            // the names' tests, when the arm has them: they run after the outlet, count and selector tests
+            let named = (!a.syms.is_empty()).then(|| llctx.append_basic_block(f, "xo.names"));
+            let matched = named.unwrap_or(run);
             let mut given = None;
             if let Some(QExtSel::Given) = &a.sel {
                 // any selector, no byte compared: its id by the search of the sorted index, a name the table lacks
@@ -359,35 +413,45 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                 given = Some(id);
             } else if let Some(QExtSel::Const(s)) = &a.sel {
                 // the selector: each byte of `s` and its NUL against the message's, the first difference to `next`
-                let mut chk = llctx.append_basic_block(f, "xo.sel");
+                let chk = llctx.append_basic_block(f, "xo.sel");
                 b.build_conditional_branch(both, chk, next).unwrap();
                 let sel = f.get_nth_param(4).unwrap().into_pointer_value();
-                for (i, byte) in s.bytes().chain(std::iter::once(0)).enumerate() {
-                    b.position_at_end(chk);
-                    // SAFETY: the bytes before `i` equal `s`'s, none of them NUL, so byte `i` is inside the
-                    // runtime's NUL-terminated selector.
+                bytes_eq(b, f, sel, s, (chk, matched, next), SEL_NAMES);
+            } else {
+                b.build_conditional_branch(both, matched, next).unwrap();
+            }
+            if let Some(mut at) = named {
+                // per atom, the entry of `syms`: null at a float, at a name non-null and its bytes the constant's
+                let syms = f.get_nth_param(7).unwrap().into_pointer_value();
+                for (i, name) in a.syms.iter().enumerate() {
+                    b.position_at_end(at);
+                    // SAFETY: i < argc, which the match above checked, and `syms` holds argc entries.
                     let p = unsafe {
-                        b.build_in_bounds_gep(i8t, sel, &[i32t.const_int(i as u64, false)], "xo.sp")
+                        b.build_in_bounds_gep(
+                            ptrt,
+                            syms,
+                            &[i32t.const_int(i as u64, false)],
+                            "xo.yp",
+                        )
                     }
                     .unwrap();
-                    let c = b.build_load(i8t, p, "xo.sc").unwrap().into_int_value();
-                    let eq = b
-                        .build_int_compare(
-                            inkwell::IntPredicate::EQ,
-                            c,
-                            i8t.const_int(byte as u64, false),
-                            "xo.se",
-                        )
-                        .unwrap();
-                    chk = if byte == 0 {
+                    let e = b.build_load(ptrt, p, "xo.y").unwrap().into_pointer_value();
+                    let null = b.build_is_null(e, "xo.yn").unwrap();
+                    let last = i + 1 == a.syms.len();
+                    let after = if last {
                         run
                     } else {
-                        llctx.append_basic_block(f, "xo.sel")
+                        llctx.append_basic_block(f, "xo.names")
                     };
-                    b.build_conditional_branch(eq, chk, next).unwrap();
+                    if let Some(s) = name {
+                        let chk = llctx.append_basic_block(f, "xo.nm");
+                        b.build_conditional_branch(null, next, chk).unwrap();
+                        bytes_eq(b, f, e, s, (chk, after, next), NAME_NAMES);
+                    } else {
+                        b.build_conditional_branch(null, after, next).unwrap();
+                    }
+                    at = after;
                 }
-            } else {
-                b.build_conditional_branch(both, run, next).unwrap();
             }
             b.position_at_end(run);
             let mut loc: HashMap<u32, FloatValue<'ctx>> = HashMap::new();
@@ -396,7 +460,9 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                 let v = b.build_unsigned_int_to_float(id, f32t, "xo.idf").unwrap();
                 loc.insert(a.param, v);
             }
-            for i in 0..a.nfloats {
+            // a name's atom is bound to no local: the arm sends the name itself
+            for i in (0..a.nfloats).filter(|i| a.syms.get(*i as usize).is_none_or(Option::is_none))
+            {
                 // SAFETY: i < argc, which the match above checked.
                 let p = unsafe {
                     b.build_in_bounds_gep(f32t, argv, &[i32t.const_int(i as u64, false)], "xo.ap")

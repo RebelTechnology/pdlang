@@ -450,3 +450,120 @@ fn a_shape_arm_runs_only_when_the_symbol_array_is_null() {
         );
     }
 }
+
+/// cyclone's `listfunnel` (format 18: a name at every atom of its `list` and `anything` slots, its outlet's
+/// `list:f2` and `list:f1+s1`), registered from a directory of its own.
+fn listfunnel_class() {
+    let d = std::env::temp_dir().join(format!("pdlang_qgen_lf_{}", std::process::id()));
+    std::fs::create_dir_all(&d).expect("temp dir");
+    let text = "format             18\nclass              listfunnel\nsetup              listfunnel_setup\n\
+                library            test\npd                 0.56-5 f009fd8d  extrt 1\n\
+                creation           A_DEFFLOAT\ninlets             c\noutlets            c:list2\n\
+                methods            float symbol list anything offset(f)\nsize               64\n\
+                heap_ctor          const 0\nheap_msg           0\nclocks             0\nalloc_in_perform   no\n\
+                emits_from_perform no\nvariadic           none\n\
+                sends              float=0:1 symbol=0:1 list=0:unbounded anything=0:unbounded offset=none\n\
+                symatoms           symbol=0 list=* anything=*\noutshapes          0=list:f2,list:f1+s1\n";
+    std::fs::write(d.join("listfunnel.desc"), text).expect("write");
+    ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], &["listfunnel"]).expect("loads");
+}
+
+/// `msg` from a loadbang into listfunnel, its outlet into a `print`.
+fn lf_patch(msg: &str) -> String {
+    format!(
+        "#N canvas 0 0 450 300 12;\n#X obj 0 0 loadbang;\n#X msg 0 30 {};\n#X obj 0 60 listfunnel;\n\
+         #X obj 0 90 print lf;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+        msg
+    )
+}
+
+/// The bytes of the names an atom hook's arms of names compare, in order, as characters (`\0` for the NUL).
+fn name_bytes(f: &str) -> String {
+    f.lines()
+        .filter(|l| l.contains("%xo.ne") && l.contains("icmp eq i8"))
+        .map(|l| {
+            let v: i64 = l
+                .rsplit(", ")
+                .next()
+                .unwrap_or("")
+                .trim()
+                .parse()
+                .expect("a byte");
+            if v == 0 {
+                '\0'
+            } else {
+                (v as u8) as char
+            }
+        })
+        .collect()
+}
+
+/// An arm of names (listfunnel's `list:f1+s1` for `[1 foo 3(`) runs on the atom hook with no search: after its
+/// outlet, count and `list` selector tests it needs a non-null symbol array (`%xo.nn`) and, per atom, the array's
+/// entry (`%xo.y`): null at the float, and at the name non-null and its bytes `foo` and the NUL compared inline
+/// (`%xo.ne`), no libc call; the arm of floats (`list:f2`) keeps the null test of the array. The module has neither
+/// the symbol search nor its index, and a call of floats only (`[1 2 3(`) has no test of names.
+#[test]
+fn a_name_arm_compares_each_atom_inline_with_no_search() {
+    listfunnel_class();
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let ir = ir(&lf_patch("1 foo 3"), mode);
+        assert_eq!(
+            ir.matches("call i32 @pdlang_ext_call_a(").count(),
+            1,
+            "{:?}\n{}",
+            mode,
+            ir
+        );
+        assert!(!ir.contains("@pdlang_ext_call_f("), "{:?}\n{}", mode, ir);
+        assert!(
+            !ir.contains("pdlang_q_symfind") && !ir.contains("pdlang_qsymsort"),
+            "{:?}\n{}",
+            mode,
+            ir
+        );
+        assert!(
+            !ir.contains("strcmp") && !ir.contains("memcmp") && !ir.contains("bcmp"),
+            "{:?}",
+            mode
+        );
+        let f = body(&ir, "pdlang_q_xo0");
+        assert_eq!(selector_bytes(f), "list\0list\0", "{:?}\n{}", mode, f);
+        assert_eq!(name_bytes(f), "foo\0", "{:?}\n{}", mode, f);
+        let nn: Vec<&str> = f.lines().filter(|l| l.contains("%xo.nn =")).collect();
+        assert_eq!(nn.len(), 1, "{:?}\n{}", mode, f);
+        assert!(
+            nn[0].contains("xor i1 %xo.ns, true"),
+            "{:?}: {}",
+            mode,
+            nn[0]
+        );
+        assert_eq!(
+            f.lines()
+                .filter(|l| l.contains("%xo.mn") && l.ends_with(", %xo.ns"))
+                .count(),
+            1,
+            "{:?}\n{}",
+            mode,
+            f
+        );
+        assert_eq!(
+            f.lines()
+                .filter(|l| l.contains("%xo.yn") && l.contains("icmp eq ptr"))
+                .count(),
+            2,
+            "{:?}\n{}",
+            mode,
+            f
+        );
+        let floats = super::ext_tests::ir(&lf_patch("1 2 3"), mode);
+        let f = body(&floats, "pdlang_q_xo0");
+        assert_eq!(selector_bytes(f), "list\0", "{:?}\n{}", mode, f);
+        assert!(
+            !f.contains("%xo.nn") && !f.contains("%xo.y"),
+            "{:?}\n{}",
+            mode,
+            f
+        );
+    }
+}

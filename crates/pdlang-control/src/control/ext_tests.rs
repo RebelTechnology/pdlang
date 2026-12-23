@@ -1022,15 +1022,15 @@ fn a_format_value_that_is_not_a_positive_integer_is_refused() {
 #[test]
 fn a_newer_format_is_refused_before_any_key_check() {
     for (v, shown) in [
-        ("18", "18"),
-        ("0018", "0018"),
+        ("19", "19"),
+        ("0019", "0019"),
         ("99999999999999999999", "99999999999999999999"),
     ] {
         let text = format!("frobnicate 1\n{}format {}\n", text_of("pfxavg~"), v);
         assert_eq!(
             parse_descriptor(&text).unwrap_err().text(),
             format!(
-                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (17): a newer pdlang \
+                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (18): a newer pdlang \
                  reads it",
                 shown
             )
@@ -5141,6 +5141,42 @@ fn a_symatoms_line_gives_the_atoms_a_constant_name_may_take() {
             .into_text();
         assert!(
             e.contains("key `symatoms`") && e.contains(why),
+            "{}: {}",
+            line,
+            e
+        );
+    }
+}
+
+/// A `symatoms` entry `<slot>=*` (format 18) admits a name at every atom one call carries, 0 to 255, beside another
+/// slot's plain atoms; it is refused in a descriptor of format 17, and `*` mixed with indices is malformed.
+#[test]
+fn a_symatoms_star_entry_admits_every_atom_of_the_slot_at_format_18() {
+    let at18 =
+        |line: &str| onebang_text(line).replace("format             15", "format             18");
+    let c = parse_descriptor(&at18("symbol=0 list=* anything=*")).unwrap();
+    let all: Vec<usize> = (0..256).collect();
+    assert_eq!(c.symbol_atoms("symbol"), vec![0]);
+    assert_eq!(c.symbol_atoms("list"), all);
+    assert_eq!(c.symbol_atoms("anything"), all);
+    assert!(c.symbol_atoms("float").is_empty());
+    let e = parse_descriptor(
+        &onebang_text("symbol=0 list=*").replace("format             15", "format             17"),
+    )
+    .unwrap_err()
+    .into_text();
+    assert!(
+        e.contains("key `symatoms`")
+            && e.contains(
+                "a `<slot>=*` entry is of format 18, and the descriptor declares format 17"
+            ),
+        "{}",
+        e
+    );
+    for line in ["list=*,3", "list=0,*", "list=**", "list=*0"] {
+        let e = parse_descriptor(&at18(line)).unwrap_err().into_text();
+        assert!(
+            e.contains("key `symatoms`") && e.contains("an entry is"),
             "{}: {}",
             line,
             e

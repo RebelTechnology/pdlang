@@ -277,7 +277,7 @@ pub use queue::{
 };
 pub use queue::{CellId, QHostLoad, HOST_LOAD_CELLS};
 pub use queue::{
-    ExtCallSite, ExtHost, QClockOp, QExt, QExtArm, QExtClock, QExtSel, EXT_CLOCK_METHOD,
+    ExtCallSite, ExtHost, ExtMsg, QClockOp, QExt, QExtArm, QExtClock, QExtSel, EXT_CLOCK_METHOD,
     EXT_INLET_METHOD,
 };
 pub use queue::{QBang, QDelay, QProc, QSnap, QTabDone, QTarget, QThr};
