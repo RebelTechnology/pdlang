@@ -13,7 +13,11 @@
  *    hook, and the atom hook gets the outer call's later messages;
  *  - a message holding a symbol gives `syms` with the name at the symbol and NULL at the float, its float 0;
  *  - a pointer atom is dropped with the shape post, once per instance; a message of 70 floats is clipped to 64;
- *  - pdlang_ext_call_f after the atom call sends to the float hook only.
+ *  - pdlang_ext_call_f after the atom call sends to the float hook only;
+ *  - `keep`, a class with a pointer method whose constructor makes a proxy larger than the object pool before its own
+ *    object (ELSE's hot), is created, the proxy from the heap; its clock sends the message it kept, `foo x 2`, to the
+ *    atom hook of pdlang_ext_clock_fire_a, a pointer it sends is dropped with the shape post, and a clock fired
+ *    through pdlang_ext_clock_fire_f sends its float to the float hook only.
  *
  * Exit 0 when every check holds.
  *
@@ -76,8 +80,40 @@ static void tag_long(t_object *x)
 }
 static void *tag_new(void) { t_object *x = (t_object *)pd_new(tag_class); outlet_new(x, &s_anything); return x; }
 
+typedef struct { t_object o; char big[2000]; } t_keepproxy;
+typedef struct { t_object o; t_symbol *sel; int n; t_atom v[8]; t_clock *clock; t_pd *proxy; } t_keep;
+static t_class *keep_class, *keepproxy_class;
+static void keep_any(t_keep *x, t_symbol *s, int argc, t_atom *argv)
+{
+    int i;
+    x->sel = s;
+    x->n = argc < 8 ? argc : 8;
+    for (i = 0; i < x->n; i++) x->v[i] = argv[i];
+}
+static void keep_float(t_keep *x, t_float f) { x->sel = &s_float; x->n = 1; SETFLOAT(x->v, f); }
+static void keep_pointer(t_keep *x, t_gpointer *gp) { (void)gp; x->sel = &s_pointer; }
+static void keep_ptr(t_keep *x) { outlet_pointer(x->o.ob_outlet, 0); }
+static void keep_tick(t_keep *x) { outlet_anything(x->o.ob_outlet, x->sel, x->n, x->v); }
+static void *keep_new(void)
+{
+    t_pd *p = pd_new(keepproxy_class);
+    t_keep *x = (t_keep *)pd_new(keep_class);
+    x->proxy = p;
+    x->sel = &s_bang;
+    x->clock = clock_new(x, (t_method)keep_tick);
+    outlet_new(&x->o, &s_anything);
+    return x;
+}
+
 static void setup(void)
 {
+    keep_class = class_new(gensym("keep"), (t_newmethod)keep_new, 0, sizeof(t_keep), 0, 0);
+    class_addfloat(keep_class, (t_method)keep_float);
+    class_addanything(keep_class, (t_method)keep_any);
+    class_addpointer(keep_class, (t_method)keep_pointer);
+    class_addmethod(keep_class, (t_method)keep_ptr, gensym("ptr"), 0);
+    keepproxy_class = class_new(gensym("keepproxy"), 0, 0, sizeof(t_keepproxy), CLASS_PD, 0);
+    class_addpointer(keepproxy_class, (t_method)keep_pointer);
     fbits_class = class_new(gensym("fbits"), (t_newmethod)fbits_new, 0, sizeof(t_fbits), 0, A_DEFFLOAT, 0);
     class_addmethod(fbits_class, (t_method)fbits_split, gensym("split"), 0);
     class_addmethod(fbits_class, (t_method)fbits_set, gensym("set"), A_DEFFLOAT, 0);
@@ -91,9 +127,9 @@ static void setup(void)
     class_addmethod(tag_class, (t_method)tag_long, gensym("long"), 0);
 }
 
-static const struct pdlang_ext_counts counts = {1024, 1024, 3, 8, 8, 8, 1, 1, 64, 1024, 16};
+static const struct pdlang_ext_counts counts = {4096, 1024, 5, 8, 8, 8, 1, 1, 64, 1024, 16};
 static unsigned char block[32768] __attribute__((aligned(16)));
-static unsigned char heap[2048] __attribute__((aligned(16)));
+static unsigned char heap[4096] __attribute__((aligned(16)));
 
 static char outs[8][512], fouts[8][64], posts[8][256], symline[64];
 static int nouts, nfouts, nposts, fails, nested_inst = -1, nsymsnull;
@@ -212,6 +248,28 @@ int main(void)
     check(!pdlang_ext_call_a(block, 0, on_outa, on_post, 99, 1, 1, half, 0)
         && !pdlang_ext_call_a(block, 0, on_outa, on_post, a, -1, 0, 0, 0) && nouts == 0 && nposts == 0,
         "an instance the block lacks or a negative method: nothing runs or posts");
+
+    clear();
+    a = pdlang_ext_new_floats(block, "keep", 0, 0, "c", "c");
+    check(a >= 0 && nposts == 0, "keep, whose constructor makes a proxy of 2 kB before its own object, is created");
+    {
+        static const float args[3] = {0, 0, 2};
+        static const char *const syms[3] = {"foo", "x", 0};
+        check(pdlang_ext_call_a(block, 0, on_outa, on_post, a, 4, 3, args, syms) && nouts == 0, "keep keeps `foo x 2`");
+    }
+    check(pdlang_ext_clock_fire_a(block, 0, on_outa, on_post, a, 0) && nouts == 1 && nfouts == 0
+        && !strcmp(outs[0], "0: foo x 2") && !strcmp(symline, "x NULL 0"),
+        "its clock sends `foo x 2` to the atom hook, x at the symbol and NULL at the float");
+    clear();
+    check(call_a(a, "ptr", 0, 0) && nouts == 0 && nposts == 1
+        && !strcmp(posts[0], "pdlang: keep outlet 0 emitted a message of an undeclared shape, dropped"),
+        "outlet_pointer's message is dropped with the shape post");
+    clear();
+    check(pdlang_ext_call_f(block, 0, on_outf, on_post, a, 1, 1, half)
+        && pdlang_ext_clock_fire_f(block, 0, on_outf, on_post, a, 0) && nouts == 0 && nfouts == 1
+        && !strcmp(fouts[0], "0: 0.5"), "pdlang_ext_clock_fire_f sends the kept 0.5 to its float hook only");
+    clear();
+    check(!pdlang_ext_clock_fire_a(block, 0, on_outa, on_post, a, 1) && nouts == 0, "a clock the instance lacks: nothing runs");
     check(pdlang_extrt_failed(block) == 0, "no failure of the block");
     printf("test_extrt_callsel: %s (%d failed)\n", fails ? "FAIL" : "PASS", fails);
     return fails != 0;

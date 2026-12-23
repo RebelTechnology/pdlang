@@ -384,6 +384,11 @@ const EXT_IMPORTS: &[(&str, &str, &str)] = &[
         "Runs the callback of an instance's clock n; outf and post are the module's hooks.",
     ),
     (
+        "pdlang_ext_clock_fire_a",
+        "int pdlang_ext_clock_fire_a(void *block, void *ud, void (*outa)(void *ud, int inst, int outlet, int mode, const char *sel, int argc, const float *argv, const char *const *syms), void (*post)(void *ud, int level, const char *line), int inst, int n);",
+        "As pdlang_ext_clock_fire_f, for a callback that sends messages with selectors or symbols: outa is the hook of pdlang_ext_call_a. A runtime without this entry fails the link naming it.",
+    ),
+    (
         "pdlang_extrt_set_print",
         "int pdlang_extrt_set_print(const void *ctx, void (*print)(void *ud, int level, const char *line), void *ud);",
         "Sets the print hook of the ctx (the object's pdlang_ext_set_print calls it).",
