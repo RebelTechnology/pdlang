@@ -1,6 +1,7 @@
-//! libpd / pdlang mode: a list into the main inlet of a signal object ([`spread_main_lists`]), whatever box sends it.
+//! libpd / pdlang mode: a list into the main inlet of a signal object, or of `swap`, `int`, `moses` or `metro`
+//! ([`spread_main_lists`]), whatever box sends it.
 //!
-//! No `CLASS_MAINSIGNALIN` class of [`main_list_inlets`] has a list method, so Pd's `pd_defaultlist` hands a list to
+//! No class of [`main_list_inlets`] has a list method, so Pd's `pd_defaultlist` hands a list to
 //! `obj_list` (src/m_obj.c:296-315), which sends atoms 2.. to the inlets 1.. in order and then atom 1 to the main inlet,
 //! the atoms past the last inlet dropped. A hidden `unpack` does the same (right to left, the left outlet last).
 //!

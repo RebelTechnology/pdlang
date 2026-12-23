@@ -1964,12 +1964,15 @@ As built and measured:
    osc~ phase message from the queue; `phasor~` / `line~` / other signal objects driven by the queue; signal -> control on
    the queue (snapshot~, r59_05); MIDI patches coupled to the signal graph (r54_01, unchanged path); run-time `mod` and
    control unops (`sin`, ...); the static path's bare message-driven `osc~`; ARM link only (R15).
-9. **A list into a main signal inlet (libpd / pdlang).** No multi-inlet `CLASS_MAINSIGNALIN` class but `biquad~` (whose
-   list is its coefficients) has a list method, so Pd's `pd_defaultlist` hands a list to `obj_list`
-   (src/m_obj.c:296-315), which sends atoms 2.. to inlets 1.. in order, then atom 1 to the main inlet's scalar, the atoms
-   past the last inlet dropped. `spread_main_lists` (`control/desugar/mainlist.rs`), the first step of
-   `drop_plain_inlet_messages` (so no later float is dropped with a first one a signal hides) and of `insert_binop_vars`,
-   does it with hidden boxes:
+9. **A list into the main inlet of a class without a list method (libpd / pdlang).** No multi-inlet
+   `CLASS_MAINSIGNALIN` class but `biquad~` (whose list is its coefficients) has a list method, nor have the control
+   classes `swap` / `fswap`, `int` / `i`, `moses` and `metro`, so Pd's `pd_defaultlist` hands a list to `obj_list`
+   (src/m_obj.c:296-315), which sends atoms 2.. to inlets 1.. in order, then atom 1 to the main inlet, the atoms past the
+   last inlet dropped. `spread_main_lists` (`control/desugar/mainlist.rs`), the first step of `drop_plain_inlet_messages`
+   (so no later float is dropped with a first one a signal hides) and of `insert_binop_vars`, does it with hidden boxes.
+   For `expr~` and `fexpr~`, whose inlet count is their text's, `pd_sig_expr_inlets` (`lower/sigexpr/inlets.rs`) calls
+   the same `spread_lists` before it puts a `sig~` in front of an inlet. The other control classes (`float`, `clip`,
+   `random`, `line`, `pipe`, the binops, ...) lower their lists themselves.
    - **Numbers only.** An `unpack f f ...` (one outlet per inlet) takes the edge's place, outlet k into inlet k, and no
      outlet goes into a signal inlet a signal feeds (Pd sets a scalar there it does not read). Each class's own lowering
      then reads its inlets' floats.
@@ -1978,7 +1981,15 @@ As built and measured:
    - **A list and another selector from one source** (`clear, 0 2000`, or both through one receive): a `route` of the
      selectors in front of the `unpack`. `clear` goes through a `[clear(` of its own, `ft1` into the inlet whose method
      it is, a word the class has no method for to a post of Pd's line; any other method (`set`) stays on the source's own
-     edge, with atom 1, and the `unpack` then feeds inlets 1.. alone.
+     edge, with atom 1, and the `unpack` then feeds inlets 1.. alone. A method of `fexpr~` goes through a `[list prepend
+     <method>]` -> `[list trim]`, which the box's lowering refuses by name.
+   - **A control class** never keeps the source's own edge: `metro` would start on atom 1 before its new interval is set.
+     Where the source may send a bang, `bang` is a selector of the `route`, straight into the main inlet (the `unpack`
+     sends nothing for one), or into a post for `moses`, which has no bang method. `metro`'s `stop` goes through a
+     `[stop(`, its `ft1` into inlet 1, and `int`'s `send` through a `[list prepend send]` -> `[list trim]`.
+   - **A source that may send a word not known here** (a line of `text sequence`, a list led by a symbol through `list
+     trim`): the `route` also names `list` and `float`, and only those two outlets feed the `unpack`, so the word's atoms
+     do not set the inlets. The last outlet posts `<class>: no method for the message`, where Pd names the word.
 
    Which outlets may send a list is read from the patch by a walk back from the edge (`Walk`, a least fixpoint, so a
    cycle of boxes ends it): message boxes (`$` arguments count as numbers), `;` parts and their receives, `s` / `r`,
@@ -1996,22 +2007,36 @@ As built and measured:
    | `samphold~ tabread4~ fft~ ifft~` | inf | inf | inf | inf | inf | inf | inf | inf |
    | `rifft~` (libpd / pdlang mode), dB | 324 / 148 | 324 / 148 | 324 / 148 | 324 / 148 | 324 / 148 | 324 / 148 | 324 / 148 | 324 / 148 |
    | `framp~`, dB | 148 | 148 | 148 | 148 | 148 | 148 | 148 | 148 |
+   | `expr~ fexpr~` | inf | inf | inf | inf | inf | inf | inf | inf |
+   | `swap int moses metro` | inf | inf | inf | inf | inf | inf | inf | inf |
+   | cyclone `>~ <~ >=~ <=~ ==~ !=~` | same IR | same IR | same IR | same IR | same IR | same IR | same IR | same IR |
    | `threshold~` | refused | refused | refused | refused | refused | refused | refused | refused |
-   | `expr~` | refused | lost | lost | refused | lost | refused | lost | lost |
+
+   A message box `loadbang` fires gives the same for the last three built rows. "Same IR": the oracle does not run
+   cyclone's C for the comparisons, so the check is that the list compiles to the IR of the same patch with an
+   `[unpack f f]` written in front of the box.
 
    The refusals: `threshold~`, and a `set` beside a list into `tabread4~`, "a control edge into a signal object the queue
-   does not drive: `<source>` -> `<box>`"; `expr~` "a message into an `expr~` inlet is not built" (from a box named there);
-   `clear` and a list from one source into `lop~`, whose cutoff the list then drives, "`clear` with a signal cutoff is not
+   does not drive: `<source>` -> `<box>`"; a method of `fexpr~` beside a list, "a message connection into inlet 0 ... is
+   not built"; `metro`'s `tempo`, as without a list, "a `tempo` message ... is not supported"; `clear` and
+   a list from one source into `lop~`, whose cutoff the list then drives, "`clear` with a signal cutoff is not
    supported"; `set` and a list into `slop~`, "the `set` message is not lowered"; a list whose length `list append`'s
    right inlet sets at run time, and a list with a symbol `pack` stores at run time, by those boxes' own texts; an
    argument-less `log~` with a signal on its value inlet, by name.
 
-   Not built, each taking a list's first float alone, silently: `expr~` where the table says "lost" (`sigexpr/inlets.rs`
-   puts a `sig~` in front of its inlets before this pass runs); the cyclone comparison `>~`, compiled to the IR of its
-   first float; and a list the host sends (`pdlang_send` with several atoms) to an exposed receive that feeds a main
-   signal inlet: what a host will send is not in the patch, so the receive counts as a source of floats (`300 0.25` into
-   `osc~`: 1.7 dB; through an `[unpack f f]` written in the patch it is exact). Rows: tests/cases/mainlist.mk (`p387_*`)
-   and tests/cases/mainsig.mk `pms_k_list` .. `pms_r_pack`; unit tests: `desugar/mainlist_tests.rs`.
+   Not built, silently taking a list's first float alone: a list the host sends (`pdlang_send` with several atoms) to an
+   exposed receive that feeds such an inlet. What a host will send is not in the patch, so the receive counts as a source
+   of floats and bangs (`300 0.25` into `osc~`: 1.7 dB; through an `[unpack f f]` written in the patch it is exact).
+
+   Not exact in the console alone, audio and prints being Pd's: a symbol that only some of a source's lists have at a
+   place (`list foo 3, 4` into `swap`) posts `unpack: type mismatch` for Pd's `swap: no method for 'symbol'`.
+
+   Two neighbours this pass does not touch, silently wrong: a word with atoms from a source that sends no list (`foo 200,
+   1` into `metro`, which Pd answers with a post and pdlang takes as a float), and a list into an inlet 1 (`2 60` into
+   `swap`'s, where Pd posts `inlet: expected 'float' but got 'list'` and pdlang stores the 2).
+
+   Rows: tests/cases/mainlist.mk (`p387_*`, `p388_*`) and tests/cases/mainsig.mk `pms_k_list` .. `pms_r_pack`; unit
+   tests: `desugar/mainlist_tests.rs` and `lower/sigexpr/inlets_tests.rs`.
 
 ## 28. Run-time control into the signal graph without a host parameter; every control binop / unop on the run-time queue
 

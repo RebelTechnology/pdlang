@@ -445,6 +445,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `log~` as Pd's: -1000 at <= 0, `log` in double, a float multiplier for a scalar base, `logf` for a signal base of 1 or <= 0 | PASS |
 | `log~` with a scalar left operand (a float or nothing) as Pd's reverse scalar (-1000 at base <= 1 or value < 0) and two-scalar forms | PASS |
 | A list into the main inlet of a signal binop, `dac~`, `log~`, oscillator, filter, `fft~` or `tabread4~`, spread as Pd's `obj_list` (pd modes) | PASS |
+| A list into the main inlet of `expr~`, `fexpr~`, `swap`, `int`, `moses` or `metro`, a bang beside it included, as Pd's `obj_list` (pd modes) | PASS |
+| A list into the main inlet of a cyclone comparison (`>~` ...), spread over its two inlets (pd modes) | PASS |
+| `metro`'s `tempo`, or a method of `fexpr~`, beside a list from one source (pd modes) | refused |
 | A list into `threshold~`'s main inlet; one source's `clear` and list into `lop~`, `set` and list into `slop~` or `tabread4~` (pd modes) | refused |
 | A one-float list (`[list 0.5(`, `[t l]`, `[list append]`) into any inlet of a signal object is that float, static, timed and queue (libpd / pdlang) | PASS |
 | `pow~` as Pd's: 0 to a negative power and a negative base to a non-integer power are 0; `pow` in double, rounded once | PASS |
