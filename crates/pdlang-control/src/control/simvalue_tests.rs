@@ -238,6 +238,12 @@ fn a_list_or_a_symbol_into_a_lifted_class_stays_refused_with_the_old_text() {
     for mode in MODES {
         for (class, msg) in [("f", "4 8"), ("i", "4 8"), ("int", "1 2 3")] {
             let p = pt(&chain(class, msg), mode);
+            // The pd modes spread a list over `int`'s two inlets: the first float is sent.
+            if class != "f" && mode.follows_pd() {
+                let first: f32 = msg[..1].parse().expect("a float");
+                assert_eq!(sig_values(&static_plan(&p)), [first], "{mode:?} {class}");
+                continue;
+            }
             let e = lifted(&p).unwrap_err();
             assert!(
                 e.text().contains("a list or a symbol into"),

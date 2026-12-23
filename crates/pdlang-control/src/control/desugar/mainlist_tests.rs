@@ -349,6 +349,156 @@ fn posts(q: &Patch) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The control classes without a list method, each with Pd's name for it.
+const CTL: [(&str, &str); 6] = [
+    ("swap 9", "swap"),
+    ("fswap 9", "swap"),
+    ("int 7", "int"),
+    ("i 7", "int"),
+    ("moses 5", "moses"),
+    ("metro 100", "metro"),
+];
+
+#[test]
+fn a_control_class_or_a_comparison_gets_an_unpack_of_two() {
+    let cmp = crate::cyclone_classes::COMPARISONS.iter();
+    let cmp = cmp.flat_map(|c| [format!("{c} 0"), format!("cyclone/{c} 0")]);
+    for class in CTL.iter().map(|c| c.0.to_string()).chain(cmp) {
+        let obj = format!("obj {class}");
+        let boxes = ["msg 3 0.25 9", "obj t a", &obj];
+        let wires = [(0, 0, 1, 0), (1, 0, 2, 0)];
+        for mode in PD_MODES {
+            let q = spread_main_lists(&patch(mode, &boxes, &wires));
+            let want = ("unpack f f".to_string(), vec![(0, 0), (1, 1)]);
+            assert_eq!(unpack_of(&q), Some(want), "{mode:?} {class}");
+            assert_eq!(feeds(&q, 2, 0), ["unpack f f:0"], "{mode:?} {class}");
+            assert_eq!(spread_main_lists(&q), q, "{mode:?} {class}: once");
+        }
+        let hv = patch(CompatMode::Hvcc, &boxes, &wires);
+        assert_eq!(spread_main_lists(&hv), hv, "hvcc {class}");
+    }
+}
+
+/// A bang beside a list, in one box, through `[t a]`, or from another sender of the receive's name.
+#[test]
+fn a_bang_goes_around_a_control_class_unpack() {
+    let sources: [Source; 3] = [
+        (&["msg 1 60 \\, bang"], &[], (0, 0)),
+        (&["msg 1 60 \\, bang", "obj t a"], &[(0, 0, 1, 0)], (1, 0)),
+        (
+            &["msg 1 60", "obj s x", "obj loadbang", "obj s x", "obj r x"],
+            &[(0, 0, 1, 0), (2, 0, 3, 0)],
+            (4, 0),
+        ),
+    ];
+    for (boxes, wires, (s, o)) in sources {
+        for (class, name) in CTL {
+            let obj = format!("obj {class}");
+            let mut b = boxes.to_vec();
+            b.push(&obj);
+            let mut w = wires.to_vec();
+            w.push((s, o, boxes.len(), 0));
+            for mode in PD_MODES {
+                let q = spread_main_lists(&patch(mode, &b, &w));
+                let into = feeds(&q, boxes.len(), 0);
+                if name == "moses" {
+                    let line = "moses: no method for 'bang'".to_string();
+                    assert_eq!(into, ["unpack f f:0"], "{mode:?} {boxes:?}");
+                    assert_eq!(posts(&q), [("route bang:0".to_string(), line)], "{mode:?}");
+                } else {
+                    let want = ["unpack f f:0", "route bang:0"];
+                    assert_eq!(into, want, "{mode:?} {class} {boxes:?}");
+                }
+                assert_eq!(spread_main_lists(&q), q, "{mode:?} {class}: once");
+            }
+        }
+    }
+}
+
+/// The source's own edge would start a `metro` on atom 1 before the new interval, and hand `int` the list again.
+#[test]
+fn a_control_class_method_beside_a_list_leaves_by_its_own_box() {
+    for mode in PD_MODES {
+        let one = |msg: &str, obj: &str| {
+            let boxes = [format!("msg {msg}"), format!("obj {obj}")];
+            let q = spread_main_lists(&patch(mode, &[&boxes[0], &boxes[1]], &[(0, 0, 1, 0)]));
+            assert_eq!(spread_main_lists(&q), q, "{mode:?} {msg}: once");
+            (feeds(&q, 1, 0), feeds(&q, 1, 1))
+        };
+        let (main, cold) = one("stop \\, 1 50", "metro 100");
+        assert_eq!(main, ["unpack f f:0", "[stop("], "{mode:?}");
+        assert_eq!(cold, ["unpack f f:1"], "{mode:?}");
+        let (main, cold) = one("ft1 200 \\, 1 50", "metro 100");
+        assert_eq!(main, ["unpack f f:0"], "{mode:?}");
+        assert_eq!(cold, ["unpack f f:1", "route ft1:0"], "{mode:?}");
+        let (main, _) = one("send x \\, 3 5", "i 7");
+        assert_eq!(main, ["unpack f f:0", "list trim:0"], "{mode:?}");
+    }
+}
+
+#[test]
+fn a_control_class_posts_pds_line_under_pds_class_name() {
+    for mode in PD_MODES {
+        for (class, name) in CTL {
+            let obj = format!("obj {class}");
+            let q = spread_main_lists(&patch(mode, &["msg foo 1 \\, 3 x", &obj], &[(0, 0, 1, 0)]));
+            let want = [
+                ("route foo:0", format!("{name}: no method for 'foo'")),
+                (
+                    "unpack f s:1",
+                    "inlet: expected 'float' but got 'symbol'".to_string(),
+                ),
+            ]
+            .map(|(a, b)| (a.to_string(), b));
+            assert_eq!(posts(&q), want, "{mode:?} {class}");
+        }
+    }
+}
+
+/// A line of a text may start with any word, whose atoms must not reach the inlets.
+#[test]
+fn a_word_not_known_here_does_not_reach_the_unpack() {
+    for mode in PD_MODES {
+        let boxes = ["obj text sequence t", "obj metro 100"];
+        let q = spread_main_lists(&patch(mode, &boxes, &[(0, 0, 1, 0)]));
+        let route = "route bang ft1 stop list float";
+        let u = q.nodes.iter().find(|n| n.name == "unpack").expect("one");
+        let into = feeds(&q, u.index.untyped(), 0);
+        assert_eq!(into, [format!("{route}:3"), format!("{route}:4")]);
+        let line = "metro: no method for the message".to_string();
+        assert_eq!(posts(&q), [(format!("{route}:5"), line)], "{mode:?}");
+    }
+}
+
+#[test]
+fn a_control_class_source_without_a_list_is_left_alone() {
+    let sources: [Source; 5] = [
+        (&["msg 3 \\, bang"], &[], (0, 0)),
+        (&["msg gain 0.5"], &[], (0, 0)),
+        (&["obj loadbang"], &[], (0, 0)),
+        // `list trim` sends the message `gain 0.5`, no list.
+        (
+            &["obj loadbang", "obj list append gain 0.5", "obj list trim"],
+            &[(0, 0, 1, 0), (1, 0, 2, 0)],
+            (2, 0),
+        ),
+        (&["msg 3 5", "obj unpack f f"], &[(0, 0, 1, 0)], (1, 0)),
+    ];
+    for (boxes, wires, (s, o)) in sources {
+        for (class, _) in CTL {
+            let obj = format!("obj {class}");
+            let mut b = boxes.to_vec();
+            b.push(&obj);
+            let mut w = wires.to_vec();
+            w.push((s, o, boxes.len(), 0));
+            for mode in PD_MODES {
+                let p = patch(mode, &b, &w);
+                assert_eq!(spread_main_lists(&p), p, "{mode:?} {class} {boxes:?}");
+            }
+        }
+    }
+}
+
 #[test]
 fn a_symbol_atom_and_an_unknown_selector_post_pds_line() {
     let post = |a: &str, b: &str| vec![(a.to_string(), b.to_string())];

@@ -97,6 +97,11 @@ impl Sent {
             .any(|s| s.word.is_none() && s.syms.len() >= 2)
     }
 
+    /// Whether a bang (a list of no atoms) is among the messages.
+    fn has_bang(&self) -> bool {
+        self.shapes.contains(&Shape::numbers(0))
+    }
+
     fn words(&self) -> BTreeSet<&str> {
         self.shapes
             .iter()
@@ -201,9 +206,9 @@ impl<'a> Walk<'a> {
         all
     }
 
-    /// The messages sent to the receive name `name`: a float (the host's), and what the patch sends.
+    /// The messages sent to the receive name `name`: a float or a bang (the host's), and what the patch sends.
     fn named(&mut self, name: &str) -> Sent {
-        let mut all = Sent::of([Shape::numbers(1)]);
+        let mut all = Sent::of([Shape::numbers(0), Shape::numbers(1)]);
         let mut feeds = self.feeds.get(name).cloned().unwrap_or_default();
         feeds.extend(&self.any_feeds);
         for f in feeds {
@@ -250,6 +255,7 @@ impl<'a> Walk<'a> {
             return Sent::unknown();
         };
         let float = || Sent::of([Shape::numbers(1)]);
+        let float_or_bang = || Sent::of([Shape::numbers(0), Shape::numbers(1)]);
         if n.kind == NodeKind::Placeholder {
             return match n.name.as_str() {
                 "msg" => box_parts(patch, n)
@@ -279,6 +285,7 @@ impl<'a> Walk<'a> {
                 Some(Arg::Sym(s)) => match s.as_str() {
                     "l" | "list" | "a" | "anything" => self.arrive(src, 0),
                     "s" | "symbol" => Sent::of([Shape::word("symbol")]),
+                    "b" | "bang" => Sent::of([Shape::numbers(0)]),
                     _ => float(),
                 },
                 _ => float(),
@@ -310,11 +317,12 @@ impl<'a> Walk<'a> {
                 line
             }
             "symbol" | "makefilename" => Sent::of([Shape::word("symbol")]),
-            "sel" | "select" => float(),
+            "loadbang" | "bang" | "b" | "metro" | "delay" | "del" => Sent::of([Shape::numbers(0)]),
+            "sel" | "select" => float_or_bang(),
             _ => match super::super::ext::ext_class(&n.name) {
                 Some(c) => self.ext_sends(c, n, o.index()),
                 None if passes_anything(n) => Sent::unknown(),
-                None => float(),
+                None => float_or_bang(),
             },
         }
     }
@@ -438,7 +446,16 @@ impl<'a> Walk<'a> {
                     Some(Shape::list(part))
                 })
             }
-            "trim" => took.map(|s| Some(Shape::list(s.as_list()))),
+            // A list led by a symbol leaves as a message of that selector, which is not known here.
+            "trim" => {
+                let led = |s: &Shape| match s.word.as_deref() {
+                    None => s.syms.first() == Some(&true),
+                    Some(w) => w == "symbol",
+                };
+                let mut all = took.map(|s| (!led(s)).then(|| s.clone()));
+                all.unknown |= took.shapes.iter().any(led);
+                all
+            }
             "store" => match o {
                 0 => {
                     let mut all = self.arrive(n.index, 1);
@@ -542,9 +559,22 @@ fn route_sends(n: &Node, o: usize, took: &Sent) -> Sent {
     }
 }
 
-/// The number of inlets of a `CLASS_MAINSIGNALIN` class over which Pd's `obj_list` spreads a list into its left inlet,
-/// for the classes with two or more that [`spread_main_lists`] rewrites. `None` for any other node: `biquad~` has a list
-/// method (its coefficients), and one inlet takes atom 1 alone.
+/// Pd's class name of a control class of [`main_list_inlets`]: `i` creates an `int` and `fswap` a `swap`
+/// (src/x_connective.c). `None` for any other node.
+fn ctl_class(n: &Node) -> Option<&'static str> {
+    match n.name.as_str() {
+        "swap" | "fswap" => Some("swap"),
+        "int" | "i" => Some("int"),
+        "moses" => Some("moses"),
+        "metro" => Some("metro"),
+        _ => None,
+    }
+}
+
+/// The number of inlets over which Pd's `obj_list` spreads a list into the left inlet of a class without a list method,
+/// for the classes with two or more that [`spread_main_lists`] rewrites: the `CLASS_MAINSIGNALIN` ones and the control
+/// ones of [`ctl_class`]. `None` for any other node: `biquad~` has a list method (its coefficients), one inlet takes
+/// atom 1 alone, and the other control classes (`float`, `clip`, `random`, ...) lower their lists themselves.
 fn main_list_inlets(n: &Node) -> Option<usize> {
     if n.kind != NodeKind::Object {
         return None;
@@ -556,15 +586,26 @@ fn main_list_inlets(n: &Node) -> Option<usize> {
         "bp~" | "vcf~" | "clip~" => Some(3),
         "cpole~" | "czero~" | "czero_rev~" => Some(4),
         "slop~" => Some(6),
-        s if VANILLA_SIG_BINOPS.contains(&s) => Some(2),
+        _ if ctl_class(n).is_some() => Some(2),
+        s if VANILLA_SIG_BINOPS.contains(&s)
+            || crate::cyclone_classes::is_cyclone_comparison(s) =>
+        {
+            Some(2)
+        }
         _ => None,
     }
 }
 
-/// The methods of the main inlet of a class of [`main_list_inlets`] ([`sigmeth_class`]'s, and the table readers' `set`).
+/// The methods of the main inlet of a class [`spread_lists`] rewrites ([`sigmeth_class`]'s, the table readers' `set`,
+/// `fexpr~`'s of src/x_vexp_if.c:892-910 and the control classes', their bang included).
 fn main_methods(n: &Node) -> &'static [&'static str] {
     match n.name.as_str() {
         "tabread4~" | "tabosc4~" => &["set"],
+        "expr~" => &["version"],
+        "fexpr~" => &["start", "stop", "set", "clear", "verbose", "version"],
+        "metro" => &["bang", "stop", "ft1", "tempo"],
+        "int" | "i" => &["bang", "send"],
+        "swap" | "fswap" => &["bang"],
         _ => sigmeth_class(n).map_or(&[], |(_, _, m)| m),
     }
 }
@@ -576,27 +617,73 @@ enum WordTo {
     Edge,
     /// The inlet that calls the method (`osc~`'s `ft1` is its inlet 1's).
     Inlet(InletIdx),
-    /// A message box of the method, which [`pd_sigmeth_inlets`] lowers from a box that names it alone.
+    /// A message box of this word into the main inlet: a filter's method, which [`pd_sigmeth_inlets`] lowers from a box
+    /// that names it alone, or `metro`'s `stop`.
     Box(&'static str),
+    /// The main inlet, the selector put back in front of the atoms the `route` left (`[list prepend send]` ->
+    /// `[list trim]`).
+    Again(&'static str),
     /// A post of Pd's console line.
     Post(String),
 }
 
+/// A control class never keeps the source's edge, which would hand it the list a second time, its main inlet's float
+/// before the others.
 fn word_to(d: &Node, w: &str) -> WordTo {
-    match (d.name.as_str(), w) {
-        ("osc~" | "phasor~" | "hip~", "ft1") => WordTo::Inlet(InletIdx::new(1)),
+    match (ctl_class(d).unwrap_or(&d.name), w) {
+        ("osc~" | "phasor~" | "hip~" | "metro", "ft1") => WordTo::Inlet(InletIdx::new(1)),
+        ("swap" | "int" | "metro", "bang") => WordTo::Inlet(InletIdx::new(0)),
+        ("metro", "stop") => WordTo::Box("stop"),
+        ("metro", "tempo") => WordTo::Again("tempo"),
+        ("int", "send") => WordTo::Again("send"),
+        // The comparisons' own lowering takes or refuses a selector.
+        (c, _) if crate::cyclone_classes::is_cyclone_comparison(c) => WordTo::Edge,
         ("lop~" | "hip~" | "bp~" | "vcf~", "clear") => WordTo::Box("clear"),
         _ if main_methods(d).contains(&w) => WordTo::Edge,
         _ => wrong_post(d, InletIdx::new(0), w).map_or(WordTo::Edge, WordTo::Post),
     }
 }
 
+/// The type of inlet `k` of an `expr~` / `fexpr~`: `signal` where the text reads it as `$v` / `$x`, else `float`
+/// (src/x_vexp_if.c:413-425).
+fn expr_inlet_type(n: &Node, k: InletIdx) -> &'static str {
+    let args = n.args.iter().filter_map(|a| match a {
+        Arg::Sym(s) => Some(s),
+        Arg::Num(_) => None,
+    });
+    let num = (k.index() + 1).to_string();
+    let reads = |t: &str| {
+        t.split('$').skip(1).any(|v| {
+            let v = v.strip_prefix(['v', 'V', 'x', 'X']);
+            let rest = v.and_then(|v| v.strip_prefix(num.as_str()));
+            rest.is_some_and(|r| !r.starts_with(|c: char| c.is_ascii_digit()))
+        })
+    };
+    match n.body.iter().chain(args).any(|t| reads(t)) {
+        true => "signal",
+        false => "float",
+    }
+}
+
 /// Pd's console line for selector `sel` into inlet `k` of `d`, whose main inlet has no method for it
 /// ([`pd_sig_inlet_wrong_post`]; every class of [`main_list_inlets`] leaves a selector it does not name to
-/// `pd_defaultanything`, src/m_class.c:298-301). `None` for an inlet whose type is not known here.
+/// `pd_defaultanything`, src/m_class.c:298-301). A control class's inlet 1 is a float inlet (`floatinlet_new`, or
+/// `metro`'s `ft1`), and an `expr~` / `fexpr~` inlet's type is its variable's ([`expr_inlet_type`]). `None` for an inlet
+/// whose type is not known here.
 fn wrong_post(d: &Node, k: InletIdx, sel: &str) -> Option<String> {
-    pd_sig_inlet_wrong_post(d, k, sel)
-        .or_else(|| (k == InletIdx::new(0)).then(|| format!("{}: no method for '{sel}'", d.name)))
+    let class = ctl_class(d);
+    let ty = match d.name.as_str() {
+        _ if k == InletIdx::new(0) => None,
+        "expr~" | "fexpr~" => Some(expr_inlet_type(d, k)),
+        _ => class.map(|_| "float"),
+    };
+    if let Some(ty) = ty {
+        return Some(format!("inlet: expected '{ty}' but got '{sel}'"));
+    }
+    pd_sig_inlet_wrong_post(d, k, sel).or_else(|| {
+        let class = class.unwrap_or(&d.name);
+        (k == InletIdx::new(0)).then(|| format!("{class}: no method for '{sel}'"))
+    })
 }
 
 /// Whether edge `e` already has its `route` -> `unpack` beside it: the rewrite keeps such an edge, and runs twice.
@@ -630,10 +717,17 @@ fn has_route(patch: &Patch, e: &Edge) -> bool {
 ///   place, its last outlet into the `unpack`, each other one where [`word_to`] says. A method only the source's own
 ///   edge carries ([`WordTo::Edge`]) keeps that edge, for itself and atom 1; the `route` then follows it and the
 ///   `unpack` feeds the inlets 1.. alone.
+/// * A control class ([`ctl_class`]) has `bang` among the selectors where the source may send one, and its own edge
+///   never stays: `metro` would start on atom 1 before its new interval is set.
 ///
 /// A source that sends single floats and bangs only, or whose class the walk does not follow, keeps its edge alone. A
 /// patch with no such edge, and hvcc mode, is returned unchanged.
 pub(crate) fn spread_main_lists(patch: &Patch) -> Patch {
+    spread_lists(patch, &main_list_inlets)
+}
+
+/// [`spread_main_lists`] over the boxes to which `inlets` gives an inlet count.
+pub fn spread_lists(patch: &Patch, inlets: &dyn Fn(&Node) -> Option<usize>) -> Patch {
     if patch.compat.rules().signal_inlet_rule() == SignalInletRule::Hvcc {
         return patch.clone();
     }
@@ -652,7 +746,7 @@ pub(crate) fn spread_main_lists(patch: &Patch) -> Patch {
         let Some(d) = patch.node(e.dst_node) else {
             continue;
         };
-        let Some(k) = main_list_inlets(d) else {
+        let Some(k) = inlets(d) else {
             continue;
         };
         // An argument-less `log~` with a signal on its value inlet keeps its refusal by name.
@@ -705,8 +799,20 @@ pub(crate) fn spread_main_lists(patch: &Patch) -> Patch {
         let d = patch.node(e.dst_node).expect("edge target exists");
         let mut words: BTreeSet<&str> = sent.words();
         if sent.unknown {
-            words.extend(main_methods(d));
+            // `metro`'s `tempo` is not lowered: a box for a word that may never come would refuse the patch.
+            words.extend(main_methods(d).iter().filter(|w| **w != "tempo"));
         }
+        // The `unpack` sends nothing for a bang. A signal class has no bang method and changes nothing either.
+        if ctl_class(d).is_some() && (sent.unknown || sent.has_bang()) {
+            words.insert("bang");
+        }
+        // Past the words, the `route`'s last outlet is the lists' and floats'. A word that is not known here would set
+        // the inlets to its atoms there, so where one may come those two have outlets of their own.
+        let lists: &[&str] = if sent.unknown {
+            &["list", "float"]
+        } else {
+            &[]
+        };
         let to: Vec<WordTo> = words.iter().map(|w| word_to(d, w)).collect();
         let kept = to.contains(&WordTo::Edge);
         let args = (0..k)
@@ -718,27 +824,32 @@ pub(crate) fn spread_main_lists(patch: &Patch) -> Patch {
             .iter()
             .position(|x| x == e)
             .expect("the edge is still there");
-        if words.is_empty() {
+        if words.is_empty() && lists.is_empty() {
             p.edges[at].dst_node = unpack;
         } else {
-            let route = add(
-                &mut p,
-                e.dst_node,
-                "route",
-                words.iter().map(|w| Arg::Sym(w.to_string())).collect(),
-            );
+            let named = words.iter().chain(lists);
+            let args = named.map(|w| Arg::Sym(w.to_string())).collect();
+            let route = add(&mut p, e.dst_node, "route", args);
             if kept {
                 p.edges.insert(at + 1, e.clone());
                 p.edges[at + 1].dst_node = route;
             } else {
                 p.edges[at].dst_node = route;
             }
-            p.edges.push(Edge {
-                src_node: route,
-                src_outlet: OutletIdx::new(words.len()),
-                dst_node: unpack,
-                dst_inlet: InletIdx::new(0),
-            });
+            for i in 0..lists.len().max(1) {
+                p.edges.push(Edge {
+                    src_node: route,
+                    src_outlet: OutletIdx::new(words.len() + i),
+                    dst_node: unpack,
+                    dst_inlet: InletIdx::new(0),
+                });
+            }
+            if sent.unknown && !kept {
+                let class = ctl_class(d).unwrap_or(&d.name);
+                let line = format!("{class}: no method for the message");
+                let last = OutletIdx::new(words.len() + lists.len());
+                words_to.push((route, last, e.dst_node, WordTo::Post(line)));
+            }
             for (i, t) in to.into_iter().enumerate() {
                 words_to.push((route, OutletIdx::new(i), e.dst_node, t));
             }
@@ -772,7 +883,7 @@ pub(crate) fn spread_main_lists(patch: &Patch) -> Patch {
         let (dst_node, dst_inlet) = match &to {
             WordTo::Edge => continue,
             WordTo::Inlet(k) => (dst, *k),
-            WordTo::Box(_) | WordTo::Post(_) => (next, InletIdx::new(0)),
+            WordTo::Box(_) | WordTo::Again(_) | WordTo::Post(_) => (next, InletIdx::new(0)),
         };
         p.edges.push(Edge {
             src_node,
@@ -799,6 +910,29 @@ pub(crate) fn spread_main_lists(patch: &Patch) -> Patch {
                     dst_node: dst,
                     dst_inlet: InletIdx::new(0),
                 });
+            }
+            WordTo::Again(w) => {
+                let trim = next.succ();
+                for (index, args) in [(next, vec!["prepend", w]), (trim, vec!["trim"])] {
+                    p.nodes.push(Node {
+                        index,
+                        kind: NodeKind::Object,
+                        name: "list".to_string(),
+                        args: args.iter().map(|a| Arg::Sym(a.to_string())).collect(),
+                        body: Vec::new(),
+                    });
+                    if let Some(m) = nest {
+                        p.nesting.insert(index, m);
+                    }
+                }
+                for (src_node, dst_node) in [(next, trim), (trim, dst)] {
+                    p.edges.push(Edge {
+                        src_node,
+                        src_outlet: OutletIdx::new(0),
+                        dst_node,
+                        dst_inlet: InletIdx::new(0),
+                    });
+                }
             }
             WordTo::Edge | WordTo::Inlet(_) => {}
         }

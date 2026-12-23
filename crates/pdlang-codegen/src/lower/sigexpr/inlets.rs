@@ -247,6 +247,17 @@ pub(in crate::lower) fn pd_sig_expr_inlets(patch: &Patch) -> Patch {
     if patch.compat.rules().expr_dialect() != ExprDialect::PdVexp {
         return patch.clone();
     }
+    // A list into an `expr~`'s main inlet is Pd's `obj_list` (src/m_obj.c:296-315): one float per inlet.
+    let spread = pdlang_control::control::spread_lists(patch, &|n| {
+        let pr = match n.name.as_str() {
+            "expr~" => Profile::PdSignal,
+            "fexpr~" => Profile::PdFexpr,
+            _ => return None,
+        };
+        let b = expr::parse_box(&atoms(n), pr).ok()?;
+        (b.inlets > 1).then_some(b.inlets)
+    });
+    let patch = &spread;
     let todo: Vec<(NodeId, Vec<usize>, Vec<usize>)> = patch
         .nodes
         .iter()

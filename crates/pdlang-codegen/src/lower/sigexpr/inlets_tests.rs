@@ -160,6 +160,72 @@ fn fexpr_f_i_and_x_inlets_fed_floats_get_a_sig_and_keep_their_text() {
     }
 }
 
+/// `[MSG( -> [t a] -> [BOX] -> dac~` (nodes 0 .. 3).
+fn list_into(msg: &str, b: &str, mode: CompatMode) -> Patch {
+    parsed(
+        &format!(
+            "#N canvas 0 0 450 300 12;\n#X msg 10 10 {msg};\n#X obj 10 40 t a;\n#X obj 10 70 {b};\n\
+             #X obj 10 100 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+        ),
+        mode,
+    )
+}
+
+/// The outlet of the hidden `unpack` that reaches the `sig~` in front of each inlet of node 2, by inlet.
+fn spread_outlets(q: &Patch) -> Vec<(usize, usize)> {
+    let Some(u) = q.nodes.iter().find(|n| n.name == "unpack") else {
+        return Vec::new();
+    };
+    let sigs = q.edges.iter().filter(|e| e.dst_node == NodeId::new(2));
+    let mut outs: Vec<(usize, usize)> = sigs
+        .flat_map(|s| {
+            let into = move |e: &&Edge| e.src_node == u.index && e.dst_node == s.src_node;
+            let into = q.edges.iter().filter(into);
+            into.map(|e| (s.dst_inlet.index(), e.src_outlet.index()))
+        })
+        .collect();
+    outs.sort_unstable();
+    outs
+}
+
+#[test]
+fn a_list_into_the_main_inlet_is_spread_over_the_boxs_inlets() {
+    for (b, inlets) in [
+        ("expr~ \\$v1 + \\$f2 * 2", 2),
+        ("expr~ \\$v1 * 0.1 + \\$v2 + \\$f3", 3),
+        ("fexpr~ \\$x1 * 0.5 + \\$f2", 2),
+        ("fexpr~ \\$x1 * 0.5 + \\$x2", 2),
+    ] {
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            let q = pd_sig_expr_inlets(&list_into("0.3 0.25 0.2 9", b, mode));
+            let want: Vec<_> = (0..inlets).map(|k| (k, k)).collect();
+            assert_eq!(spread_outlets(&q), want, "{mode:?} {b}");
+            // One float: no `unpack`.
+            let q = pd_sig_expr_inlets(&list_into("0.3", b, mode));
+            assert!(q.nodes.iter().all(|n| n.name != "unpack"), "{mode:?} {b}");
+        }
+        let p = list_into("0.3 0.25 0.2 9", b, CompatMode::Hvcc);
+        assert_eq!(pd_sig_expr_inlets(&p), p, "hvcc {b}");
+    }
+}
+
+#[test]
+fn a_symbol_atom_of_a_list_posts_the_type_of_its_inlet() {
+    for (b, ty) in [
+        ("expr~ \\$v1 + \\$v2", "signal"),
+        ("expr~ \\$v1 + \\$f2 + \\$v12", "float"),
+        ("fexpr~ \\$x1 + \\$x2[-1]", "signal"),
+        ("fexpr~ \\$x1 + \\$f2", "float"),
+    ] {
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            let q = pd_sig_expr_inlets(&list_into("0.3 foo", b, mode));
+            let line = format!("inlet: expected '{ty}' but got 'symbol'");
+            let posts = q.nodes.iter().filter(|n| n.body.join(" ") == line);
+            assert_eq!(posts.count(), 1, "{mode:?} {b}");
+        }
+    }
+}
+
 #[test]
 fn fexpr_boxes_kept_as_they_are() {
     // Each box below keeps its nodes, edges and text (the `fexpr~` checks then refuse it).
