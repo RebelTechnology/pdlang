@@ -241,7 +241,7 @@ fn a_name_with_a_sender_gets_one_vcommon_receiver_bound_at_its_first_box() {
         .map(|e| e.src_node)
         .expect("a receive into the vcommon");
     assert_eq!(
-        pd_bind_serial(&d, r.untyped()),
+        pd_bind_serial(&d, r),
         1,
         "bound where the first `value n` (node 1) is created"
     );

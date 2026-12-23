@@ -929,7 +929,7 @@ fn a_listed_box_without_its_target_or_display_entry_is_warned() {
     let w = dead_box_warnings(&t, &[1, 3, 6], &[1, 2, 4], node);
     let got: Vec<(&str, Option<usize>, &str)> = w
         .iter()
-        .map(|w| (w.name, w.node.map(|n| n.untyped()), w.text.as_str()))
+        .map(|w| (w.name, w.node.map(|n| n.index()), w.text.as_str()))
         .collect();
     let both = "takes no user action from the host (`pdlang_gui_input` on it answers 0) and never reports its \
                 displayed value (`pdlang_host_gui` is never called for it)";

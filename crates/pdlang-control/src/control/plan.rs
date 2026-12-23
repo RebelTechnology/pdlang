@@ -2183,7 +2183,7 @@ impl ControlPlan {
         for v in bus.values_mut() {
             if patch.compat.rules().order_rules() == OrderRules::Pd {
                 // Pd's bus order, newest-created receiver first.
-                v.sort_by_key(|i| std::cmp::Reverse(pd_bind_serial(patch, (*i).untyped())));
+                v.sort_by_key(|i| std::cmp::Reverse(pd_bind_serial(patch, *i)));
             } else {
                 v.sort_by_key(|i| rank(*i));
             }
@@ -3414,17 +3414,18 @@ pub(super) fn midi_signal_plan(
 /// inlined abstraction instance's contents at their place in it, which is `Patch::nesting`'s serial (a flat patch has
 /// none and its node index is the file order). A GUI's generated receive (desugar_gui's body tag) binds where its GUI
 /// is created.
-pub(super) fn pd_bind_serial(patch: &Patch, i: usize) -> usize {
-    // A load / run serial (`pd_load_bind_serial`, `pd_run_bind_serial`) is past every node index: no node, no entry.
-    let node = |i: usize| u32::try_from(i).ok().map(|_| NodeId::from_untyped(i));
-    let i = match node(i).and_then(|n| patch.node(n)) {
-        Some(n) if n.body.len() == 3 && n.body[0] == GUI_GEN_TAG => n.body[2].parse().unwrap_or(i),
-        _ => i,
+pub(super) fn pd_bind_serial(patch: &Patch, node: NodeId) -> usize {
+    let i = match patch.node(node) {
+        Some(n) if n.body.len() == 3 && n.body[0] == GUI_GEN_TAG => {
+            n.body[2].parse().unwrap_or(node.index())
+        }
+        _ => node.index(),
     };
-    node(i)
-        .and_then(|n| patch.nesting.get(&n))
-        .map(|(_, s)| *s)
-        .unwrap_or(i)
+    // A load / run serial (`pd_load_bind_serial`, `pd_run_bind_serial`) is past every node index: no node, no entry.
+    u32::try_from(i)
+        .ok()
+        .and_then(|k| patch.nesting.get(&NodeId::from_u32(k)))
+        .map_or(i, |(_, s)| *s)
 }
 
 /// The [`pd_bind_serial`] of the `k`-th binding made at load rather than at creation (a name a nameless `value` takes
@@ -3462,7 +3463,7 @@ pub(super) fn pd_table_bind_serial(patch: &Patch, name: &str) -> Option<usize> {
                         Ok((super::prims::PdArrayOp::Define, tn, _, _)) if tn == name
                     )))
     }) {
-        return Some(pd_bind_serial(patch, t.index.untyped()));
+        return Some(pd_bind_serial(patch, t.index));
     }
     let k = patch
         .arrays

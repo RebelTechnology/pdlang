@@ -179,6 +179,6 @@ fn gui_receive_binds_at_gui() {
         args: vec![Arg::Sym("x".to_string())],
         body: vec![GUI_GEN_TAG.to_string(), "nbx".to_string(), "1".to_string()],
     });
-    assert_eq!(pd_bind_serial(&p, 3), 1);
-    assert_eq!(pd_bind_serial(&p, 2), 2);
+    assert_eq!(pd_bind_serial(&p, NodeId::new(3)), 1);
+    assert_eq!(pd_bind_serial(&p, NodeId::new(2)), 2);
 }

@@ -1393,7 +1393,7 @@ fn bq_buses(g: &BqGraph) -> Result<(BqBuses, Vec<HostParam>), Diag> {
             // receive inside an expansion binds at its user object's place, and keeps `rank` within it.
             v.sort_by_key(|i| {
                 let u = origin.get(i).map(|o| o.0).unwrap_or(*i);
-                (std::cmp::Reverse(pd_bind_serial(p, u.untyped())), rank(*i))
+                (std::cmp::Reverse(pd_bind_serial(p, u)), rank(*i))
             });
         } else {
             v.sort_by_key(|i| rank(*i));

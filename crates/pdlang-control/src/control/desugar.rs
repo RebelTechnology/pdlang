@@ -1665,7 +1665,7 @@ fn spread_receive_inlet_wrong(patch: &Patch) -> Vec<(Edge, Vec<WrongOut>)> {
                     && matches!(n.args.as_slice(), [Arg::Sym(s)] if s == name)
             })
             .collect();
-        receives.sort_by_key(|n| std::cmp::Reverse(pd_bind_serial(patch, n.index.untyped())));
+        receives.sort_by_key(|n| std::cmp::Reverse(pd_bind_serial(patch, n.index)));
         let Some(srcs) = receive_send_edges(patch, receives[0].index) else {
             continue;
         };
@@ -4589,7 +4589,7 @@ pub(crate) fn pd_value_cell_node(patch: &Patch, name: &str, fallback: NodeId) ->
         .nodes
         .iter()
         .filter(|n| pd_value_name(n).as_deref() == Some(name))
-        .min_by_key(|n| pd_bind_serial(patch, n.index.untyped()))
+        .min_by_key(|n| pd_bind_serial(patch, n.index))
         .map_or(fallback, |n| n.index)
 }
 
