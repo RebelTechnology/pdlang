@@ -2621,17 +2621,20 @@ message into the box's main inlet) refuses, by name:
   [list prepend] / [list append] build reach this refusal (p381f, p381g); a run-time symbol ([makefilename]) or a
   list holding one is refused before it, by the queue's own symbol checks; a `$1` the queue folds (`[symbol pkre(`
   into the box) is a constant name and admitted;
-- a name whose table something writes at run time (`ExtClass::table_writer`: a `tabwrite~`, `soundfiler`, ...):
+- a name whose table has a run-time writer other than one `tabwrite~` that names it alone and that no `set` re-targets
+  (`message_table`, `control/ext.rs`: a second `tabwrite~`, a `set` to or from the table, a `soundfiler`, ...):
   `` `pique`: atom <k> of the `list` message names the table `<name>`, which `<writer>` (node <n>) writes at run time:
-  <why>; a table a message names is registered once, as constants `` (p381h, a `tabwrite~`; P3 lifts it). A control
-  `tabwrite` or `array set` into the table is refused first by the table-access check, which counts the message into
-  `pique` as a second writer (p381i);
+  <why>; a table a message names may have one writer, a `tabwrite~` of that table alone `` (p391p_two, p391p_setaway,
+  p391p_setto). A `tabwrite~` no message reaches is no writer (p381h). A control `tabwrite` or `array set` into the
+  table is refused first by the table-access check, which counts the message into `pique` as a second writer (p381i);
 
 and admits a constant name no table of the patch has (`nosuch`): the runtime finds none and the class posts Pd's
 error (p381d). A constant float at a table atom is admitted too: Pd's `atom_getsymbolarg` reads it as the empty
 symbol and pique posts `error: : missing or bad array`, as the runtime does. Each constant table name of a call that a patch's `#X array` holds is registered once in `pdlang_init` with
 `pdlang_ext_table` (its saved cells, as for `tables creation`), after every creation, a name a creation reader also
-reads registered once; a message runs after the load, so no lookup sees the order. A run-time symbol (`QAtom::Id`) at
+reads registered once; a message runs after the load, so no lookup sees the order. A table its one `tabwrite~` fills
+is registered there with its own cells in the ctx, by `pdlang_ext_table_live`, and each lookup reads the cells as they
+stand (docs/DESIGN-extra-bonk-pique.md 5.5 P3). A run-time symbol (`QAtom::Id`) at
 an admitted atom stays refused (the module would pass the id's text from its string table; a later step).
 
 **The statement.** `QStmt::ExtCall` gains `syms: Vec<Option<String>>`: empty for a float-only call (every call today,

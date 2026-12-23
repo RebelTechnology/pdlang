@@ -317,13 +317,15 @@ on thumbv7em), its device cost unmeasured.
   creation-named table is registered (`ExtClass::patch_tables`, E-T1), before the message can run; Pd binds every
   array of a loaded patch before a loadbang, so the box finds both (*hypothesis* for every order of the census: its
   one use sends the message from a bang). This is the first part of E-T4, a set of one name per atom.
-- **Tables written at run time.** The census's one use reads tables `tabwrite~` writes at perform time. The registry
-  copies a constant table's cells (on a 64-bit host, a `t_word` copy), so a table something writes at run time is
-  refused today (`patch_tables`: ``reads the table `<t>`, which `tabwrite~` (node <n>) writes at run time``). The
-  reader at message time of a table a vanilla signal writer fills is E-T2's layout (the entry's words are the table's
-  cells) extended to `tabwrite~`'s cells, not built.
+- **Tables a `tabwrite~` fills.** The census's one use reads tables `tabwrite~` writes at perform time. A table one
+  `tabwrite~` writes, a box that names it alone and gets a message, is registered with its own cells in the ctx
+  (`pdlang_ext_table_live`), and each lookup reads them as they stand (P3). A `tabwrite~` no message reaches never
+  records (Pd starts it stopped), so it is no writer and its table keeps its saved points.
 - **Stays refused**: a `list` whose names are not constants of the patch (a `$` symbol, a list built at run time: E-T4's
-  open sets), until E-T4; a table something writes at run time, until P3.
+  open sets), until E-T4; a table with any other run-time writer (`message_table`,
+  `crates/pdlang-control/src/control/ext.rs`): a second `tabwrite~`, one a `set` re-targets from the table or points at
+  it, one that names several tables, a `tabsend~`, a `soundfiler`, a message to the table, and a control `tabwrite` or
+  `array set` (by the table-access check).
 
 ### 5.5 Build steps
 
@@ -373,12 +375,30 @@ on thumbv7em), its device cost unmeasured.
   five lowered rows are bit-exact and line-exact vs libpd in both pd modes (`pique` and `pique 2` print 5.2's two
   `PK:` lines, `errthresh 0.5` keeps both, `pique 1` the first, `nosuch` posts Pd's error), p381a also through the
   externals library on native, wasm32 and thumbv7em; the `$1` name and the run-time list are refused as a table only
-  the running patch knows, a `tabwrite~` into `pkim` as a table written at run time, and a control `tabwrite` into
-  `pkre` by the table-access check (the message into `pique` a second writer). The vanilla inventory's `pique` args
+  the running patch knows, and a control `tabwrite` into `pkre` by the table-access check (the message into `pique` a
+  second writer); a `tabwrite~` into `pkim` that gets no message (p381h) builds by P3. The vanilla inventory's `pique` args
   and queue probes (a loadbang `bang`, Pd's `bad npoints or npeak` and `missing or bad array` posts) now lower in both
   pd modes, exact and line-exact vs libpd; its box probe (`[r pin]` into the box) is refused as a run-time table name.
-- **P3. Tables a vanilla signal writer fills** (`tabwrite~`, at perform time, read by an external at message time),
-  after E-T2 lays a written table's cells where the registry reads them: the help's shape (5.2's last trace) as a row.
+- **P3. Tables a vanilla signal writer fills** (`tabwrite~`, at perform time, read by an external at message time).
+  **Built.** The control side sorts each table a message names (`message_table`): saved points, live (5.4's one
+  `tabwrite~`), or refused with the writer's name; a message box that only hands names to such a class is no writer of
+  the tables it names (`names_tables_to_read`), so the `tabwrite~` and a `tabread~` beside it lower as without `pique`.
+  The lowering passes the writer's cells, in its slot or for a large table in their own block, to
+  `pdlang_ext_table_live` in `pdlang_init` in place of `pdlang_ext_table` and a constant. The runtime's words are those
+  cells on a 32-bit target; on a 64-bit host `garray_getfloatwords` copies the cells into the table's `t_word` copy at
+  each lookup, a pass over the table a message, whatever number of points the message asks for. A message and a bang
+  into the writers in one tick, in either order, read what the writers stored up to the tick before, as in Pd.
+  Rows (`tests/cases/extpique.mk`, p391p), both pd modes: the help's shape, the bangs and the message in one tick in
+  both orders, 1024-point tables, one written and one saved table, one `tabwrite~` with no message, the writers in a
+  sub-patch, a `tabread~` of a written table beside `pique`; refused, a second `tabwrite~` and a `set` away from and at
+  the table. Measured against libpd: every row's audio is exact and its trace line-exact in libpd mode. In pdlang mode
+  the audio is exact but the `tabread~` row's (141.74 dB), and some lines differ in the last printed digit (0.228975
+  for Pd's 0.228976, 8 of 50), all from that mode's binary32 `rfft~` (`fft-float`, docs/DESIGN-compat.md): with a
+  live `framp~` in the patch, which turns the deviation off, the same patches are exact, and so is the 1024-point row,
+  whose sines reach the tables without a transform. The rows' sine is at 2990 Hz, off the bins: at 3000 Hz, a bin of 64
+  points, the imaginary part is a rounding residue (Pd's -5.55112e-17 of 5.2, 4.16334e-17 in libpd mode, -1.49012e-08
+  in pdlang mode), which no check by digits can compare. The help's row and the 1024-point one also run through the
+  externals library on native and wasm32 and link on thumbv7em. `externals/test_extrt_tablelive.c` tests the entry.
 
 ## 6. `stdout`, excluded
 
