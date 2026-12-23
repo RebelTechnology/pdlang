@@ -23,18 +23,48 @@ const MAX_ATOMS: usize = 32;
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Shape {
     word: Option<String>,
-    /// Per atom, whether it is a symbol. A `$k` argument counts as a number.
-    syms: Vec<bool>,
+    /// Per atom, the symbol it is, empty where its name is not known; `None` for a number.
+    syms: Vec<Atom>,
+}
+
+type Atom = Option<String>;
+
+/// A symbol atom whose name is not known.
+fn some_symbol() -> Atom {
+    Some(String::new())
+}
+
+fn arg_atom(a: &Arg) -> Atom {
+    match a {
+        Arg::Sym(s) => Some(s.clone()),
+        Arg::Num(_) => None,
+    }
 }
 
 impl Shape {
-    fn list(mut syms: Vec<bool>) -> Shape {
+    fn list(mut syms: Vec<Atom>) -> Shape {
         syms.truncate(MAX_ATOMS);
         Shape { word: None, syms }
     }
 
     fn numbers(n: usize) -> Shape {
-        Shape::list(vec![false; n])
+        Shape::list(vec![None; n])
+    }
+
+    /// The message a box makes of `atoms` whose first one, when it is a symbol, is the selector (`list trim`,
+    /// `route`, a message box's `$1`); `Err` where that symbol is not known.
+    fn led(atoms: &[Atom]) -> Result<Shape, ()> {
+        match atoms.first() {
+            Some(Some(w)) if w.is_empty() => Err(()),
+            Some(Some(w)) if matches!(w.as_str(), "bang" | "float" | "list") => {
+                Ok(Shape::list(atoms[1..].to_vec()))
+            }
+            Some(Some(w)) => Ok(Shape {
+                word: Some(w.clone()),
+                syms: Shape::list(atoms[1..].to_vec()).syms,
+            }),
+            _ => Ok(Shape::list(atoms.to_vec())),
+        }
     }
 
     fn word(w: &str) -> Shape {
@@ -45,12 +75,12 @@ impl Shape {
     }
 
     /// The message as a list object stores it: a selector is its first atom, but `symbol x` is the one atom `x`.
-    fn as_list(&self) -> Vec<bool> {
+    fn as_list(&self) -> Vec<Atom> {
         match self.word.as_deref() {
             None => self.syms.clone(),
-            Some("symbol") => vec![true],
-            Some(_) => std::iter::once(true)
-                .chain(self.syms.iter().copied())
+            Some("symbol") => vec![self.syms.first().cloned().flatten().or_else(some_symbol)],
+            Some(w) => std::iter::once(Some(w.to_string()))
+                .chain(self.syms.iter().cloned())
                 .collect(),
         }
     }
@@ -118,7 +148,22 @@ impl Sent {
             .filter(|s| s.word.is_none())
             .filter_map(|s| s.syms.get(k))
             .peekable();
-        at.peek().is_some() && at.all(|s| *s)
+        at.peek().is_some() && at.all(Option::is_some)
+    }
+
+    /// Each message made of what [`Shape::led`] reads as its selector and atoms.
+    fn led(&self, f: impl Fn(&Shape) -> Option<Vec<Atom>>) -> Sent {
+        let mut all = Sent {
+            shapes: BTreeSet::new(),
+            unknown: self.unknown,
+        };
+        for atoms in self.shapes.iter().filter_map(f) {
+            match Shape::led(&atoms) {
+                Ok(s) => _ = all.shapes.insert(s),
+                Err(()) => all.unknown = true,
+            }
+        }
+        all
     }
 }
 
@@ -271,9 +316,10 @@ impl<'a> Walk<'a> {
         let float_or_bang = || Sent::of([Shape::numbers(0), Shape::numbers(1)]);
         if n.kind == NodeKind::Placeholder {
             return match n.name.as_str() {
-                "msg" => box_parts(patch, n)
-                    .map(|(local, _)| Sent::of(local.iter().map(|m| msg_shape(patch, m))))
-                    .unwrap_or_else(Sent::unknown),
+                "msg" => match box_parts(patch, n) {
+                    Some((local, _)) => self.msg_sends(src, &local),
+                    None => Sent::unknown(),
+                },
                 "floatatom" => float(),
                 "listbox" => self.listbox_sends(src),
                 _ => Sent::unknown(),
@@ -288,7 +334,7 @@ impl<'a> Walk<'a> {
             "pack" => Sent::of([if n.args.is_empty() {
                 Shape::numbers(2)
             } else {
-                Shape::list(n.args.iter().map(sym).collect())
+                Shape::list(n.args.iter().map(|a| sym(a).then(String::new)).collect())
             }]),
             "unpack" => match n.args.get(o.index()) {
                 Some(a) if sym(a) => Sent::of([Shape::word("symbol")]),
@@ -337,8 +383,8 @@ impl<'a> Walk<'a> {
             "sel" | "select" => {
                 let took = self.arrive(src, 0);
                 let mut all = took.map(|s| match (&s.word, s.syms.first()) {
-                    (None, Some(false)) => Some(Shape::numbers(1)),
-                    (None, Some(true)) => Some(Shape::word("symbol")),
+                    (None, Some(None)) => Some(Shape::numbers(1)),
+                    (None, Some(Some(_))) => Some(Shape::word("symbol")),
                     (Some(w), _) if w == "symbol" => Some(s.clone()),
                     _ => None,
                 });
@@ -391,13 +437,13 @@ impl<'a> Walk<'a> {
         };
         let mut all = Sent::default();
         for s in shapes {
-            let syms: Vec<bool> = s
+            let syms: Vec<Atom> = s
                 .atoms
                 .iter()
                 .flat_map(|a| match a {
-                    OutAtom::Floats(k) => vec![false; *k],
-                    OutAtom::Given(k) | OutAtom::Made(k) => vec![true; *k],
-                    OutAtom::Const(_) => vec![true],
+                    OutAtom::Floats(k) => vec![None; *k],
+                    OutAtom::Given(k) | OutAtom::Made(k) => vec![some_symbol(); *k],
+                    OutAtom::Const(_) => vec![some_symbol()],
                 })
                 .collect();
             match &s.sel {
@@ -408,6 +454,44 @@ impl<'a> Walk<'a> {
                     all.shapes.insert(Shape::word(w));
                 }
                 OutSel::Given | OutSel::Made => all.unknown = true,
+            }
+        }
+        all
+    }
+
+    /// What message box `i` sends for the messages `local` out of its outlet, a `$k` the atom `k` of each message that
+    /// reaches it (a number where that message has none).
+    fn msg_sends(&mut self, i: NodeId, local: &[Vec<String>]) -> Sent {
+        let patch = self.patch;
+        let mut all = Sent::default();
+        for m in local {
+            let arg = |t: &String| t.strip_prefix('$').and_then(|k| k.parse::<usize>().ok());
+            if !m.iter().any(|t| arg(t).is_some()) {
+                all.shapes.insert(msg_shape(patch, m));
+                continue;
+            }
+            let took = self.arrive(i, 0);
+            all.unknown |= took.unknown;
+            // What a source not followed gives is not known: its atoms count as numbers.
+            if took.unknown || took.shapes.is_empty() {
+                all.shapes.insert(msg_shape(patch, m));
+            }
+            for s in &took.shapes {
+                let given = match s.word.as_deref() {
+                    Some("symbol") => s.as_list(),
+                    _ => s.syms.clone(),
+                };
+                let atoms: Vec<Atom> = m
+                    .iter()
+                    .map(|t| match arg(t) {
+                        Some(k) => given.get(k.wrapping_sub(1)).cloned().flatten(),
+                        None => atom_float(patch.compat, t).is_none().then(|| t.clone()),
+                    })
+                    .collect();
+                match Shape::led(&atoms) {
+                    Ok(s) => _ = all.shapes.insert(s),
+                    Err(()) => all.unknown = true,
+                }
             }
         }
         all
@@ -438,8 +522,8 @@ impl<'a> Walk<'a> {
             "append" | "prepend" => {
                 // The stored list: the arguments, or what the right inlet took.
                 let right = self.arrive(n.index, 1);
-                let own: Vec<bool> = args.iter().map(|a| matches!(a, Arg::Sym(_))).collect();
-                let stored: BTreeSet<Vec<bool>> = right
+                let own: Vec<Atom> = args.iter().map(arg_atom).collect();
+                let stored: BTreeSet<Vec<Atom>> = right
                     .shapes
                     .iter()
                     .map(Shape::as_list)
@@ -476,23 +560,14 @@ impl<'a> Walk<'a> {
                     Some(Shape::list(part))
                 })
             }
-            // A list led by a symbol leaves as a message of that selector, which is not known here.
-            "trim" => {
-                let led = |s: &Shape| match s.word.as_deref() {
-                    None => s.syms.first() == Some(&true),
-                    Some(w) => w == "symbol",
-                };
-                let mut all = took.map(|s| (!led(s)).then(|| s.clone()));
-                all.unknown |= took.shapes.iter().any(led);
-                all
-            }
+            // A list led by a symbol leaves as a message of that selector.
+            "trim" => took.led(|s| Some(s.as_list())),
             "store" => match o {
                 0 => {
                     let mut all = self.arrive(n.index, 1);
                     all.join(&took);
-                    all.shapes.insert(Shape::list(
-                        args.iter().map(|a| matches!(a, Arg::Sym(_))).collect(),
-                    ));
+                    all.shapes
+                        .insert(Shape::list(args.iter().map(arg_atom).collect()));
                     // `append` / `prepend` / `get` build or cut the stored list, so its length is any.
                     if all.words().iter().any(|w| *w != "symbol") {
                         all.shapes.insert(Shape::numbers(MAX_ATOMS));
@@ -540,7 +615,7 @@ fn msg_shape(patch: &Patch, m: &[String]) -> Shape {
         atom_float(patch.compat, t).is_none()
             && !(t.starts_with('$') && t[1..].parse::<usize>().is_ok())
     };
-    let atoms = |a: &[String]| Shape::list(a.iter().map(sym).collect());
+    let atoms = |a: &[String]| Shape::list(a.iter().map(|t| sym(t).then(|| t.clone())).collect());
     match m.first().map(String::as_str) {
         None | Some("bang") => Shape::numbers(0),
         Some("list" | "float") => atoms(&m[1..]),
@@ -563,20 +638,22 @@ fn route_sends(n: &Node, o: usize, took: &Sent) -> Sent {
     let types = ["bang", "float", "list", "symbol"];
     let named = |w: &str| args.iter().any(|a| matches!(a, Arg::Sym(s) if s == w));
     match args.get(o) {
-        Some(Arg::Num(_)) => took.map(|s| {
-            (s.word.is_none() && s.syms.first() == Some(&false))
-                .then(|| Shape::list(s.syms[1..].to_vec()))
+        Some(Arg::Num(_)) => took.led(|s| {
+            (s.word.is_none() && s.syms.first() == Some(&None)).then(|| s.syms[1..].to_vec())
         }),
-        Some(Arg::Sym(t)) => took.map(|s| match (&s.word, t.as_str()) {
-            (Some(w), "symbol") if w == t => Some(s.clone()),
-            (Some(w), _) if w == t => Some(Shape::list(s.syms.clone())),
-            (None, "bang") if s.syms.is_empty() => Some(s.clone()),
-            (None, "float") if s.syms.len() == 1 => Some(s.clone()),
-            (None, "list") => Some(s.clone()),
+        Some(Arg::Sym(t)) if types.contains(&t.as_str()) => {
+            took.map(|s| match (&s.word, t.as_str()) {
+                (Some(w), "symbol") if w == t => Some(s.clone()),
+                (None, "bang") if s.syms.is_empty() => Some(s.clone()),
+                (None, "float") if s.syms.len() == 1 => Some(s.clone()),
+                (None, "list") => Some(s.clone()),
+                _ => None,
+            })
+        }
+        Some(Arg::Sym(t)) => took.led(|s| match (&s.word, s.syms.first()) {
+            (Some(w), _) if w == t => Some(s.syms.clone()),
             // A list headed by a symbol atom is matched by that atom.
-            (None, w) if !types.contains(&w) && s.syms.first() == Some(&true) => {
-                Some(Shape::list(s.syms[1..].to_vec()))
-            }
+            (None, Some(Some(w))) if w == t || w.is_empty() => Some(s.syms[1..].to_vec()),
             _ => None,
         }),
         None => took.map(|s| {
