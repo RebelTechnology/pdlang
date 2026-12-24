@@ -8,13 +8,22 @@ or kept in tests/fixtures/externals-desc run through externals/extrt/extrt.c und
 input, and their output is compared with a value the class's own source defines; the generator regenerates the committed
 descriptors, checks them against real libpd, describes a library manifest, and refuses the synthetic inputs; every
 vendored file's sha256 is its externals/PROVENANCE line's. The classes of another externals library (cyclone's) are that
-library's tests. One PASS / FAIL line per case; exit 1 when any case fails."""
+library's tests. One PASS / FAIL line per case; exit 1 when any case fails.
+
+Every `test_*` function defined here runs, in a process and an empty scratch folder of its own (so none may read what
+another writes), PDLANG_DESCGEN_JOBS of them at a time (default 4, fewer on fewer CPUs). A function's lines are printed
+together and the functions in the order of this file; one that raises, exits, is killed or makes no check is a FAIL line
+with its name."""
 import math
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import time
+import traceback
+from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -22,12 +31,14 @@ sys.path.insert(0, HERE)
 import ext_descgen as g  # noqa: E402
 
 TD = os.path.join(ROOT, "tests", "fixtures", "externals-desc")
+checks = 0
 fails = 0
 
 
 def check(name, ok, detail=""):
-    global fails
+    global checks, fails
     print("%s %s%s" % ("PASS" if ok else "FAIL", name, "" if ok else " -- " + str(detail)))
+    checks += 1
     fails += 0 if ok else 1
 
 
@@ -749,7 +760,6 @@ def test_refusals():
     r = gen_text("syntwice", ["--class", "syntwice", "--setup", "syntwice_setup", "--src", path])
     check("a constructor that returns its second object is described with that object's outlet",
           r.returncode == 0 and re.search(r"^outlets +c:float$", r.stdout, re.M), r.stdout)
-    test_proxy_inlets()
 
 
 # A class with two proxy inlets after its own: inlet 1 forwards to a proxy struct inside the object (ELSE's changed), inlet 2
@@ -3798,8 +3808,10 @@ def test_heap_sr():
     check("heap_sr: a heap that grows faster than one step per 48 kHz is refused naming the class",
           r.returncode == 1 and "synhn~" in r.stdout and "heap_sr: `synhn~` takes " in r.stdout
           and "not one step per 48 kHz" in r.stdout, r.stdout)
-    exe = g.build_class("synhs~", "synhs_setup", os.path.join(work_dir(), "manifest-ha", "synhs.c"), [], work_dir(),
-                        extrt_obj())
+    path = os.path.join(d, "synhs.c")
+    with open(path, "w") as f:
+        f.write(SYNHA.replace("NAME", "synhs").replace("ALLOC", SYNHA_ALLOC["synhs"]))
+    exe = g.build_class("synhs~", "synhs_setup", path, [], work_dir(), extrt_obj())
     check("measure_heap_sr: 0 for a heap that does not move with the rate", g.measure_heap_sr(exe, "synhs~", 816) == 0,
           g.flag_heap(exe, "synhs~", "", 96000))
 
@@ -4111,24 +4123,150 @@ def test_survey_letshapes():
           and "[3]" not in hit[0], r.stdout)
 
 
-def main():
-    for t in (test_choice, test_lrshift, test_bob, test_inlet_calls, test_inlet_scalars, test_sends_synthetic,
-              test_selectors_and_float_lists, test_provenance,
-              test_descriptors, test_format_line,
-              test_generator, test_shapes, test_refusals, test_method_table, test_dsp_helpers, test_byo_loop, test_byo_gain, test_args_dash, test_manifest, test_shared_source,
-              test_shared_helpers, test_needs, test_count_rule_and_loadbang_probe, test_close_sends, test_symbol_vectors, test_repeated_message, test_driver_tables, test_multiout,
-              test_letvalues, test_letshapes, test_listsends, test_symatoms, test_symatoms_dealt, test_outshapes, test_echoparts, test_stored, test_echo_whole, test_echo_list, test_outprobes, test_perform_lists, test_setup_posts, test_clock_lists, test_tables_method, test_fft_tables, test_fft_atom, test_aliases,
-              test_constructor_posts, test_getbytes_header, test_msgheap, test_leaks, test_flags, test_heap_pow2, test_heap_args, test_heap_sr,
-              test_heap_shape, test_tablelets, test_survey, test_survey_letshapes):
-        try:
-            t()
-        except AssertionError as e:
-            check(t.__name__, False, e)
-    print("%d failed" % fails if fails else "all passed")
+def part_names(text):
+    """The `test_*` functions a module's text defines, in its order. Read from the text, not the module: there a second
+    function of one name silently replaces the first."""
+    names = re.findall(r"^def (test_\w+)\(", text, re.M)
+    twice = sorted({n for n in names if names.count(n) > 1})
+    if twice:
+        raise ValueError("defined twice, so the first never runs: " + ", ".join(twice))
+    return names
+
+
+END = "end of part: %d checks, %d failed"
+END_LINE = re.compile(r"^end of part: (\d+) checks, (\d+) failed\n\Z", re.M)
+
+
+def child(name, runtime):
+    """Run one function in this process; the last line printed is END, by which the parent knows it came to its end."""
+    _extrt.append(runtime)
+    try:
+        globals()[name]()
+    except AssertionError as e:
+        check(name, False, e)
+    except (Exception, SystemExit) as e:
+        traceback.print_exc(file=sys.stdout)
+        check(name, False, repr(e))
+    print(END % (checks, fails))
     return 1 if fails else 0
+
+
+def run_part(name, runtime):
+    """Run one function in a process of its own; returns its output, checks, failures and seconds."""
+    d = os.path.join(g.scratch(), "parts", name)
+    shutil.rmtree(d, ignore_errors=True)
+    os.makedirs(d)
+    t0 = time.time()
+    r = subprocess.run([sys.executable, "-u", os.path.abspath(__file__), "--part", name, runtime],
+                       env=dict(os.environ, SCRATCH_DIR=d), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT, universal_newlines=True, errors="replace")
+    out, end, why = r.stdout, END_LINE.search(r.stdout), None
+    if end:
+        out, n, bad = out[:end.start()], int(end.group(1)), int(end.group(2))
+    else:
+        n, bad = len(re.findall("^(?:PASS|FAIL) ", out, re.M)), len(re.findall("^FAIL ", out, re.M))
+    if r.returncode < 0:
+        why = "killed by signal %d after %d checks" % (-r.returncode, n)
+    elif not end:
+        why = "stopped before its end, exit %d after %d checks" % (r.returncode, n)
+    elif r.returncode != (1 if bad else 0):
+        why = "exit %d after its end" % r.returncode
+    elif not n:
+        why = "it made no check"
+    if why:
+        out += "%sFAIL %s -- %s\n" % ("" if not out or out.endswith("\n") else "\n", name, why)
+        n, bad = n + 1, bad + 1
+    return out, n, bad, time.time() - t0
+
+
+def run_parts(names, runtime, jobs, write):
+    """Run the functions, `jobs` at a time, and write each one's output whole, in the order of `names`; returns the
+    checks made, those failed and the slowest function with its seconds."""
+    total = failed = 0
+    slowest = (0.0, "none")
+    with ThreadPoolExecutor(jobs) as ex:
+        for name, (out, n, bad, secs) in zip(names, ex.map(lambda name: run_part(name, runtime), names)):
+            write(out)
+            total, failed, slowest = total + n, failed + bad, max(slowest, (secs, name))
+    return total, failed, slowest
+
+
+def planted_slow():
+    check("planted: first of two", True)
+    time.sleep(0.5)
+    check("planted: second of two", True)
+
+
+def planted_fail():
+    check("planted: a false check", False, "its detail")
+
+
+def planted_raise():
+    check("planted: before the exception", True)
+    raise KeyError("planted")
+
+
+def planted_exit():
+    check("planted: before the exit", True)
+    os._exit(0)
+
+
+def planted_sys_exit():
+    sys.exit("planted")
+
+
+def planted_kill():
+    check("planted: before the signal", True)
+    os.kill(os.getpid(), signal.SIGKILL)
+
+
+def planted_silent():
+    pass
+
+
+def test_parts():
+    """The runner of this file's functions: a false check, an exception, an exit, a signal and a function of no check
+    each fail the run by name, the output keeps the functions' order, and no function defined is left out."""
+    names = ["planted_slow", "planted_fail", "planted_raise", "planted_exit", "planted_sys_exit", "planted_kill",
+             "planted_silent"]
+    outs = []
+    total, failed, slowest = run_parts(names, extrt_obj(), 4, outs.append)
+    lines = [ln for ln in "".join(outs).splitlines() if ln.startswith(("PASS", "FAIL"))]
+    want = [["PASS planted: first of two", "PASS planted: second of two"],
+            ["FAIL planted: a false check -- its detail"],
+            ["PASS planted: before the exception", "FAIL planted_raise -- KeyError('planted'"],
+            ["PASS planted: before the exit", "FAIL planted_exit -- stopped before its end, exit 0 after 1 checks"],
+            ["FAIL planted_sys_exit -- SystemExit('planted'"],
+            ["PASS planted: before the signal", "FAIL planted_kill -- killed by signal 9 after 1 checks"],
+            ["FAIL planted_silent -- it made no check"]]
+    flat = [ln for part in want for ln in part]
+    check("parts: a false check, an exception, an exit, a signal and no check each fail by name, in the functions' order",
+          len(lines) == len(flat) and all(a.startswith(b) for a, b in zip(lines, flat)), lines)
+    check("parts: the checks and failures of every function are counted", (total, failed) == (len(flat), 6), (total, failed))
+    check("parts: the slowest function is named", slowest[1] == "planted_slow", slowest)
+    check("parts: every test function of a text is listed, in its order",
+          part_names("def test_b():\n    pass\n\n\ndef helper():\n    pass\n\n\ndef test_a(x=None):\n    pass\n")
+          == ["test_b", "test_a"], "")
+    try:
+        got = part_names("def test_a():\n    pass\n\n\ndef test_a():\n    pass\n")
+    except ValueError as e:
+        got = str(e)
+    check("parts: a function defined twice is refused", got == "defined twice, so the first never runs: test_a", got)
+
+
+def main():
+    t0 = time.time()
+    jobs = int(os.environ.get("PDLANG_DESCGEN_JOBS") or min(4, os.cpu_count() or 1))
+    with open(os.path.abspath(__file__)) as f:
+        names = part_names(f.read())
+    total, failed, (secs, slowest) = run_parts(names, extrt_obj(), jobs, sys.stdout.write)
+    print("%d failed" % failed if failed else "all passed")
+    print("test_ext_descgen wall time: %.0f s (%d checks in %d functions, %d at a time; the slowest %s, %.0f s)"
+          % (time.time() - t0, total, len(names), jobs, slowest, secs))
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":
     if not os.environ.get("SCRATCH_DIR"):
         sys.exit("test_ext_descgen: set SCRATCH_DIR")
-    sys.exit(main())
+    sys.exit(child(*sys.argv[2:]) if sys.argv[1:2] == ["--part"] else main())
