@@ -84,14 +84,18 @@ CASES := $(sort $(wildcard $(CASES_DIR)/*.mk))
 # missing, MISSING_ROWS their rows: `check` makes none of them and records each check as a FAIL naming the variable.
 SOURCE_MISSING := $(shell python3 $(TESTS)/tools/cases.py --link-sources src golden/source $(CASES))
 SOURCE_LINKS := $(wildcard src/*.links)
+SOURCE_PDS := $(wildcard src/*/*.pd src/*/*/*.pd)
 # The two files written from the row files, derived.mk and absdeps.mk (each described where it is included, below).
 # In a build folder that lacks one, make reads only these rules and the two includes, writes the files and reads
 # this file again (a restart): the rest is parsed once, with both files there.
-derived.mk: $(CASES) $(TESTS)/tools/cases.py $(SOURCE_LINKS) $(wildcard src/*/*.pd)
+derived.mk: $(CASES) $(TESTS)/tools/cases.py $(SOURCE_LINKS) $(SOURCE_PDS)
 	@python3 $(TESTS)/tools/cases.py --derived-mk $(CASES) > $@.tmp && mv $@.tmp $@
 absdeps.mk: $(CASES) $(TESTS)/tools/absdeps.py $(TESTS)/tools/cases.py $(wildcard $(PATCHES_DIR)/*/*.pd \
-    $(PATCHES_DIR)/*/*/*.pd) $(SOURCE_LINKS) $(wildcard src/*/*.pd src/*/*/*.pd)
+    $(PATCHES_DIR)/*/*/*.pd) $(SOURCE_LINKS) $(SOURCE_PDS)
 	@python3 $(TESTS)/tools/absdeps.py --mk $(CASES) > $@.tmp && mv $@.tmp $@
+# No file makes a linked patch: an empty recipe says so, and spares make a search of the pattern rules for each one
+# (about 40 ms a file).
+$(if $(SOURCE_PDS),$(eval $(SOURCE_LINKS) $(SOURCE_PDS): ;))
 ifneq ($(words $(wildcard derived.mk absdeps.mk)),2)
 include derived.mk absdeps.mk
 else
