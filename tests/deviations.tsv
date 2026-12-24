@@ -689,182 +689,182 @@ f85_lx05-hvcc	refused	hvcc mode refuses a form of a list, filter, MIDI or binop 
 f85_lx06-hvcc	refused	hvcc mode refuses a form of a list, filter, MIDI or binop object that hvcc compiles unlike Pd, rejects, or reduces in a way pdlang does not verify	tests/cases/hvrefused.mk
 f82_vc21-hvcc	refused	hvcc mode refuses a form of a list, filter, MIDI or binop object that hvcc compiles unlike Pd, rejects, or reduces in a way pdlang does not verify	tests/cases/hvrefused.mk
 p86_sh07-hvcc	refused	hvcc mode refuses a message through a signal sub-patch's `inlet~`, which pdlang does not lower	docs/DESIGN-control-runtime.md
-e_dollar-libpd	refused	TODO	TODO
-e_dollar-pdlang	refused	TODO	TODO
-e_dupw-libpd	refused	TODO	TODO
-e_dupw-pdlang	refused	TODO	TODO
-h5_vdtime_from_delay-libpd	refused	TODO	TODO
-h5_vdtime_from_delay-pdlang	refused	TODO	TODO
-h12_signal_into_msg-libpd	refused	TODO	TODO
-h12_signal_into_msg-pdlang	refused	TODO	TODO
-e01_dac_ch3-libpd	refused	TODO	TODO
-e01_dac_ch3-pdlang	refused	TODO	TODO
-e02_sig_into_phase-libpd	refused	TODO	TODO
-e02_sig_into_phase-pdlang	refused	TODO	TODO
-e11_sig_symarg-libpd	refused	TODO	TODO
-e11_sig_symarg-pdlang	refused	TODO	TODO
-re2_dac_ch3-libpd	refused	TODO	TODO
-re2_dac_ch3-pdlang	refused	TODO	TODO
-e04_div_int_ub-libpd	refused	TODO	TODO
-e04_div_int_ub-pdlang	refused	TODO	TODO
-e05_binop_nan-libpd	refused	TODO	TODO
-e05_binop_nan-pdlang	refused	TODO	TODO
-e07_b34_osc_nan-libpd	refused	TODO	TODO
-e07_b34_osc_nan-pdlang	refused	TODO	TODO
-e09_b34_lop_inf-libpd	refused	TODO	TODO
-e09_b34_lop_inf-pdlang	refused	TODO	TODO
-e10_b34_ctl_plus_NaN-libpd	refused	TODO	TODO
-e10_b34_ctl_plus_NaN-pdlang	refused	TODO	TODO
-e11_b34_clip_Infinity-libpd	refused	TODO	TODO
-e11_b34_clip_Infinity-pdlang	refused	TODO	TODO
-e05_shl_count_32-libpd	refused	TODO	TODO
-e05_shl_count_32-pdlang	refused	TODO	TODO
-e07_bimod_int_overflow-libpd	refused	TODO	TODO
-e07_bimod_int_overflow-pdlang	refused	TODO	TODO
-e08_unop_nan-libpd	refused	TODO	TODO
-e08_unop_nan-pdlang	refused	TODO	TODO
-e11_shr_negative_count-libpd	refused	TODO	TODO
-e11_shr_negative_count-pdlang	refused	TODO	TODO
-e13_mod_left_int_ub-libpd	refused	TODO	TODO
-e13_mod_left_int_ub-pdlang	refused	TODO	TODO
-e06_route_underscore_case-libpd	refused	TODO	TODO
-e06_route_underscore_case-pdlang	refused	TODO	TODO
-e10_abs_symbol_arg-libpd	refused	TODO	TODO
-e10_abs_symbol_arg-pdlang	refused	TODO	TODO
-e02_list_unknown_type-libpd	refused	TODO	TODO
-e02_list_unknown_type-pdlang	refused	TODO	TODO
-e14_split_point_int_overflow-libpd	refused	TODO	TODO
-e14_split_point_int_overflow-pdlang	refused	TODO	TODO
-r07_timer_into_binop-libpd	refused	TODO	TODO
-r07_timer_into_binop-pdlang	refused	TODO	TODO
-r09_pipe_two_args-libpd	refused	TODO	TODO
-r09_pipe_two_args-pdlang	refused	TODO	TODO
-q46_r01_metro_period_2pow32-libpd	refused	TODO	TODO
-q46_r01_metro_period_2pow32-pdlang	refused	TODO	TODO
-m47_r06_top_level_outlet_sig-libpd	refused	TODO	TODO
-m47_r06_top_level_outlet_sig-pdlang	refused	TODO	TODO
-m47_r07_extern_event_capitals-libpd	refused	TODO	TODO
-m47_r07_extern_event_capitals-pdlang	refused	TODO	TODO
-m47_r08_trigger_cast_x-libpd	refused	TODO	TODO
-m47_r08_trigger_cast_x-pdlang	refused	TODO	TODO
-s48_r02_unknown_after_working_chain-libpd	refused	TODO	TODO
-s48_r02_unknown_after_working_chain-pdlang	refused	TODO	TODO
-s48_r08_print_label_quote-libpd	refused	TODO	TODO
-s48_r08_print_label_quote-pdlang	refused	TODO	TODO
-r50_01_two_tables_one_name-libpd	refused	TODO	TODO
-r50_01_two_tables_one_name-pdlang	refused	TODO	TODO
-r50_02_extern_name_not_word-libpd	refused	TODO	TODO
-r50_02_extern_name_not_word-pdlang	refused	TODO	TODO
-r50_03_array_value_inf-libpd	refused	TODO	TODO
-r50_03_array_value_inf-pdlang	refused	TODO	TODO
-r50_06_table_numeric_name-libpd	refused	TODO	TODO
-r50_06_table_numeric_name-pdlang	refused	TODO	TODO
-r50_08_table_too_long-libpd	refused	TODO	TODO
-r50_08_table_too_long-pdlang	refused	TODO	TODO
-r51_01_gui_recv_shared_with_r-libpd	refused	TODO	TODO
-r51_01_gui_recv_shared_with_r-pdlang	refused	TODO	TODO
-r51_03_floatatom_numeric_send-libpd	refused	TODO	TODO
-r51_03_floatatom_numeric_send-pdlang	refused	TODO	TODO
-r52_03_symbol_hash_append-libpd	refused	TODO	TODO
-r52_03_symbol_hash_append-pdlang	refused	TODO	TODO
-r53_02_snapshot_into_binop-libpd	refused	TODO	TODO
-r53_02_snapshot_into_binop-pdlang	refused	TODO	TODO
-r53_06_signal_into_threshold_right-libpd	refused	TODO	TODO
-r53_06_signal_into_threshold_right-pdlang	refused	TODO	TODO
-r53_07_snapshot_signal_fanin-libpd	refused	TODO	TODO
-r53_07_snapshot_signal_fanin-pdlang	refused	TODO	TODO
-r53_08_inlet_tilde_no_signal_outlet0-libpd	refused	TODO	TODO
-r53_08_inlet_tilde_no_signal_outlet0-pdlang	refused	TODO	TODO
-r55_03_ctlout_extra_arg-libpd	refused	TODO	TODO
-r55_03_ctlout_extra_arg-pdlang	refused	TODO	TODO
-r55_04_float_into_extern_noteout-libpd	refused	TODO	TODO
-r55_04_float_into_extern_noteout-pdlang	refused	TODO	TODO
-r56_02_nested_second_snapshot-libpd	refused	TODO	TODO
-r56_02_nested_second_snapshot-pdlang	refused	TODO	TODO
-r56_03_lessthan_arg_and_signal_right-libpd	refused	TODO	TODO
-r56_03_lessthan_arg_and_signal_right-pdlang	refused	TODO	TODO
-r57_01_sinx_with_arg-libpd	refused	TODO	TODO
-r57_01_sinx_with_arg-pdlang	refused	TODO	TODO
-r57_02_atan2_right_unconnected-libpd	refused	TODO	TODO
-r57_02_atan2_right_unconnected-pdlang	refused	TODO	TODO
-r58_02_conflicting_attrs-libpd	refused	TODO	TODO
-r58_02_conflicting_attrs-pdlang	refused	TODO	TODO
-r58_03_default_above_max-libpd	refused	TODO	TODO
-r58_03_default_above_max-pdlang	refused	TODO	TODO
-r58_04_symbol_into_param_send-libpd	refused	TODO	TODO
-r58_04_symbol_into_param_send-pdlang	refused	TODO	TODO
-r58_05_raw_order_dependent-libpd	refused	TODO	TODO
-r58_05_raw_order_dependent-pdlang	refused	TODO	TODO
-r58_06_nonnumeric_min-libpd	refused	TODO	TODO
-r58_06_nonnumeric_min-pdlang	refused	TODO	TODO
-r58_07_owl_min_missing_value-libpd	refused	TODO	TODO
-r58_07_owl_min_missing_value-pdlang	refused	TODO	TODO
-r58_08_bad_name-libpd	refused	TODO	TODO
-r58_08_bad_name-pdlang	refused	TODO	TODO
-r58_09_conflicting_kinds-libpd	refused	TODO	TODO
-r58_09_conflicting_kinds-pdlang	refused	TODO	TODO
-d84e_noarg_inlet2-libpd	refused	TODO	TODO
-d84e_noarg_inlet2-pdlang	refused	TODO	TODO
-d84e_all_unconnected-libpd	refused	TODO	TODO
-d84e_all_unconnected-pdlang	refused	TODO	TODO
-f85_lx05-libpd	refused	TODO	TODO
-f85_lx05-pdlang	refused	TODO	TODO
-f85_lx06-libpd	refused	TODO	TODO
-f85_lx06-pdlang	refused	TODO	TODO
-m88_ref_env-libpd	refused	TODO	TODO
-m88_ref_env-pdlang	refused	TODO	TODO
-f87_mo11-libpd	refused	TODO	TODO
-f87_mo11-pdlang	refused	TODO	TODO
-f87_no35-libpd	refused	TODO	TODO
-f87_no35-pdlang	refused	TODO	TODO
-f87_pg35-libpd	refused	TODO	TODO
-f87_pg35-pdlang	refused	TODO	TODO
-f88_ba29-libpd	refused	TODO	TODO
-f88_ba29-pdlang	refused	TODO	TODO
-f88_bo29-libpd	refused	TODO	TODO
-f88_bo29-pdlang	refused	TODO	TODO
-f88_bx29-libpd	refused	TODO	TODO
-f88_bx29-pdlang	refused	TODO	TODO
-f88_bn23-libpd	refused	TODO	TODO
-f88_bn23-pdlang	refused	TODO	TODO
-f92_bw01-libpd	refused	TODO	TODO
-f92_bw01-pdlang	refused	TODO	TODO
-f92_bw02-libpd	refused	TODO	TODO
-f92_bw02-pdlang	refused	TODO	TODO
-f92_bw03-libpd	refused	TODO	TODO
-f92_bw03-pdlang	refused	TODO	TODO
-f92_bw04-libpd	refused	TODO	TODO
-f92_bw04-pdlang	refused	TODO	TODO
-f92_bw05-libpd	refused	TODO	TODO
-f92_bw05-pdlang	refused	TODO	TODO
-f92_bw06-libpd	refused	TODO	TODO
-f92_bw06-pdlang	refused	TODO	TODO
-ds14_cascade_s_chain_delay-libpd	refused	TODO	TODO
-ds14_cascade_s_chain_delay-pdlang	refused	TODO	TODO
-pw31_mixed_right-libpd	refused	TODO	TODO
-pw31_mixed_right-pdlang	refused	TODO	TODO
-pw32_mixed_left-libpd	refused	TODO	TODO
-pw32_mixed_left-pdlang	refused	TODO	TODO
-f99b_a01-libpd	refused	TODO	TODO
-f99b_a01-pdlang	refused	TODO	TODO
-f99b_a02-libpd	refused	TODO	TODO
-f99b_a02-pdlang	refused	TODO	TODO
-f99b_c03-libpd	refused	TODO	TODO
-f99b_c03-pdlang	refused	TODO	TODO
-phvir_sig-libpd	refused	TODO	TODO
-phvir_sig-pdlang	refused	TODO	TODO
-phvir_ctl-libpd	refused	TODO	TODO
-phvir_ctl-pdlang	refused	TODO	TODO
-phvir_args-libpd	refused	TODO	TODO
-phvir_args-pdlang	refused	TODO	TODO
-phvir_nested-libpd	refused	TODO	TODO
-phvir_nested-pdlang	refused	TODO	TODO
-phvir_two-libpd	refused	TODO	TODO
-phvir_two-pdlang	refused	TODO	TODO
-phvir_abs-libpd	refused	TODO	TODO
-phvir_abs-pdlang	refused	TODO	TODO
-t101_set-libpd	refused	TODO	TODO
-t101_set-pdlang	refused	TODO	TODO
+e_dollar-libpd	refused	Pd reads the root's `$1` as an empty name: it names the line `delwrite~`, its `delread~` finds no writer, and the patch runs silent; pdlang builds no delay line that nothing reads	docs/DIAGNOSTICS.md (delay-line)
+e_dollar-pdlang	refused	Pd reads the root's `$1` as an empty name: it names the line `delwrite~`, its `delread~` finds no writer, and the patch runs silent; pdlang builds no delay line that nothing reads	docs/DIAGNOSTICS.md (delay-line)
+e_dupw-libpd	refused	Pd posts `a: multiply defined` and runs both `delwrite~ a`, a `delread~ a` reading one of them; pdlang keeps one line per name	docs/DIAGNOSTICS.md (delay-line)
+e_dupw-pdlang	refused	Pd posts `a: multiply defined` and runs both `delwrite~ a`, a `delread~ a` reading one of them; pdlang keeps one line per name	docs/DIAGNOSTICS.md (delay-line)
+h5_vdtime_from_delay-libpd	refused	Pd runs a `vd~` whose delay time is a `delread~` of the same line, its reads in the order of its DSP sort; pdlang does not order a read that feeds another read's time	docs/DIAGNOSTICS.md (delay-line)
+h5_vdtime_from_delay-pdlang	refused	Pd runs a `vd~` whose delay time is a `delread~` of the same line, its reads in the order of its DSP sort; pdlang does not order a read that feeds another read's time	docs/DIAGNOSTICS.md (delay-line)
+h12_signal_into_msg-libpd	refused	Pd posts "audio signal outlet connected to nonsignal inlet (ignored)" for the `line~` wire into a message box and runs the rest; pdlang makes that wire an error	docs/CLI.md (Positions)
+h12_signal_into_msg-pdlang	refused	Pd posts "audio signal outlet connected to nonsignal inlet (ignored)" for the `line~` wire into a message box and runs the rest; pdlang makes that wire an error	docs/CLI.md (Positions)
+e01_dac_ch3-libpd	refused	Pd skips a `dac~` channel the device does not have, so with two outputs the patch is silent; pdlang has two output channels and refuses a third rather than drop its sound	docs/DESIGN-control.md 9
+e01_dac_ch3-pdlang	refused	Pd skips a `dac~` channel the device does not have, so with two outputs the patch is silent; pdlang has two output channels and refuses a third rather than drop its sound	docs/DESIGN-control.md 9
+e02_sig_into_phase-libpd	refused	`osc~`'s phase inlet takes messages: Pd posts "audio signal outlet connected to nonsignal inlet (ignored)" and plays the oscillator at its signal frequency; pdlang does not drop that wire	docs/DESIGN-compat.md (Step 2)
+e02_sig_into_phase-pdlang	refused	`osc~`'s phase inlet takes messages: Pd posts "audio signal outlet connected to nonsignal inlet (ignored)" and plays the oscillator at its signal frequency; pdlang does not drop that wire	docs/DESIGN-compat.md (Step 2)
+e11_sig_symarg-libpd	refused	Pd creates `[sig~ foo]` at 0 and the message sets it to 0.5; pdlang builds the cell a message sets only from a numeric start value	docs/DESIGN-control.md 9
+e11_sig_symarg-pdlang	refused	Pd creates `[sig~ foo]` at 0 and the message sets it to 0.5; pdlang builds the cell a message sets only from a numeric start value	docs/DESIGN-control.md 9
+re2_dac_ch3-libpd	refused	Pd plays the first inlet of `dac~ 1 3` and skips the channel the two-output device does not have; pdlang has two output channels and refuses a third rather than drop its sound	docs/DESIGN-control.md 9
+re2_dac_ch3-pdlang	refused	Pd plays the first inlet of `dac~ 1 3` and skips the channel the two-output device does not have; pdlang has two output channels and refuses a third rather than drop its sound	docs/DESIGN-control.md 9
+e04_div_int_ub-libpd	refused	Pd casts 3e+09 to `int`, undefined in C (x86 makes it INT_MIN, and Pd prints 1.07374e+09), so the result depends on the target	docs/DESIGN-control-runtime.md 10
+e04_div_int_ub-pdlang	refused	Pd casts 3e+09 to `int`, undefined in C (x86 makes it INT_MIN, and Pd prints 1.07374e+09), so the result depends on the target	docs/DESIGN-control-runtime.md 10
+e05_binop_nan-libpd	refused	Pd reads 1e+39 as infinity and prints infinity times 0 as `-nan` on x86; the sign of that NaN is the processor's, so no printed value holds on every target	docs/DESIGN-control-runtime.md 10
+e05_binop_nan-pdlang	refused	Pd reads 1e+39 as infinity and prints infinity times 0 as `-nan` on x86; the sign of that NaN is the processor's, so no printed value holds on every target	docs/DESIGN-control-runtime.md 10
+e07_b34_osc_nan-libpd	refused	Pd does not create `[osc~ nan]`: the symbol `nan` is given for an `A_DEFFLOAT` (bad arguments), so the patch has no golden	docs/DESIGN-parser.md 2.24
+e07_b34_osc_nan-pdlang	refused	Pd does not create `[osc~ nan]`: the symbol `nan` is given for an `A_DEFFLOAT` (bad arguments), so the patch has no golden	docs/DESIGN-parser.md 2.24
+e09_b34_lop_inf-libpd	refused	Pd does not create `[lop~ inf]`: the symbol `inf` is given for an `A_DEFFLOAT` (bad arguments), so the patch has no golden	docs/DESIGN-parser.md 2.24
+e09_b34_lop_inf-pdlang	refused	Pd does not create `[lop~ inf]`: the symbol `inf` is given for an `A_DEFFLOAT` (bad arguments), so the patch has no golden	docs/DESIGN-parser.md 2.24
+e10_b34_ctl_plus_NaN-libpd	refused	Pd does not create `[+ NaN]`: the symbol `NaN` is given for an `A_DEFFLOAT` (bad arguments), so the patch has no golden	docs/DESIGN-parser.md 2.24
+e10_b34_ctl_plus_NaN-pdlang	refused	Pd does not create `[+ NaN]`: the symbol `NaN` is given for an `A_DEFFLOAT` (bad arguments), so the patch has no golden	docs/DESIGN-parser.md 2.24
+e11_b34_clip_Infinity-libpd	refused	Pd does not create `[clip~ -Infinity 0.5]`: the symbol `-Infinity` is given for an `A_DEFFLOAT` (bad arguments), so the patch has no golden	docs/DESIGN-parser.md 2.24
+e11_b34_clip_Infinity-pdlang	refused	Pd does not create `[clip~ -Infinity 0.5]`: the symbol `-Infinity` is given for an `A_DEFFLOAT` (bad arguments), so the patch has no golden	docs/DESIGN-parser.md 2.24
+e05_shl_count_32-libpd	refused	Pd shifts by the count as given, undefined in C from 32 up: x86 masks it to 0 and Pd prints 1, ARM would shift every bit out	docs/DESIGN-control-runtime.md 10
+e05_shl_count_32-pdlang	refused	Pd shifts by the count as given, undefined in C from 32 up: x86 masks it to 0 and Pd prints 1, ARM would shift every bit out	docs/DESIGN-control-runtime.md 10
+e07_bimod_int_overflow-libpd	refused	Pd's `%` tests for a divisor of -1 and prints 0; pdlang's constant folding takes the plain C remainder, which overflows for INT_MIN	docs/DESIGN-control-runtime.md 10
+e07_bimod_int_overflow-pdlang	refused	Pd's `%` tests for a divisor of -1 and prints 0; pdlang's constant folding takes the plain C remainder, which overflows for INT_MIN	docs/DESIGN-control-runtime.md 10
+e08_unop_nan-libpd	refused	Pd reads 1e+39 as infinity and prints its sine as `-nan` on x86; the sign of that NaN is the processor's, so no printed value holds on every target	docs/DESIGN-control-runtime.md 10
+e08_unop_nan-pdlang	refused	Pd reads 1e+39 as infinity and prints its sine as `-nan` on x86; the sign of that NaN is the processor's, so no printed value holds on every target	docs/DESIGN-control-runtime.md 10
+e11_shr_negative_count-libpd	refused	Pd shifts by the count as given, undefined in C below 0: x86 masks -1 to 31 and Pd prints 0, ARM takes another count	docs/DESIGN-control-runtime.md 10
+e11_shr_negative_count-pdlang	refused	Pd shifts by the count as given, undefined in C below 0: x86 masks -1 to 31 and Pd prints 0, ARM takes another count	docs/DESIGN-control-runtime.md 10
+e13_mod_left_int_ub-libpd	refused	Pd casts 3e+09 to `int`, undefined in C (x86 makes it INT_MIN, and Pd prints 5), so the result depends on the target	docs/DESIGN-control-runtime.md 10
+e13_mod_left_int_ub-pdlang	refused	Pd casts 3e+09 to `int`, undefined in C (x86 makes it INT_MIN, and Pd prints 5), so the result depends on the target	docs/DESIGN-control-runtime.md 10
+e06_route_underscore_case-libpd	refused	Pd reads `1_0` as a symbol, so `[route 1_0]` rejects the float 1 and prints nothing; pdlang refuses a case whose number or symbol reading differs between readers	docs/DESIGN-control-runtime.md 11
+e06_route_underscore_case-pdlang	refused	Pd reads `1_0` as a symbol, so `[route 1_0]` rejects the float 1 and prints nothing; pdlang refuses a case whose number or symbol reading differs between readers	docs/DESIGN-control-runtime.md 11
+e10_abs_symbol_arg-libpd	refused	Pd does not create `[int foo]`: the symbol `foo` is given for an `A_DEFFLOAT` (bad arguments), so the patch has no golden	docs/DESIGN-parser.md 2.24
+e10_abs_symbol_arg-pdlang	refused	Pd does not create `[int foo]`: the symbol `foo` is given for an `A_DEFFLOAT` (bad arguments), so the patch has no golden	docs/DESIGN-parser.md 2.24
+e02_list_unknown_type-libpd	refused	`[list fromsymbol]` has no method for the list `1 2`: Pd posts "no method for 'float'" and outputs nothing; the static schedule models only its symbol method	docs/DESIGN-control-runtime.md 12
+e02_list_unknown_type-pdlang	refused	`[list fromsymbol]` has no method for the list `1 2`: Pd posts "no method for 'float'" and outputs nothing; the static schedule models only its symbol method	docs/DESIGN-control-runtime.md 12
+e14_split_point_int_overflow-libpd	refused	Pd casts the split point 3e+09 to `int`, undefined in C (x86 makes it negative, which Pd reads as 0, and `L: bang` is printed), so the split depends on the target	docs/DESIGN-control-runtime.md 12
+e14_split_point_int_overflow-pdlang	refused	Pd casts the split point 3e+09 to `int`, undefined in C (x86 makes it negative, which Pd reads as 0, and `L: bang` is printed), so the split depends on the target	docs/DESIGN-control-runtime.md 12
+r07_timer_into_binop-libpd	refused	Pd adds 1 to the 3 ms the `timer` measured and prints 4; on the timed schedule a `timer`'s value is computed at init from the sample rate, too late for the `+` folded at compile time	docs/DESIGN-control-runtime.md 13
+r07_timer_into_binop-pdlang	refused	Pd adds 1 to the 3 ms the `timer` measured and prints 4; on the timed schedule a `timer`'s value is computed at init from the sample rate, too late for the `+` folded at compile time	docs/DESIGN-control-runtime.md 13
+r09_pipe_two_args-libpd	refused	Pd's `[pipe 0 5]` is one float slot with a 5 ms delay, and it prints 7 at 5 ms; pdlang builds a `pipe` with its delay argument alone	docs/DESIGN-control-runtime.md 13
+r09_pipe_two_args-pdlang	refused	Pd's `[pipe 0 5]` is one float slot with a 5 ms delay, and it prints 7 at 5 ms; pdlang builds a `pipe` with its delay argument alone	docs/DESIGN-control-runtime.md 13
+q46_r01_metro_period_2pow32-libpd	refused	Pd ticks at load and again after 30000 s; pdlang bounds a constant period to what a 32-bit sample count holds at 192 kHz, about 22369 s	docs/DESIGN-control-runtime.md 84
+q46_r01_metro_period_2pow32-pdlang	refused	Pd ticks at load and again after 30000 s; pdlang bounds a constant period to what a 32-bit sample count holds at 192 kHz, about 22369 s	docs/DESIGN-control-runtime.md 84
+m47_r06_top_level_outlet_sig-libpd	refused	In Pd a root patch's `outlet~` leads nowhere and the `dac~` beside it plays; pdlang refuses a root let rather than drop the signal wired into it	docs/DESIGN-control-runtime.md 15
+m47_r06_top_level_outlet_sig-pdlang	refused	In Pd a root patch's `outlet~` leads nowhere and the `dac~` beside it plays; pdlang refuses a root let rather than drop the signal wired into it	docs/DESIGN-control-runtime.md 15
+m47_r07_extern_event_capitals-libpd	refused	To Pd `r Go` and `r gO` are two receives; as host events their names meet in one upper-case enum, so pdlang takes no two that differ only in case	docs/STATE-ABI.md (Host parameters)
+m47_r07_extern_event_capitals-pdlang	refused	To Pd `r Go` and `r gO` are two receives; as host events their names meet in one upper-case enum, so pdlang takes no two that differ only in case	docs/STATE-ABI.md (Host parameters)
+m47_r08_trigger_cast_x-libpd	refused	Pd posts "trigger: x: bad type", makes that outlet a float one and runs the patch; pdlang builds only the casts Pd knows	docs/DESIGN-control-runtime.md 15
+m47_r08_trigger_cast_x-pdlang	refused	Pd posts "trigger: x: bad type", makes that outlet a float one and runs the patch; pdlang builds only the casts Pd knows	docs/DESIGN-control-runtime.md 15
+s48_r02_unknown_after_working_chain-libpd	refused	Pd does not create `[foo~ 2]` and plays the `osc~` beside it; pdlang drops a box of an unknown class only when nothing is wired to it, and `*~ 0.5` is wired to this one	docs/CLI.md (Positions)
+s48_r02_unknown_after_working_chain-pdlang	refused	Pd does not create `[foo~ 2]` and plays the `osc~` beside it; pdlang drops a box of an unknown class only when nothing is wired to it, and `*~ 0.5` is wired to this one	docs/CLI.md (Positions)
+s48_r08_print_label_quote-libpd	refused	Pd prints `a"b: 5`; pdlang takes no quote, backslash or `$` in a print label	docs/DESIGN-control-runtime.md 16
+s48_r08_print_label_quote-pdlang	refused	Pd prints `a"b: 5`; pdlang takes no quote, backslash or `$` in a print label	docs/DESIGN-control-runtime.md 16
+r50_01_two_tables_one_name-libpd	refused	Pd posts `tt: multiply defined`, keeps both tables and reads one of them; a pdlang table's name stands for one table of the patch	docs/DESIGN-control-runtime.md 18
+r50_01_two_tables_one_name-pdlang	refused	Pd posts `tt: multiply defined`, keeps both tables and reads one of them; a pdlang table's name stands for one table of the patch	docs/DESIGN-control-runtime.md 18
+r50_02_extern_name_not_word-libpd	refused	To Pd `@hv_table` is an ignored argument and `a-b` a table like any other; the attribute exports the name to the host, and pdlang exports only letters, digits and `_`	docs/DESIGN-control-runtime.md 18
+r50_02_extern_name_not_word-pdlang	refused	To Pd `@hv_table` is an ignored argument and `a-b` a table like any other; the attribute exports the name to the host, and pdlang exports only letters, digits and `_`	docs/DESIGN-control-runtime.md 18
+r50_03_array_value_inf-libpd	refused	Pd reads the word `inf` in the array's `#A` record as 0 and prints that point; pdlang fills a control table from finite numbers alone	docs/DESIGN-control-runtime.md 18
+r50_03_array_value_inf-pdlang	refused	Pd reads the word `inf` in the array's `#A` record as 0 and prints that point; pdlang fills a control table from finite numbers alone	docs/DESIGN-control-runtime.md 18
+r50_06_table_numeric_name-libpd	refused	Pd creates neither `[table 5 4]` nor `[tabread 5]`: each takes its name as a symbol (bad arguments), so the patch has no golden	docs/DESIGN-control-runtime.md 18
+r50_06_table_numeric_name-pdlang	refused	Pd creates neither `[table 5 4]` nor `[tabread 5]`: each takes its name as a symbol (bad arguments), so the patch has no golden	docs/DESIGN-control-runtime.md 18
+r50_08_table_too_long-libpd	refused	Pd allocates the 1048577 points and reads one; pdlang caps a table at 2^20 points (4 MiB)	docs/STATE-ABI.md (Control tables)
+r50_08_table_too_long-pdlang	refused	Pd allocates the 1048577 points and reads one; pdlang caps a table at 2^20 points (4 MiB)	docs/STATE-ABI.md (Control tables)
+r51_01_gui_recv_shared_with_r-libpd	refused	Pd sends the 1 to both receivers of `x`, the `[r x]` first and then the `hsl`; pdlang does not model that order when a GUI box with an output shares its receive name	docs/DESIGN-control-runtime.md 19
+r51_01_gui_recv_shared_with_r-pdlang	refused	Pd sends the 1 to both receivers of `x`, the `[r x]` first and then the `hsl`; pdlang does not model that order when a GUI box with an output shares its receive name	docs/DESIGN-control-runtime.md 19
+r51_03_floatatom_numeric_send-libpd	refused	Pd reads the float `5` in the send-name field as no name, so the number box keeps its outlet and prints 1; pdlang leaves a GUI box whose name is a number unbuilt	docs/DESIGN-control-runtime.md 19
+r51_03_floatatom_numeric_send-pdlang	refused	Pd reads the float `5` in the send-name field as no name, so the number box keeps its outlet and prints 1; pdlang leaves a GUI box whose name is a number unbuilt	docs/DESIGN-control-runtime.md 19
+r52_03_symbol_hash_append-libpd	refused	Pd appends the word and prints `L: symbol foo`; pdlang carries a `[symbol foo]` into a `list store` message only as the name its `send` takes	docs/DESIGN-control-runtime.md 20
+r52_03_symbol_hash_append-pdlang	refused	Pd appends the word and prints `L: symbol foo`; pdlang carries a `[symbol foo]` into a `list store` message only as the name its `send` takes	docs/DESIGN-control-runtime.md 20
+r53_02_snapshot_into_binop-libpd	refused	Pd adds 1 to the sample and prints 1.49219; the timed schedule passes a sample read at run time to a `print` alone	docs/DESIGN-control-runtime.md 21
+r53_02_snapshot_into_binop-pdlang	refused	Pd adds 1 to the sample and prints 1.49219; the timed schedule passes a sample read at run time to a `print` alone	docs/DESIGN-control-runtime.md 21
+r53_06_signal_into_threshold_right-libpd	refused	`threshold~`'s right inlet takes messages: Pd posts "audio signal outlet connected to nonsignal inlet (ignored)" and the triggers go on; pdlang does not drop that wire	docs/DESIGN-control-runtime.md 21
+r53_06_signal_into_threshold_right-pdlang	refused	`threshold~`'s right inlet takes messages: Pd posts "audio signal outlet connected to nonsignal inlet (ignored)" and the triggers go on; pdlang does not drop that wire	docs/DESIGN-control-runtime.md 21
+r53_07_snapshot_signal_fanin-libpd	refused	Pd sums the two signals into `snapshot~` and prints 0.742188; pdlang feeds a signal-to-control object from one connection	docs/DESIGN-control-runtime.md 21
+r53_07_snapshot_signal_fanin-pdlang	refused	Pd sums the two signals into `snapshot~` and prints 0.742188; pdlang feeds a signal-to-control object from one connection	docs/DESIGN-control-runtime.md 21
+r53_08_inlet_tilde_no_signal_outlet0-libpd	refused	Pd passes the message `hi` out of the `inlet~`'s right outlet and prints `B: hi`; pdlang resolves an `inlet~` into its wires and has no form for one that gets only messages while its signal outlet is wired	docs/DESIGN-parser.md 2.13
+r53_08_inlet_tilde_no_signal_outlet0-pdlang	refused	Pd passes the message `hi` out of the `inlet~`'s right outlet and prints `B: hi`; pdlang resolves an `inlet~` into its wires and has no form for one that gets only messages while its signal outlet is wired	docs/DESIGN-parser.md 2.13
+r55_03_ctlout_extra_arg-libpd	refused	Pd's `ctlout` reads a controller and a channel and ignores the third argument; pdlang builds a MIDI output with at most the arguments it reads	docs/STATE-ABI.md (Host output)
+r55_03_ctlout_extra_arg-pdlang	refused	Pd's `ctlout` reads a controller and a channel and ignores the third argument; pdlang builds a MIDI output with at most the arguments it reads	docs/STATE-ABI.md (Host output)
+r55_04_float_into_extern_noteout-libpd	refused	To Pd `[s __hv_noteout @hv_param]` is a send nothing receives; to pdlang it is the note output, whose host call takes three floats and here gets one	docs/STATE-ABI.md (Host output)
+r55_04_float_into_extern_noteout-pdlang	refused	To Pd `[s __hv_noteout @hv_param]` is a send nothing receives; to pdlang it is the note output, whose host call takes three floats and here gets one	docs/STATE-ABI.md (Host output)
+r56_02_nested_second_snapshot-libpd	refused	Pd prints both samples in the order the bang reaches the two `snapshot~`; pdlang orders several `snapshot~` only when all of them are on the root canvas	docs/DESIGN-control-runtime.md 24
+r56_02_nested_second_snapshot-pdlang	refused	Pd prints both samples in the order the bang reaches the two `snapshot~`; pdlang orders several `snapshot~` only when all of them are on the root canvas	docs/DESIGN-control-runtime.md 24
+r56_03_lessthan_arg_and_signal_right-libpd	refused	`lessthan~` is cyclone's: vanilla Pd does not create it, so the patch has no golden; pdlang builds it with an argument or a signal on the right, not both	docs/DESIGN-control-runtime.md 24
+r56_03_lessthan_arg_and_signal_right-pdlang	refused	`lessthan~` is cyclone's: vanilla Pd does not create it, so the patch has no golden; pdlang builds it with an argument or a signal on the right, not both	docs/DESIGN-control-runtime.md 24
+r57_01_sinx_with_arg-libpd	refused	`cyclone/sinx~` is cyclone's: vanilla Pd does not create it, so the patch has no golden; pdlang builds the class without creation arguments	docs/DESIGN-control-runtime.md 25
+r57_01_sinx_with_arg-pdlang	refused	`cyclone/sinx~` is cyclone's: vanilla Pd does not create it, so the patch has no golden; pdlang builds the class without creation arguments	docs/DESIGN-control-runtime.md 25
+r57_02_atan2_right_unconnected-libpd	refused	`cyclone/atan2~` is cyclone's: vanilla Pd does not create it, so the patch has no golden; pdlang builds the class only with both inlets wired	docs/DESIGN-control-runtime.md 25
+r57_02_atan2_right_unconnected-pdlang	refused	`cyclone/atan2~` is cyclone's: vanilla Pd does not create it, so the patch has no golden; pdlang builds the class only with both inlets wired	docs/DESIGN-control-runtime.md 25
+r58_02_conflicting_attrs-libpd	refused	Pd ignores what follows the name of an `r`, so both are plain receives of `X`; the host's parameter table has one range per name, and these two give different ones	docs/STATE-ABI.md (Host parameters)
+r58_02_conflicting_attrs-pdlang	refused	Pd ignores what follows the name of an `r`, so both are plain receives of `X`; the host's parameter table has one range per name, and these two give different ones	docs/STATE-ABI.md (Host parameters)
+r58_03_default_above_max-libpd	refused	Pd ignores what follows the name of an `r`; the host's parameter table takes the numbers as minimum, maximum and default, and here the default 2 is above the maximum 1	docs/STATE-ABI.md (Host parameters)
+r58_03_default_above_max-pdlang	refused	Pd ignores what follows the name of an `r`; the host's parameter table takes the numbers as minimum, maximum and default, and here the default 2 is above the maximum 1	docs/STATE-ABI.md (Host parameters)
+r58_04_symbol_into_param_send-libpd	refused	To Pd `[s P @hv_param]` is a send nothing receives, and the word `foo` is lost; pdlang passes that message to the host, whose parameters are numbers	docs/STATE-ABI.md (Host parameters)
+r58_04_symbol_into_param_send-pdlang	refused	To Pd `[s P @hv_param]` is a send nothing receives, and the word `foo` is lost; pdlang passes that message to the host, whose parameters are numbers	docs/STATE-ABI.md (Host parameters)
+r58_05_raw_order_dependent-libpd	refused	Pd ignores what follows the name of an `r`; the box gives its host parameter two minimums, 0 and 0.2, and no rule says which one holds	docs/STATE-ABI.md (Host parameters)
+r58_05_raw_order_dependent-pdlang	refused	Pd ignores what follows the name of an `r`; the box gives its host parameter two minimums, 0 and 0.2, and no rule says which one holds	docs/STATE-ABI.md (Host parameters)
+r58_06_nonnumeric_min-libpd	refused	Pd ignores what follows the name of an `r`; the host's parameter table holds numbers, and the minimum here is the word `lo`	docs/STATE-ABI.md (Host parameters)
+r58_06_nonnumeric_min-pdlang	refused	Pd ignores what follows the name of an `r`; the host's parameter table holds numbers, and the minimum here is the word `lo`	docs/STATE-ABI.md (Host parameters)
+r58_07_owl_min_missing_value-libpd	refused	Pd ignores what follows the name of an `r`; the box ends in `@owl_min` with no number, so its host parameter has no minimum to list	docs/STATE-ABI.md (Host parameters)
+r58_07_owl_min_missing_value-pdlang	refused	Pd ignores what follows the name of an `r`; the box ends in `@owl_min` with no number, so its host parameter has no minimum to list	docs/STATE-ABI.md (Host parameters)
+r58_08_bad_name-libpd	refused	To Pd `a-b` is a receive name like any other; a host parameter's name becomes an identifier, so pdlang takes only letters, digits and `_`	docs/STATE-ABI.md (Host parameters)
+r58_08_bad_name-pdlang	refused	To Pd `a-b` is a receive name like any other; a host parameter's name becomes an identifier, so pdlang takes only letters, digits and `_`	docs/STATE-ABI.md (Host parameters)
+r58_09_conflicting_kinds-libpd	refused	Pd ignores what follows the name of an `r`, so both are plain receives of `X`; the host's table has one entry per name, and `X` cannot be a parameter and an event	docs/STATE-ABI.md (Host parameters)
+r58_09_conflicting_kinds-pdlang	refused	Pd ignores what follows the name of an `r`, so both are plain receives of `X`; the host's table has one entry per name, and `X` cannot be a parameter and an event	docs/STATE-ABI.md (Host parameters)
+d84e_noarg_inlet2-libpd	refused	Pd drops the wire into the third inlet `[dac~]` does not have ("connection failed") and plays silence; pdlang refuses a patch whose `dac~` gets nothing and that reaches the host in no other way	docs/DIAGNOSTICS.md (no-output)
+d84e_noarg_inlet2-pdlang	refused	Pd drops the wire into the third inlet `[dac~]` does not have ("connection failed") and plays silence; pdlang refuses a patch whose `dac~` gets nothing and that reaches the host in no other way	docs/DIAGNOSTICS.md (no-output)
+d84e_all_unconnected-libpd	refused	Pd plays silence; pdlang refuses a patch whose `dac~` get nothing and that reaches the host in no other way	docs/DIAGNOSTICS.md (no-output)
+d84e_all_unconnected-pdlang	refused	Pd plays silence; pdlang refuses a patch whose `dac~` get nothing and that reaches the host in no other way	docs/DIAGNOSTICS.md (no-output)
+f85_lx05-libpd	refused	Pd's list functions are lower case: it posts "list APPEND: unknown function" and creates no box, so the patch has no golden	docs/DIAGNOSTICS.md (list-function)
+f85_lx05-pdlang	refused	Pd's list functions are lower case: it posts "list APPEND: unknown function" and creates no box, so the patch has no golden	docs/DIAGNOSTICS.md (list-function)
+f85_lx06-libpd	refused	Pd's list functions are lower case: it posts "list Split: unknown function" and creates no box, so the patch has no golden	docs/DIAGNOSTICS.md (list-function)
+f85_lx06-pdlang	refused	Pd's list functions are lower case: it posts "list Split: unknown function" and creates no box, so the patch has no golden	docs/DIAGNOSTICS.md (list-function)
+m88_ref_env-libpd	refused	Pd plays the note and prints `env~`'s level all along; pdlang runs an `env~` on the queue, but not in a patch that also has a MIDI input	docs/DESIGN-control-runtime.md 31
+m88_ref_env-pdlang	refused	Pd plays the note and prints `env~`'s level all along; pdlang runs an `env~` on the queue, but not in a patch that also has a MIDI input	docs/DESIGN-control-runtime.md 31
+f87_mo11-libpd	refused	Pd does not create `[midiout foo]`: its port is a number (bad arguments), so the patch has no golden	docs/STATE-ABI.md (Host output)
+f87_mo11-pdlang	refused	Pd does not create `[midiout foo]`: its port is a number (bad arguments), so the patch has no golden	docs/STATE-ABI.md (Host output)
+f87_no35-libpd	refused	To Pd `[s __hv_noteout @hv_param]` is a send nothing receives; to pdlang it is the note output, whose host call takes three floats and here gets one	docs/STATE-ABI.md (Host output)
+f87_no35-pdlang	refused	To Pd `[s __hv_noteout @hv_param]` is a send nothing receives; to pdlang it is the note output, whose host call takes three floats and here gets one	docs/STATE-ABI.md (Host output)
+f87_pg35-libpd	refused	To Pd `[s __hv_pgmout @hv_param]` is a send nothing receives; to pdlang it is the program output, whose host call takes two floats and here gets one	docs/STATE-ABI.md (Host output)
+f87_pg35-pdlang	refused	To Pd `[s __hv_pgmout @hv_param]` is a send nothing receives; to pdlang it is the program output, whose host call takes two floats and here gets one	docs/STATE-ABI.md (Host output)
+f88_ba29-libpd	refused	`bitand~` is cyclone's: vanilla Pd does not create it, so the patch has no golden; the class has two inlets and the patch wires a signal into a third	docs/DESIGN-control-runtime.md 24
+f88_ba29-pdlang	refused	`bitand~` is cyclone's: vanilla Pd does not create it, so the patch has no golden; the class has two inlets and the patch wires a signal into a third	docs/DESIGN-control-runtime.md 24
+f88_bo29-libpd	refused	`bitor~` is cyclone's: vanilla Pd does not create it, so the patch has no golden; the class has two inlets and the patch wires a signal into a third	docs/DESIGN-control-runtime.md 24
+f88_bo29-pdlang	refused	`bitor~` is cyclone's: vanilla Pd does not create it, so the patch has no golden; the class has two inlets and the patch wires a signal into a third	docs/DESIGN-control-runtime.md 24
+f88_bx29-libpd	refused	`bitxor~` is cyclone's: vanilla Pd does not create it, so the patch has no golden; the class has two inlets and the patch wires a signal into a third	docs/DESIGN-control-runtime.md 24
+f88_bx29-pdlang	refused	`bitxor~` is cyclone's: vanilla Pd does not create it, so the patch has no golden; the class has two inlets and the patch wires a signal into a third	docs/DESIGN-control-runtime.md 24
+f88_bn23-libpd	refused	`bitnot~` is cyclone's: vanilla Pd does not create it, so the patch has no golden; the class has one inlet and the patch wires a signal into a second	docs/DESIGN-control-runtime.md 24
+f88_bn23-pdlang	refused	`bitnot~` is cyclone's: vanilla Pd does not create it, so the patch has no golden; the class has one inlet and the patch wires a signal into a second	docs/DESIGN-control-runtime.md 24
+f92_bw01-libpd	refused	`bitand~` is cyclone's: vanilla Pd does not create it, so the patch has no golden; the class has two inlets and the patch sends a message into a third	docs/DESIGN-control-runtime.md 24
+f92_bw01-pdlang	refused	`bitand~` is cyclone's: vanilla Pd does not create it, so the patch has no golden; the class has two inlets and the patch sends a message into a third	docs/DESIGN-control-runtime.md 24
+f92_bw02-libpd	refused	`bitand~` is cyclone's: vanilla Pd does not create it, so the patch has no golden; the class has one outlet and the patch wires a second to the `dac~`	docs/DESIGN-control-runtime.md 24
+f92_bw02-pdlang	refused	`bitand~` is cyclone's: vanilla Pd does not create it, so the patch has no golden; the class has one outlet and the patch wires a second to the `dac~`	docs/DESIGN-control-runtime.md 24
+f92_bw03-libpd	refused	`bitor~` is cyclone's: vanilla Pd does not create it, so the patch has no golden; the class has two inlets and the patch wires a signal into a third	docs/DESIGN-control-runtime.md 24
+f92_bw03-pdlang	refused	`bitor~` is cyclone's: vanilla Pd does not create it, so the patch has no golden; the class has two inlets and the patch wires a signal into a third	docs/DESIGN-control-runtime.md 24
+f92_bw04-libpd	refused	`cyclone/bitxor~` is cyclone's: vanilla Pd does not create it, so the patch has no golden; the class has two inlets and the patch wires a signal into a third	docs/DESIGN-control-runtime.md 24
+f92_bw04-pdlang	refused	`cyclone/bitxor~` is cyclone's: vanilla Pd does not create it, so the patch has no golden; the class has two inlets and the patch wires a signal into a third	docs/DESIGN-control-runtime.md 24
+f92_bw05-libpd	refused	`bitnot~` is cyclone's: vanilla Pd does not create it, so the patch has no golden; the class has one inlet and the patch sends a message into a second	docs/DESIGN-control-runtime.md 24
+f92_bw05-pdlang	refused	`bitnot~` is cyclone's: vanilla Pd does not create it, so the patch has no golden; the class has one inlet and the patch sends a message into a second	docs/DESIGN-control-runtime.md 24
+f92_bw06-libpd	refused	`bitnot~` is cyclone's: vanilla Pd does not create it, so the patch has no golden; the class has one outlet and the patch wires a second to the `dac~`	docs/DESIGN-control-runtime.md 24
+f92_bw06-pdlang	refused	`bitnot~` is cyclone's: vanilla Pd does not create it, so the patch has no golden; the class has one outlet and the patch wires a second to the `dac~`	docs/DESIGN-control-runtime.md 24
+ds14_cascade_s_chain_delay-libpd	refused	Pd runs the `delread~` that feeds the `s~` where its DSP sort puts it; with one delay line feeding another, pdlang proves no order between that read and the `s~`	docs/DESIGN-delay.md 8
+ds14_cascade_s_chain_delay-pdlang	refused	Pd runs the `delread~` that feeds the `s~` where its DSP sort puts it; with one delay line feeding another, pdlang proves no order between that read and the `s~`	docs/DESIGN-delay.md 8
+pw31_mixed_right-libpd	refused	Pd plays the signal exponent and keeps the message's 2 for a time when no signal is wired; pdlang builds an inlet of a signal operator for a signal or for messages, not both	docs/DIAGNOSTICS.md (mixed-inlet)
+pw31_mixed_right-pdlang	refused	Pd plays the signal exponent and keeps the message's 2 for a time when no signal is wired; pdlang builds an inlet of a signal operator for a signal or for messages, not both	docs/DIAGNOSTICS.md (mixed-inlet)
+pw32_mixed_left-libpd	refused	Pd plays the signal base and keeps the message's 2 for a time when no signal is wired; pdlang builds an inlet of a signal operator for a signal or for messages, not both	docs/DIAGNOSTICS.md (mixed-inlet)
+pw32_mixed_left-pdlang	refused	Pd plays the signal base and keeps the message's 2 for a time when no signal is wired; pdlang builds an inlet of a signal operator for a signal or for messages, not both	docs/DIAGNOSTICS.md (mixed-inlet)
+f99b_a01-libpd	refused	Pd multiplies the oscillator by the unwired right inlet's 0, whatever the message sends to the left one; pdlang builds an inlet of a signal operator for a signal or for messages, not both	docs/DIAGNOSTICS.md (mixed-inlet)
+f99b_a01-pdlang	refused	Pd multiplies the oscillator by the unwired right inlet's 0, whatever the message sends to the left one; pdlang builds an inlet of a signal operator for a signal or for messages, not both	docs/DIAGNOSTICS.md (mixed-inlet)
+f99b_a02-libpd	refused	Pd plays the product of the two signals and keeps the message's 0.5 for a time when no signal is wired; pdlang builds an inlet of a signal operator for a signal or for messages, not both	docs/DIAGNOSTICS.md (mixed-inlet)
+f99b_a02-pdlang	refused	Pd plays the product of the two signals and keeps the message's 0.5 for a time when no signal is wired; pdlang builds an inlet of a signal operator for a signal or for messages, not both	docs/DIAGNOSTICS.md (mixed-inlet)
+f99b_c03-libpd	refused	Pd makes an empty sub-patch, drops the two wires to it ("connection failed") and plays the other `osc~`; the box is written for hvcc's negation, so pdlang refuses it rather than play the patch without it	docs/CLI.md (Positions)
+f99b_c03-pdlang	refused	Pd makes an empty sub-patch, drops the two wires to it ("connection failed") and plays the other `osc~`; the box is written for hvcc's negation, so pdlang refuses it rather than play the patch without it	docs/CLI.md (Positions)
+phvir_sig-libpd	refused	Pd makes an empty sub-patch, drops the wires to it ("connection failed") and plays silence; the box is written for hvcc's filter, so pdlang refuses it rather than play the patch without it	docs/CLI.md (Positions)
+phvir_sig-pdlang	refused	Pd makes an empty sub-patch, drops the wires to it ("connection failed") and plays silence; the box is written for hvcc's filter, so pdlang refuses it rather than play the patch without it	docs/CLI.md (Positions)
+phvir_ctl-libpd	refused	Pd makes an empty sub-patch, drops the wires to it ("connection failed") and prints nothing; the box is written for hvcc's stored value, so pdlang refuses it rather than run the patch without it	docs/CLI.md (Positions)
+phvir_ctl-pdlang	refused	Pd makes an empty sub-patch, drops the wires to it ("connection failed") and prints nothing; the box is written for hvcc's stored value, so pdlang refuses it rather than run the patch without it	docs/CLI.md (Positions)
+phvir_args-libpd	refused	Pd makes an empty sub-patch and no table, so `tabwrite~` posts "phvir_buf: no such array"; the box is written for hvcc's table, so pdlang refuses it rather than run the patch without it	docs/CLI.md (Positions)
+phvir_args-pdlang	refused	Pd makes an empty sub-patch and no table, so `tabwrite~` posts "phvir_buf: no such array"; the box is written for hvcc's table, so pdlang refuses it rather than run the patch without it	docs/CLI.md (Positions)
+phvir_nested-libpd	refused	Pd makes an empty sub-patch inside `[pd inner]`, drops the wires to it ("connection failed") and plays silence; the box is written for hvcc's comparison, so pdlang refuses it at any depth	docs/CLI.md (Positions)
+phvir_nested-pdlang	refused	Pd makes an empty sub-patch inside `[pd inner]`, drops the wires to it ("connection failed") and plays silence; the box is written for hvcc's comparison, so pdlang refuses it at any depth	docs/CLI.md (Positions)
+phvir_two-libpd	refused	Pd makes empty sub-patches, drops the `loadbang`'s wire to the first ("connection failed") and does nothing; the boxes are written for hvcc's objects, and pdlang names the first of them	docs/CLI.md (Positions)
+phvir_two-pdlang	refused	Pd makes empty sub-patches, drops the `loadbang`'s wire to the first ("connection failed") and does nothing; the boxes are written for hvcc's objects, and pdlang names the first of them	docs/CLI.md (Positions)
+phvir_abs-libpd	refused	Pd makes an empty sub-patch inside the abstraction, drops the wires to it ("connection failed") and plays silence; the box is written for hvcc's sample-and-hold, so pdlang refuses it in an abstraction's file too	docs/CLI.md (Positions)
+phvir_abs-pdlang	refused	Pd makes an empty sub-patch inside the abstraction, drops the wires to it ("connection failed") and plays silence; the box is written for hvcc's sample-and-hold, so pdlang refuses it in an abstraction's file too	docs/CLI.md (Positions)
+t101_set-libpd	refused	Pd turns the recorder to `t101e2` at the `set` and plays what it records; pdlang re-targets a `tabwrite~` from a message box that holds the `set` alone, and this one sends a `bang` after it	docs/DESIGN-control-runtime.md 59
+t101_set-pdlang	refused	Pd turns the recorder to `t101e2` at the `set` and plays what it records; pdlang re-targets a `tabwrite~` from a message box that holds the `set` alone, and this one sends a `bang` after it	docs/DESIGN-control-runtime.md 59
 pbm_c_queue-hvcc	refused	hvcc mode refuses a bang's `$2`: hvcc's bang is a 1-atom message and hvcc stops its run past it (Pd's bang hands the box no atoms: it posts and uses 0)	tests/cases/bangmsg.mk
 dlnm_a_delwnum-libpd	refused	Pd does not create `[delwrite~ 3 100]` or `[delread~ 3 10]`: a nonzero number is given for the name's `A_DEFSYM` (bad arguments), so the patch has no golden	tests/cases/delname.mk
 dlnm_a_delwnum-pdlang	refused	Pd does not create `[delwrite~ 3 100]` or `[delread~ 3 10]`: a nonzero number is given for the name's `A_DEFSYM` (bad arguments), so the patch has no golden	tests/cases/delname.mk

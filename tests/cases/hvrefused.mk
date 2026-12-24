@@ -1,8 +1,12 @@
 # hvcc mode's refusals: each patch is a shape hvcc mode refuses, with a diagnostic naming the box and the cause
-# (hvcc rejects it too, or its hvcc behaviour is not verified). Every row compiles the patch natively in hvcc mode
-# and passes when the compile is refused with the diagnostic text (no golden: nothing renders). A reworded
-# diagnostic fails its row: update the text here, never the patch. One patch refuses only when its plain
-# receives are exposed to the host, as every hvcc parity build exposes them (its RECEIVE_ALL argument).
+# (hvcc rejects it too, or its hvcc behaviour is not verified), and what libpd and pdlang mode make of the same patch.
+# Each patch has a row per mode. The `-hvcc` row passes when the compile is refused with the diagnostic text; the
+# `-libpd` and `-pdlang` rows either pass when the patch compiles (`compiles`: the compiler accepts it, no claim about
+# its sound) or are `refused` with their own text, deviations.tsv saying what Pd does with the patch. The family only
+# compiles (COMPILE_ONLY): nothing renders, so no row has a golden, and a patch whose output is to be judged goes to
+# another family. A reworded diagnostic fails its row: update the text here, never the patch. hvcc mode refuses one patch
+# only when its plain receives are exposed to the host, as every hvcc parity build exposes them (its RECEIVE_ALL
+# argument).
 
 # The arguments of this file's patches (tools/cases.py, tests/README.md "Arguments"), each written only where it
 # deviates from the default.

@@ -2,7 +2,8 @@
 # golden/hvcc/; tests/README.md): hvcc's `remap_send_receive` gives each connected send a `__varwrite~f` at the end
 # of its graph's kept objects and each receive a `__varread~f` placed at the first leaf of its own graph that reaches
 # it, a sub-patch running at its place in its parent (docs/DESIGN-delay.md section 13). Each row is judged on its audio
-# (`exact`) and its print trace (`trace`; no patch prints). No patch has `noise~`, `random`, `adc~` or host events.
+# (`exact`) and its print trace (`trace`; no patch prints). No patch has `noise~`, `random`, `adc~` or host events. The
+# last patch also has its rows in the two Pd modes, against libpd.
 
 # An `s~` in a sub-patch fed through a delay-line read there, read by a root `r~` into `dac~` (the read after the
 # sub-patch's write: this sample).
@@ -42,7 +43,8 @@ hvbus-echo-hvcc: golden/hvcc/hvbus-echo.out
 	exact $@ $^
 	trace $@ $^
 
-# A root `r~` of an `s~` inside a signal sub-patch: hvcc orders the two across graphs.
+# A root `r~` of an `s~` inside a signal sub-patch, in all three modes: hvcc orders the two across graphs, Pd by its
+# DSP sort.
 e71b_sr_root_and_sub-libpd e71b_sr_root_and_sub-pdlang: golden/libpd/e71b_sr_root_and_sub.out
 	exact $@ $^
 	trace $@ $^
