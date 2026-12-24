@@ -130,7 +130,8 @@ if [ "${PDLANG_CONTAINER:-0}" != "1" ]; then
   : "${SCRATCH_DIR:=/tmp/pdlang_ci_scratch}"
   export SCRATCH_DIR
   cd "$ROOT" || exit 1
-  exec bash "$HERE/container.sh" run bash "$HERE/run.sh" "$@"
+  # container.sh forwards a fixed list of variables; this one is quick's alone.
+  exec bash "$HERE/container.sh" run env PDLANG_DESCGEN_JOBS="${PDLANG_DESCGEN_JOBS:-}" bash "$HERE/run.sh" "$@"
 fi
 
 # ---- inside the container: self-contained environment ----------------------
@@ -186,6 +187,8 @@ versions () {
 
 # ---------------------------------------------------------------------------
 quick () {
+  local t0
+  t0=$(date +%s)
   versions
   say "quick tier: fmt / clippy / cargo test"
   cd "$SRC" || fail "cannot cd to $SRC"
@@ -227,6 +230,7 @@ quick () {
   python3 "$HARNESS/test_pdref.py" || fail "tests/tools/test_pdref.py failed"
   say "harness self-test (tests/tools/test_pdcheck.py: pdcheck.py's verdicts on a fake pdlang that panics / refuses / hangs)"
   python3 "$HARNESS/test_pdcheck.py" || fail "tests/tools/test_pdcheck.py failed"
+  say "harness self-test (tests/tools/test_ext_descgen.py: the externals runtime and the descriptor generator, PDLANG_DESCGEN_JOBS functions at a time, default 4)"
   python3 "$HARNESS/test_ext_descgen.py" || fail "tests/tools/test_ext_descgen.py failed"
   say "harness self-test (tests/tools/test_pdref_baseline.py: the D1 regression comparator; ci/logsum.py --self-test)"
   python3 "$HARNESS/test_pdref_baseline.py" || fail "tests/tools/test_pdref_baseline.py failed"
@@ -261,6 +265,7 @@ quick () {
   say "harness self-test (tests/tools/forms/test_vanilla.py: vanilla.py's suite writer keeps a still-held refused pin and a still-refused row's deviations line, on a fabricated measurement)"
   python3 "$HARNESS/forms/test_vanilla.py" || fail "tests/tools/forms/test_vanilla.py failed"
   python3 "$HERE/logsum.py" --self-test || fail "ci/logsum.py --self-test failed"
+  echo "quick tier wall time: $(( $(date +%s) - t0 )) s"
   echo "quick tier: PASS"
 }
 
