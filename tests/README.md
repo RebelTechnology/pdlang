@@ -712,17 +712,21 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
 - Signal kernels in the three modes (`cases/corpus.mk`, `patches/corpus/`, `cps_` rows): small patches without host
   events that both hvcc and Pd run, one operator or filter at a time and then their mixes, feedback, buses, delay lines
   and load-time control, each `exact` against hvcc's own C and against libpd (`snr`, `trace-except` or `refused` where
-  `deviations.tsv` says why), some also at host blocks of 1 and 37 frames (`HOST_BLOCKS`) and, as a copy
-  `<patch>_sr<N>`, in hvcc mode at 44100 or 96000 Hz.
+  `deviations.tsv` says why). In the three modes, 24 of them also run at host blocks of 1, 37 or 480 frames
+  (`HOST_BLOCKS`; the others run at 64 alone, the row file's header says why that is enough) and some, as a copy
+  `<patch>_sr<N>`, at 44100 or 96000 Hz.
 - Host blocks (`cases/hostblock.mk`, which writes no row nor argument): a unit patch's `pdlang_process` takes any `n`
   (`docs/STATE-ABI.md` "Calls of any length"), and rows no row file writes render it with the host calling in blocks of
   `N` frames, `<row>-hb<N>` (`tools/cases.py` `host_block_rows`, their rules in `$BUILD/derived.mk` as above; the
   render `tests/host.c --block N`, from `tools/render.sh`'s `HOST_BLOCK`). They come from the arguments
   `HOST_BLOCKS.<name> := <N>...` (`37 32 480`): a family's, in its own row file (`HOST_BLOCKS.blockunit` in
-  `cases/blockunit.mk`), derives them from every libpd / pdlang row of `cases/<family>.mk` whose patch has no `.events`
-  file, a patch's, in the patch's row file, from every libpd / pdlang row of that patch. A derived row keeps its row's
-  checks (and its `deviations.tsv` line) and its golden, as Pd's samples do not depend on the host block without input
-  or events; a patch with host events or an `adc~` box is judged against Pd's buffered render at that host block,
+  `cases/blockunit.mk`), derives them from every libpd / pdlang / hvcc row of `cases/<family>.mk` whose patch has no
+  `.events` file, a patch's, in the patch's row file, from every libpd / pdlang / hvcc row of that patch. A derived row
+  keeps its row's checks (and its `deviations.tsv` line) but `fma`, which reads the build, the row's own, and its
+  golden, as neither Pd's samples nor hvcc's depend on the host block without input or events. An hvcc row derives
+  `<patch>-hvcc-hb<N>` only from its own hvcc golden, native alone (no wasm32 or thumbv7em row), and none for a patch
+  with host events or an `adc~`, for which hvcc has no render at that host block. In the pd modes a patch
+  with host events or an `adc~` box is judged against Pd's buffered render at that host block,
   `golden/libpd-hb<N>/<patch>.out` (computed ahead: `oracle/libpd_render.c --host-block N`, each event before the first
   host block that starts at or after its frame, as `host.c --block N` sends it) or, for an `adc~`,
   `golden/libpd-hb<N>-in/<patch>.out` (`--host-block N --in`: each tick in the host block that holds its last input

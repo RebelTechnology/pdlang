@@ -15,10 +15,15 @@
 # exp~ and powtodb~, whose loops in libpd.a are -ffast-math vector code (DIV2, j1_exp, j8, l7), and pdlang mode's
 # binary32 vd~ / delread4~ (vd-float). A `trace-except` row is one where Pd posts to its console and pdlang does not.
 #
-# HOST_BLOCKS: the patches whose pd rows also run at host blocks of 1 or 37 frames. A <patch>_sr<N> is a copy of
-# <patch> with a `-hvcc` row alone, at N Hz (golden/hvcc-sr<N>/). cps_o3_neg_hi (a 30 kHz osc~): hvcc's emcc build parts
-# from its native build (44031 of 96256 samples, at most 3.6e-07), so its wasm32 row is judged against the emcc build
-# (WASM_GOLDEN).
+# HOST_BLOCKS: the patches whose rows, in the three modes, also run with the host calling in blocks of 1, 37 or 480
+# frames; every row runs at 64. The other patches run at 64 alone, in hvcc mode too: the block length reaches the
+# generated code only as the frame count of the process call, and the patches named here cover what could carry it from
+# one call to the next (delay lines, feedback, buses, a signal's phase, load-time control). A host block and another
+# sample rate are not combined, for the same reason.
+#
+# A <patch>_sr<N> is a copy of <patch> with its rows in the three modes at N Hz (golden/hvcc-sr<N>/,
+# golden/libpd-sr<N>/). cps_o3_neg_hi (a 30 kHz osc~): hvcc's emcc build parts from its native build (44031 of 96256
+# samples, at most 3.6e-07), so its wasm32 row is judged against the emcc build (WASM_GOLDEN).
 
 HOST_BLOCKS.cps_v_test-delwrite := 37
 HOST_BLOCKS.cps_p6_feedback := 1
@@ -37,13 +42,13 @@ HOST_BLOCKS.cps_tc5 := 37
 HOST_BLOCKS.cps_tc14_order := 1
 HOST_BLOCKS.cps_sh3 := 37
 HOST_BLOCKS.cps_mt2 := 1
-HOST_BLOCKS.cps_l1_ftom_ramp := 1 37
-HOST_BLOCKS.cps_l2_powtodb_rmstodb := 1 37
+HOST_BLOCKS.cps_l1_ftom_ramp := 1 37 480
+HOST_BLOCKS.cps_l2_powtodb_rmstodb := 1 37 480
 HOST_BLOCKS.cps_ctl41_s1_bus_to_sig_osc_g44 := 37
-HOST_BLOCKS.cps_o2_fm := 1 37
-HOST_BLOCKS.cps_o5_phase_msg := 1 37
-HOST_BLOCKS.cps_j41s_bus_log2_chain := 1 37
-HOST_BLOCKS.cps_j42s_osc_cascade_fanin := 1 37
+HOST_BLOCKS.cps_o2_fm := 1 37 480
+HOST_BLOCKS.cps_o5_phase_msg := 1 37 480
+HOST_BLOCKS.cps_j41s_bus_log2_chain := 1 37 480
+HOST_BLOCKS.cps_j42s_osc_cascade_fanin := 1 37 480
 WASM_GOLDEN.cps_o3_neg_hi := 1
 
 cps_slice0_TEST_MUL_PD-libpd cps_slice0_TEST_MUL_PD-pdlang: golden/libpd/cps_slice0_TEST_MUL_PD.out
@@ -604,6 +609,10 @@ cps_v_test-delwrite-hvcc: golden/hvcc/cps_v_test-delwrite.out
 	trace $@ $^
 	fma $@ $^
 
+cps_v_test-delwrite_sr44100-libpd cps_v_test-delwrite_sr44100-pdlang: golden/libpd-sr44100/cps_v_test-delwrite_sr44100.out
+	exact $@ $^
+	trace $@ $^
+
 cps_v_test-delwrite_sr44100-hvcc: golden/hvcc-sr44100/cps_v_test-delwrite_sr44100.out
 	exact $@ $^
 	trace $@ $^
@@ -708,6 +717,10 @@ cps_j18_quirk25-hvcc: golden/hvcc/cps_j18_quirk25.out
 	trace $@ $^
 	fma $@ $^
 
+cps_j18_quirk25_sr44100-libpd cps_j18_quirk25_sr44100-pdlang: golden/libpd-sr44100/cps_j18_quirk25_sr44100.out
+	exact $@ $^
+	trace $@ $^
+
 cps_j18_quirk25_sr44100-hvcc: golden/hvcc-sr44100/cps_j18_quirk25_sr44100.out
 	exact $@ $^
 	trace $@ $^
@@ -756,6 +769,14 @@ cps_v3_mod-hvcc: golden/hvcc/cps_v3_mod.out
 	exact $@ $^
 	trace $@ $^
 	fma $@ $^
+
+cps_v3_mod_sr96000-libpd: golden/libpd-sr96000/cps_v3_mod_sr96000.out
+	exact $@ $^
+	trace $@ $^
+
+cps_v3_mod_sr96000-pdlang: golden/libpd-sr96000/cps_v3_mod_sr96000.out
+	snr $@ $^ 165.9
+	trace $@ $^
 
 cps_v3_mod_sr96000-hvcc: golden/hvcc-sr96000/cps_v3_mod_sr96000.out
 	exact $@ $^
@@ -849,10 +870,18 @@ cps_v_test-vd-hvcc: golden/hvcc/cps_v_test-vd.out
 	trace $@ $^
 	fma $@ $^
 
+cps_v_test-vd_sr44100-libpd cps_v_test-vd_sr44100-pdlang: golden/libpd-sr44100/cps_v_test-vd_sr44100.out
+	exact $@ $^
+	trace-except $@ $^ 'delread4~: name: no such delwrite~'
+
 cps_v_test-vd_sr44100-hvcc: golden/hvcc-sr44100/cps_v_test-vd_sr44100.out
 	exact $@ $^
 	trace $@ $^
 	fma $@ $^
+
+cps_v_test-vd_sr96000-libpd cps_v_test-vd_sr96000-pdlang: golden/libpd-sr96000/cps_v_test-vd_sr96000.out
+	exact $@ $^
+	trace-except $@ $^ 'delread4~: name: no such delwrite~'
 
 cps_v_test-vd_sr96000-hvcc: golden/hvcc-sr96000/cps_v_test-vd_sr96000.out
 	exact $@ $^
@@ -871,6 +900,14 @@ cps_j20_clampboth-hvcc: golden/hvcc/cps_j20_clampboth.out
 	exact $@ $^
 	trace $@ $^
 	fma $@ $^
+
+cps_j20_clampboth_sr44100-libpd: golden/libpd-sr44100/cps_j20_clampboth_sr44100.out
+	exact $@ $^
+	trace $@ $^
+
+cps_j20_clampboth_sr44100-pdlang: golden/libpd-sr44100/cps_j20_clampboth_sr44100.out
+	snr $@ $^ 172.9
+	trace $@ $^
 
 cps_j20_clampboth_sr44100-hvcc: golden/hvcc-sr44100/cps_j20_clampboth_sr44100.out
 	exact $@ $^
@@ -929,6 +966,14 @@ cps_j24_vdfirst_mix-hvcc: golden/hvcc/cps_j24_vdfirst_mix.out
 	trace $@ $^
 	fma $@ $^
 
+cps_j24_vdfirst_mix_sr96000-libpd: golden/libpd-sr96000/cps_j24_vdfirst_mix_sr96000.out
+	exact $@ $^
+	trace $@ $^
+
+cps_j24_vdfirst_mix_sr96000-pdlang: golden/libpd-sr96000/cps_j24_vdfirst_mix_sr96000.out
+	snr $@ $^ 164.1
+	trace $@ $^
+
 cps_j24_vdfirst_mix_sr96000-hvcc: golden/hvcc-sr96000/cps_j24_vdfirst_mix_sr96000.out
 	exact $@ $^
 	trace $@ $^
@@ -979,6 +1024,10 @@ cps_o5_negzero_fanin-hvcc: golden/hvcc/cps_o5_negzero_fanin.out
 	trace $@ $^
 	fma $@ $^
 
+cps_o5_negzero_fanin_sr44100-libpd cps_o5_negzero_fanin_sr44100-pdlang: golden/libpd-sr44100/cps_o5_negzero_fanin_sr44100.out
+	exact $@ $^
+	trace $@ $^
+
 cps_o5_negzero_fanin_sr44100-hvcc: golden/hvcc-sr44100/cps_o5_negzero_fanin_sr44100.out
 	exact $@ $^
 	trace $@ $^
@@ -1020,6 +1069,10 @@ cps_k3_right_only_negzero-hvcc: golden/hvcc/cps_k3_right_only_negzero.out
 	trace $@ $^
 	fma $@ $^
 
+cps_k3_right_only_negzero_sr96000-libpd cps_k3_right_only_negzero_sr96000-pdlang: golden/libpd-sr96000/cps_k3_right_only_negzero_sr96000.out
+	exact $@ $^
+	trace $@ $^
+
 cps_k3_right_only_negzero_sr96000-hvcc: golden/hvcc-sr96000/cps_k3_right_only_negzero_sr96000.out
 	exact $@ $^
 	trace $@ $^
@@ -1043,6 +1096,10 @@ cps_verbatim_test-line-hvcc: golden/hvcc/cps_verbatim_test-line.out
 	trace $@ $^
 	fma $@ $^
 
+cps_verbatim_test-line_sr44100-libpd cps_verbatim_test-line_sr44100-pdlang: golden/libpd-sr44100/cps_verbatim_test-line_sr44100.out
+	exact $@ $^
+	trace $@ $^
+
 cps_verbatim_test-line_sr44100-hvcc: golden/hvcc-sr44100/cps_verbatim_test-line_sr44100.out
 	exact $@ $^
 	trace $@ $^
@@ -1065,6 +1122,10 @@ cps_p2-del-boundary-chain-hvcc: golden/hvcc/cps_p2-del-boundary-chain.out
 	exact $@ $^
 	trace $@ $^
 	fma $@ $^
+
+cps_p2-del-boundary-chain_sr96000-libpd cps_p2-del-boundary-chain_sr96000-pdlang: golden/libpd-sr96000/cps_p2-del-boundary-chain_sr96000.out
+	exact $@ $^
+	trace $@ $^
 
 cps_p2-del-boundary-chain_sr96000-hvcc: golden/hvcc-sr96000/cps_p2-del-boundary-chain_sr96000.out
 	exact $@ $^
@@ -1169,6 +1230,10 @@ cps_d2_dac21-hvcc: golden/hvcc/cps_d2_dac21.out
 	exact $@ $^
 	trace $@ $^
 	fma $@ $^
+
+cps_d2_dac21_sr44100-libpd cps_d2_dac21_sr44100-pdlang: golden/libpd-sr44100/cps_d2_dac21_sr44100.out
+	exact $@ $^
+	trace $@ $^
 
 cps_d2_dac21_sr44100-hvcc: golden/hvcc-sr44100/cps_d2_dac21_sr44100.out
 	exact $@ $^
@@ -1283,6 +1348,10 @@ cps_mono_m2_dac1_osc-hvcc: golden/hvcc/cps_mono_m2_dac1_osc.out
 	trace $@ $^
 	fma $@ $^
 
+cps_mono_m2_dac1_osc_sr96000-libpd cps_mono_m2_dac1_osc_sr96000-pdlang: golden/libpd-sr96000/cps_mono_m2_dac1_osc_sr96000.out
+	exact $@ $^
+	trace $@ $^
+
 cps_mono_m2_dac1_osc_sr96000-hvcc: golden/hvcc-sr96000/cps_mono_m2_dac1_osc_sr96000.out
 	exact $@ $^
 	trace $@ $^
@@ -1351,6 +1420,10 @@ cps_r6_dac21_fanin_negzero-hvcc: golden/hvcc/cps_r6_dac21_fanin_negzero.out
 	trace $@ $^
 	fma $@ $^
 
+cps_r6_dac21_fanin_negzero_sr44100-libpd cps_r6_dac21_fanin_negzero_sr44100-pdlang: golden/libpd-sr44100/cps_r6_dac21_fanin_negzero_sr44100.out
+	exact $@ $^
+	trace $@ $^
+
 cps_r6_dac21_fanin_negzero_sr44100-hvcc: golden/hvcc-sr44100/cps_r6_dac21_fanin_negzero_sr44100.out
 	exact $@ $^
 	trace $@ $^
@@ -1400,6 +1473,10 @@ cps_tc5-hvcc: golden/hvcc/cps_tc5.out
 	exact $@ $^
 	trace $@ $^
 	fma $@ $^
+
+cps_tc5_sr44100-libpd cps_tc5_sr44100-pdlang: golden/libpd-sr44100/cps_tc5_sr44100.out
+	exact $@ $^
+	trace $@ $^
 
 cps_tc5_sr44100-hvcc: golden/hvcc-sr44100/cps_tc5_sr44100.out
 	exact $@ $^
@@ -1469,6 +1546,10 @@ cps_sh1-hvcc: golden/hvcc/cps_sh1.out
 	trace $@ $^
 	fma $@ $^
 
+cps_sh1_sr96000-libpd cps_sh1_sr96000-pdlang: golden/libpd-sr96000/cps_sh1_sr96000.out
+	exact $@ $^
+	trace $@ $^
+
 cps_sh1_sr96000-hvcc: golden/hvcc-sr96000/cps_sh1_sr96000.out
 	exact $@ $^
 	trace $@ $^
@@ -1491,6 +1572,10 @@ cps_sh3-hvcc: golden/hvcc/cps_sh3.out
 	exact $@ $^
 	trace $@ $^
 	fma $@ $^
+
+cps_sh3_sr44100-libpd cps_sh3_sr44100-pdlang: golden/libpd-sr44100/cps_sh3_sr44100.out
+	exact $@ $^
+	trace $@ $^
 
 cps_sh3_sr44100-hvcc: golden/hvcc-sr44100/cps_sh3_sr44100.out
 	exact $@ $^
@@ -1541,6 +1626,10 @@ cps_x1_combo-hvcc: golden/hvcc/cps_x1_combo.out
 	exact $@ $^
 	trace $@ $^
 	fma $@ $^
+
+cps_x1_combo_sr96000-libpd cps_x1_combo_sr96000-pdlang: golden/libpd-sr96000/cps_x1_combo_sr96000.out
+	exact $@ $^
+	trace $@ $^
 
 cps_x1_combo_sr96000-hvcc: golden/hvcc-sr96000/cps_x1_combo_sr96000.out
 	exact $@ $^
@@ -1637,10 +1726,18 @@ cps_l1_ftom_ramp-hvcc: golden/hvcc/cps_l1_ftom_ramp.out
 	trace $@ $^
 	fma $@ $^
 
+cps_l1_ftom_ramp_sr44100-libpd cps_l1_ftom_ramp_sr44100-pdlang: golden/libpd-sr44100/cps_l1_ftom_ramp_sr44100.out
+	exact $@ $^
+	trace $@ $^
+
 cps_l1_ftom_ramp_sr44100-hvcc: golden/hvcc-sr44100/cps_l1_ftom_ramp_sr44100.out
 	exact $@ $^
 	trace $@ $^
 	fma $@ $^
+
+cps_l1_ftom_ramp_sr96000-libpd cps_l1_ftom_ramp_sr96000-pdlang: golden/libpd-sr96000/cps_l1_ftom_ramp_sr96000.out
+	exact $@ $^
+	trace $@ $^
 
 cps_l1_ftom_ramp_sr96000-hvcc: golden/hvcc-sr96000/cps_l1_ftom_ramp_sr96000.out
 	exact $@ $^
@@ -1656,10 +1753,18 @@ cps_l2_powtodb_rmstodb-hvcc: golden/hvcc/cps_l2_powtodb_rmstodb.out
 	trace $@ $^
 	fma $@ $^
 
+cps_l2_powtodb_rmstodb_sr44100-libpd cps_l2_powtodb_rmstodb_sr44100-pdlang: golden/libpd-sr44100/cps_l2_powtodb_rmstodb_sr44100.out
+	exact $@ $^
+	trace $@ $^
+
 cps_l2_powtodb_rmstodb_sr44100-hvcc: golden/hvcc-sr44100/cps_l2_powtodb_rmstodb_sr44100.out
 	exact $@ $^
 	trace $@ $^
 	fma $@ $^
+
+cps_l2_powtodb_rmstodb_sr96000-libpd cps_l2_powtodb_rmstodb_sr96000-pdlang: golden/libpd-sr96000/cps_l2_powtodb_rmstodb_sr96000.out
+	exact $@ $^
+	trace $@ $^
 
 cps_l2_powtodb_rmstodb_sr96000-hvcc: golden/hvcc-sr96000/cps_l2_powtodb_rmstodb_sr96000.out
 	exact $@ $^
@@ -1792,6 +1897,10 @@ cps_ctl41_s1_bus_to_sig_osc_g44-hvcc: golden/hvcc/cps_ctl41_s1_bus_to_sig_osc_g4
 	trace $@ $^
 	fma $@ $^
 
+cps_ctl41_s1_bus_to_sig_osc_g44_sr44100-libpd cps_ctl41_s1_bus_to_sig_osc_g44_sr44100-pdlang: golden/libpd-sr44100/cps_ctl41_s1_bus_to_sig_osc_g44_sr44100.out
+	exact $@ $^
+	trace $@ $^
+
 cps_ctl41_s1_bus_to_sig_osc_g44_sr44100-hvcc: golden/hvcc-sr44100/cps_ctl41_s1_bus_to_sig_osc_g44_sr44100.out
 	exact $@ $^
 	trace $@ $^
@@ -1815,10 +1924,18 @@ cps_o2_fm-hvcc: golden/hvcc/cps_o2_fm.out
 	trace $@ $^
 	fma $@ $^
 
+cps_o2_fm_sr44100-libpd cps_o2_fm_sr44100-pdlang: golden/libpd-sr44100/cps_o2_fm_sr44100.out
+	exact $@ $^
+	trace $@ $^
+
 cps_o2_fm_sr44100-hvcc: golden/hvcc-sr44100/cps_o2_fm_sr44100.out
 	exact $@ $^
 	trace $@ $^
 	fma $@ $^
+
+cps_o2_fm_sr96000-libpd cps_o2_fm_sr96000-pdlang: golden/libpd-sr96000/cps_o2_fm_sr96000.out
+	exact $@ $^
+	trace $@ $^
 
 cps_o2_fm_sr96000-hvcc: golden/hvcc-sr96000/cps_o2_fm_sr96000.out
 	exact $@ $^
@@ -1852,10 +1969,18 @@ cps_o5_phase_msg-hvcc: golden/hvcc/cps_o5_phase_msg.out
 	trace $@ $^
 	fma $@ $^
 
+cps_o5_phase_msg_sr44100-libpd cps_o5_phase_msg_sr44100-pdlang: golden/libpd-sr44100/cps_o5_phase_msg_sr44100.out
+	exact $@ $^
+	trace $@ $^
+
 cps_o5_phase_msg_sr44100-hvcc: golden/hvcc-sr44100/cps_o5_phase_msg_sr44100.out
 	exact $@ $^
 	trace $@ $^
 	fma $@ $^
+
+cps_o5_phase_msg_sr96000-libpd cps_o5_phase_msg_sr96000-pdlang: golden/libpd-sr96000/cps_o5_phase_msg_sr96000.out
+	exact $@ $^
+	trace $@ $^
 
 cps_o5_phase_msg_sr96000-hvcc: golden/hvcc-sr96000/cps_o5_phase_msg_sr96000.out
 	exact $@ $^
@@ -1889,10 +2014,18 @@ cps_j41s_bus_log2_chain-hvcc: golden/hvcc/cps_j41s_bus_log2_chain.out
 	trace $@ $^
 	fma $@ $^
 
+cps_j41s_bus_log2_chain_sr44100-libpd cps_j41s_bus_log2_chain_sr44100-pdlang: golden/libpd-sr44100/cps_j41s_bus_log2_chain_sr44100.out
+	exact $@ $^
+	trace $@ $^
+
 cps_j41s_bus_log2_chain_sr44100-hvcc: golden/hvcc-sr44100/cps_j41s_bus_log2_chain_sr44100.out
 	exact $@ $^
 	trace $@ $^
 	fma $@ $^
+
+cps_j41s_bus_log2_chain_sr96000-libpd cps_j41s_bus_log2_chain_sr96000-pdlang: golden/libpd-sr96000/cps_j41s_bus_log2_chain_sr96000.out
+	exact $@ $^
+	trace $@ $^
 
 cps_j41s_bus_log2_chain_sr96000-hvcc: golden/hvcc-sr96000/cps_j41s_bus_log2_chain_sr96000.out
 	exact $@ $^
@@ -1908,10 +2041,18 @@ cps_j42s_osc_cascade_fanin-hvcc: golden/hvcc/cps_j42s_osc_cascade_fanin.out
 	trace $@ $^
 	fma $@ $^
 
+cps_j42s_osc_cascade_fanin_sr44100-libpd cps_j42s_osc_cascade_fanin_sr44100-pdlang: golden/libpd-sr44100/cps_j42s_osc_cascade_fanin_sr44100.out
+	exact $@ $^
+	trace $@ $^
+
 cps_j42s_osc_cascade_fanin_sr44100-hvcc: golden/hvcc-sr44100/cps_j42s_osc_cascade_fanin_sr44100.out
 	exact $@ $^
 	trace $@ $^
 	fma $@ $^
+
+cps_j42s_osc_cascade_fanin_sr96000-libpd cps_j42s_osc_cascade_fanin_sr96000-pdlang: golden/libpd-sr96000/cps_j42s_osc_cascade_fanin_sr96000.out
+	exact $@ $^
+	trace $@ $^
 
 cps_j42s_osc_cascade_fanin_sr96000-hvcc: golden/hvcc-sr96000/cps_j42s_osc_cascade_fanin_sr96000.out
 	exact $@ $^

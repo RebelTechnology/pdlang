@@ -106,11 +106,11 @@ of the row it comes from. read(paths, derived=True) returns them after the rows 
 its native golden.
 
 host_block_rows(rows, paths) -> the rows rendered with the host calling in blocks of N frames (tests/host.c --block
-N), `<row>-hb<N>`, each with its row's checks, for the HOST_BLOCKS arguments: a family's derives them from each libpd
-/ pdlang row of cases/<family>.mk whose patch has no .events file, a patch's from each libpd / pdlang row of that
-patch. A row's golden is its own, or Pd's buffered render at that host block for a patch with host events or an
-`adc~` box (golden/libpd-hb<N>[-in]/<patch>.out, see the function). read(paths, derived=True) returns them after the
-derived wasm32 / thumbv7em rows.
+N), `<row>-hb<N>`, each with its row's checks but `fma`, for the HOST_BLOCKS arguments: a family's derives them from
+each libpd / pdlang / hvcc row of cases/<family>.mk whose patch has no .events file, a patch's from each libpd /
+pdlang / hvcc row of that patch. A row's golden is its own, or Pd's buffered render at that host block for a patch
+with host events or an `adc~` box (golden/libpd-hb<N>[-in]/<patch>.out, see the function), which derives no hvcc row.
+read(paths, derived=True) returns them after the derived wasm32 / thumbv7em rows.
 
 fmath_host_rows(rows, paths) -> the rows built with -fmath=host, `<row>-fmathhost`, for each libpd / pdlang / hvcc row
 of a FMATH_HOST patch: the row's build with every transcendental maths call made through the host's pdlang_* import,
@@ -505,12 +505,16 @@ def host_blocks(paths):
 
 
 def host_block_rows(rows, paths):
-    """The `<row>-hb<N>` rows (the HOST_BLOCKS arguments, host_blocks): for a family's, each libpd / pdlang row of
-    cases/<family>.mk whose patch has no .events file; for a patch's, each libpd / pdlang row of the patch. Each
-    renders with the host calling in blocks of N frames and keeps its row's checks. Its golden is the row's own, or,
-    for a patch with host events or an `adc~` box, Pd's buffered render at that host block:
+    """The `<row>-hb<N>` rows (the HOST_BLOCKS arguments, host_blocks): for a family's, each libpd / pdlang / hvcc row
+    of cases/<family>.mk whose patch has no .events file; for a patch's, each libpd / pdlang / hvcc row of the patch.
+    Each renders with the host calling in blocks of N frames and keeps its row's checks but `fma`, which reads the
+    build: that is the row's own, and its facts file is made for the written row only. Its golden is the row's own,
+    or, for a patch with host events or an `adc~` box, Pd's buffered render at that host block:
     golden/libpd-hb<N>/<patch>.out (events, no input: computed ahead) or golden/libpd-hb<N>-in/<patch>.out (an
-    `adc~`: 64 frames late; tests/oracle/libpd_render.c --host-block N [--in])."""
+    `adc~`: 64 frames late; tests/oracle/libpd_render.c --host-block N [--in]). An hvcc row derives one only against
+    its own hvcc golden: none for a row without one, nor for a patch with host events or an `adc~`, as hvcc's render
+    has no other host block (events that all fall on a start of both blocks would have the same golden; they are not
+    told apart here)."""
     blocks_of = host_blocks(paths)
     if not blocks_of:
         return []
@@ -520,7 +524,7 @@ def host_block_rows(rows, paths):
     out = []
     for row, pre, checks in rows:
         patch, _, mode = row.rpartition("-")
-        if mode not in ("libpd", "pdlang"):
+        if mode not in ("libpd", "pdlang", "hvcc"):
             continue
         where = (checks[0][2] if checks else "?").rsplit(":", 1)[0]
         fam = os.path.splitext(os.path.basename(where))[0]
@@ -540,6 +544,8 @@ def host_block_rows(rows, paths):
         if not blocks:
             continue
         adc = bool(found) and re.search(r"(^|[ ;])adc~[ ;\n]", open(found[0]).read()) is not None
+        if mode == "hvcc" and (adc or events or not any(g.startswith("golden/hvcc") for g in pre[1:])):
+            continue
         for n in blocks:
             if adc:
                 gold = [f"golden/libpd-hb{n}-in/{patch}.out"]
@@ -548,7 +554,7 @@ def host_block_rows(rows, paths):
             else:
                 gold = pre[1:]
             name = f"{row}{HB}{n}"
-            out.append((name, [name + ".out", *gold], list(checks)))
+            out.append((name, [name + ".out", *gold], [c for c in checks if c[0] != FMA_CHECK]))
     return out
 
 

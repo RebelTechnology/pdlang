@@ -14,7 +14,9 @@ folder's other files, its links and stamps rewritten only when they change; with
 there, its rows are listed as missing and each of their checks is a FAIL naming the variable; validate.py passes it
 either way and fails a value of another form or a copy of the file in the tree. A libpd golden may carry `-sr<N>` and
 `-f<N>`: derived.mk gives the patch's renders the same values, and validate.py fails another qualifier, a default or
-misordered one, goldens of one patch that disagree, and one of a patch another oracle also renders.
+misordered one, goldens of one patch that disagree, and one of a patch another oracle also renders. A HOST_BLOCKS
+patch's hvcc row with an hvcc golden derives a `-hvcc-hb<N>` row per host block, against that golden and without
+`fma`; a patch with host events or an `adc~`, or an hvcc row with no hvcc golden, derives none.
 Run: python3 tests/tools/test_cases.py (exit 0 iff every case passes)."""
 import os
 import shutil
@@ -279,6 +281,35 @@ def qualifier_checks(t, check):
               (rc == 0) == (want is None) and (want is None or want in out), f"rc={rc} out={out!r}")
 
 
+def host_block_checks(t, check):
+    """The `-hvcc-hb<N>` rows host_block_rows derives, each case a patch `ph` in a suite of its own."""
+    pd_rows = "ph-libpd: golden/libpd/ph.out\n\texact $@ $^\n"
+    hvcc_row = "ph-hvcc: golden/hvcc/ph.out\n\texact $@ $^\n\ttrace $@ $^\n\tfma $@ $^\n"
+    refused_row = "ph-hvcc:\n\trefused $@ $^ 'no'\n"
+    libpd_row = "ph-hvcc: golden/libpd/ph.out\n\texact $@ $^\n"
+    pd_hb = [("ph-libpd-hb37", "golden/libpd/ph.out", ["exact"]), ("ph-libpd-hb480", "golden/libpd/ph.out", ["exact"])]
+    hvcc_hb = [(f"ph-hvcc-hb{n}", "golden/hvcc/ph.out", ["exact", "trace"]) for n in (37, 480)]
+    adc_pd = PG_PD.replace("osc~ 440", "adc~")
+    # A folder per case: cases.py reads a row file and lists a patches folder once per path.
+    for i, (name, arg, row, files, want) in enumerate([
+        ("a patch's hvcc row derives one per block, without fma", "ph", hvcc_row, {}, pd_hb + hvcc_hb),
+        ("a family's hvcc row derives one per block, without fma", "hb", hvcc_row, {}, pd_hb + hvcc_hb),
+        ("a patch with host events derives no hvcc row", "ph", hvcc_row, {"ph.events": "0 float x 1\n"},
+         [(r, f"golden/libpd-hb{r.rsplit('hb', 1)[1]}/ph.out", c) for r, _, c in pd_hb]),
+        ("a patch with an adc~ derives no hvcc row", "ph", hvcc_row, {"ph.pd": adc_pd},
+         [(r, f"golden/libpd-hb{r.rsplit('hb', 1)[1]}-in/ph.out", c) for r, _, c in pd_hb]),
+        ("an hvcc row with no golden derives none", "ph", refused_row, {}, pd_hb),
+        ("an hvcc row judged against libpd derives none", "ph", libpd_row, {}, pd_hb),
+    ]):
+        h = os.path.join(t, f"h{i}")
+        write_files(h, {"cases/hb.mk": f"HOST_BLOCKS.{arg} := 37 480\n" + pd_rows + row})
+        write_files(os.path.join(h, "patches", "hb"), {"ph.pd": PG_PD, **files})
+        paths = [os.path.join(h, "cases", "hb.mk")]
+        rows, errors = cases.read(paths)
+        got = [(r, " ".join(pre[1:]), [c for c, _, _ in checks]) for r, pre, checks in cases.host_block_rows(rows, paths)]
+        check("host blocks: " + name, not errors and got == want, f"errors={errors!r} got={got!r}")
+
+
 def main():
     bad = 0
 
@@ -384,6 +415,7 @@ def main():
                       f"rc={rc} out={out!r}")
             source_checks(t, check)
             qualifier_checks(t, check)
+            host_block_checks(t, check)
         finally:
             os.chdir(env_cwd)
     print(f"tests/tools/test_cases.py: {bad} failure(s)")
