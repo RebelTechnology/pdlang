@@ -100,8 +100,8 @@ module's shape counts once per module, the `Learn` unit once per knob: 105 knobs
 
 Totals (`shapes.txt`'s second table): `dollsym` 56 boxes in 29 files, `receiver` 759 in 24, `sender` 128 in 23,
 `var` 61 in 25, `format` 611 in 25, `canvas.edit` 25 in 25, `route2` 118 in 25, `hot` 80 in 27. The census's
-"blockers by class" counts (26 / 23 / 22 / 22 patches for the four) are the patches where `blockers.py`
-reached a box of the class within its 20 steps, these the boxes themselves.
+"blockers by class" counts (26 / 23 / 22 / 22 patches for the four) are the patches where the refusal lister (a tool
+kept outside this repository: it removes each refused box and compiles again) reached a box of the class within its 20 steps, these the boxes themselves.
 
 What feeds the names, over the four classes and `format`'s name shapes (every sum here and in sections 2 and 3
 is a line of `run.sh`'s `sums.txt`; the four classes and `canvas.edit` hold 1,029 boxes):
@@ -270,9 +270,9 @@ the queue's built name machinery, and costs no ctx for 924 of the 1,029 boxes (a
 The steps, in order; each is built and checked on its own, in pdlang (and pdlang-else for its rows
 and `LOWERED_BY_PDLANG`). Every step's census check is the ELSE census re-run on the step's release build and on
 its base's, over a flat copy of ELSE's abstractions (`OUT/flat`, `OUT/lib/else`) and both externals repos'
-descriptors: `ci/container.sh run python3 blockers.py <the 126 targets in OUT/flat> -I OUT/lib --mode
-pdlang --bin "<pdlang> --ext-path=OUT/desc_else --ext-path=OUT/desc_cyc" --max 1000 --timeout 60 --err-width 0
---json OUT/blk.json`, the two "blockers by class" tables compared class by class; the hvcc-mode irdiff is
+descriptors: the refusal lister on the 126 targets in `OUT/flat` in pdlang mode, with `-I OUT/lib`, `--ext-path` for
+both descriptor folders, at most 1000 steps and 60 s a compile, the two "blockers by class" tables compared class by
+class; the hvcc-mode irdiff is
 `differing=0` in every step. A compile stops at its 20th error, so a class's boxes behind 20 others are named by
 no row (47 of the 338 wired `receiver`s): a step whose boxes sit there counts them in the files the rows name.
 
@@ -289,7 +289,7 @@ no row (47 of the 338 wired `receiver`s): a step whose boxes sit there counts th
 | E6 the learner (one learner per patch built; several learners, R4 and the knob's ping left) | Built, in both pd modes on the run-time queue: the loader's sender replacement pings the link name first, before its sends: a `[pd sender]` of `[inlet] -> [t a.. b]` whose rightmost outlet bangs `[symbol <first name>(` into `[s .x-link]` (`elsenames.rs` `LINK_NAME`, one name per compiled patch as ELSE's topmost root's; `ping_symbol`: the first name realised, without the `-local` prefix, the empty symbol for a nameless sender, no ping for a first name `empty`), so a patch with no learner sends the ping to no receive. A receiver of a patch that spells `learn` gets a receive of the link name into its own hidden inlet (`ER_LEARN_INLET`, at a run-time bind serial), passed on only while its learn cell (`QSim::er_cells`) is 1: `learn` sets it, `deactivate` clears it, `forget` clears it, then `clear`s and sends `symbol none` out of the learn outlet; a ping in learn mode re-binds the box to its symbol as E5d's `symbol` does (none for the empty symbol), sends the symbol out of the learn outlet, then clears the cell (`receiver_anything`), so the sender's own send, right after its ping, reaches the newly bound box. Refused by name: a second receiver fed `learn` (`else-receiver-learners`: two learners bind the link name together and a ping that unbinds the first while Pd's bind list delivers to it is undefined, src/m_pd.c); a learner in a patch holding a `knob` (`else-receiver-knob`: ELSE's `knob` pings when banged, `knob_ping`, which the knob's lowering does not); a `learn` where the queue's interval analysis does not show the box out of learn mode (`else-receiver-relearn`, the probe recording `ER_LEARN_SET` of the learn cell: a second `learn` binds the link name twice, undefined at the next ping; so a `learn` reaches a learner at load, once, or after leaving learn mode on a path the load decides); `learn`, `forget`, `deactivate` or a ping while a ping is delivered (`else-receiver-ping`: ELSE leaves learn mode after its learn outlet fires); a ping of a `-local` sender whose realised first name Pd reads as a float; a `learn` the patch does not spell (`else-receiver-learn-made`). Left: several learners on the link name (its bind order, beyond E5d's ranks of at most 8 linked slots), R4's 105 learners (which also need `savestate`), a `learn` while the patch runs, and the knob lowering's ping | `pdtree/elsenames.rs` (`LINK_NAME`, `ping_symbol`, `sender_records`), `control/elsereceiver.rs` (`er_may_learn`, `er_learn`, `er_ping`, the refusals), `control/qsim.rs` (`er_learner`, `er_in_ping`), `control/symvals.rs` (`ER_LEARN_SET`); pdlang-else rows | pdlang `control/elsereceiver_tests.rs` (learn then a sender, `deactivate` before a ping, `forget` after learning, a sender of `empty` then one of `foo`, a learner with no sender, a nameless sender's empty ping; two learners, a `knob`, a `learn` from the learn outlet and a `learn` at each `metro` tick refused) and `pdtree/elsenames_tests.rs` (the ping's wires, its symbol), pdlang-else `pel_lr_learn`, `pel_lr_deact`, `pel_lr_forget`, `pel_lr_empty`, `pel_lr_nosender`, `pel_lr_nameless`, `pel_lr_local` (a `-local` sender pings its name unprefixed: the box learns it and gets only a plain send to it) and `pel_lr_refused_two`, `_knob`, `_ping`, `_relearn`, exact + trace in both pd modes vs libpd running ELSE's C; census unchanged (`else/receiver` and `else/sender` rows 0 before and after: R4's receivers sit behind `savestate`) |
 
 The E5 shapes, measured on a build of an earlier tree with pdlang-else's descriptors (`dev route` and `dev
-queue-diag`, the same text in libpd and pdlang mode; `blockers.py --queue` for the refusals after the
+queue-diag`, the same text in libpd and pdlang mode; the refusal lister for the refusals after the
 first; the vanilla ones also by `tests/tools/plibpd.py` in both pd modes, where Pd posts nothing):
 
 | Shape | Boxes | Today | First refusal (deciding function) |

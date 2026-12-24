@@ -1539,7 +1539,7 @@ def main():
                     help="append ARG to pdlang's render-emit-mul argv (repeatable, in order; e.g. "
                          "--pdlang-arg=-fcompat=libpd)")
     ap.add_argument("--rows", default=str(HARNESS.parent / "corpus" / "corpus.txt"),
-                    help="rows file in tests/corpus/corpus.txt's line format (default: tests/corpus/corpus.txt)")
+                    help="rows file in the corpus's line format (default: tests/corpus/corpus.txt)")
     ap.add_argument("--n-pd", type=int, default=2, help="pd renders per row, separate processes (default 2)")
     ap.add_argument("--jobs", type=int, default=4, help="rows rendered in parallel (default 4)")
     ap.add_argument("--out", default=None, help="work dir (default $SCRATCH_DIR/pdref)")

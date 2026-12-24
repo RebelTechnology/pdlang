@@ -710,7 +710,7 @@ fn lowering_diagnostic(o: &Options, req: &compile::Request, e: &Diag, w: &Where)
 }
 
 /// The `id`s of the refusals that say a box has no input (`lower/build.rs`' `dac~`, `lower/filters.rs`' binop): after
-/// a box was neutralised, its wire may be the one missing (`blockers.py`'s `art?:no-input`).
+/// a box was neutralised, its wire may be the one missing.
 const NO_INPUT: [&str; 2] = ["DAC_NO_INLET", "NO_SIGNAL_ON_INLET"];
 
 /// The `id` of the refusal that says a `delwrite~`'s table has no reader (`lower/delay.rs` `build_unread`), and the
@@ -738,9 +738,8 @@ const REBLOCK: [&str; 2] = ["block~", "switch~"];
 /// The node to neutralise for the refusal `d` (`e` its lowering refusal) once it is reported: the box it is placed at,
 /// or, when that is a `block~` / `switch~`, the first placed object box not yet neutralised of the refusal's own box
 /// (a static refusal reported as its queue cause, the queue's refusal of the `switch~`) and the other boxes it names
-/// ([`Diag::names`]):
-/// the cause, as neutralising the `block~` would turn its region into a plain canvas (`blockers.py`'s
-/// `cause_first`). `None` when the refusal is placed at no box.
+/// ([`Diag::names`]): the cause, as neutralising the `block~` would turn its region into a plain canvas. `None`
+/// when the refusal is placed at no box.
 fn neutralise_target(d: &Diagnostic, e: &Diag, w: &Where, gone: &[NodeId]) -> Option<NodeId> {
     let n = d.node?;
     let class = w.places.get(&n).map(|p| p.class.as_str());
@@ -789,12 +788,12 @@ fn below(patch: &pdlang_front::pdparse::Patch, w: &Where, n: NodeId, g: NodeId) 
 }
 
 /// Whether the later refusal `e` of box `n` may be an artefact of the boxes `gone` already neutralised in the
-/// loaded `patch` (`blockers.py`'s `art?` labels): the box has an input edge from a neutralised box, the text
-/// says the box has no input, the box is in or below a canvas whose `block~` / `switch~` was neutralised, or the text
-/// says a `delwrite~`'s table has no reader and a neutralised box read it ([`readers_gone`]). The rule may hide a real
-/// refusal, never invent one. The node numbers of the text are not read: a neutralised box is dropped before the
-/// lowering, so a later text names its number only when a box the desugaring made took it (made boxes are numbered
-/// from the highest left), not the neutralised box.
+/// loaded `patch`: the box has an input edge from a neutralised box, the text says the box has no input, the box is
+/// in or below a canvas whose `block~` / `switch~` was neutralised, or the text says a `delwrite~`'s table has
+/// no reader and a neutralised box read it ([`readers_gone`]). The rule may hide a real refusal, never
+/// invent one. The node numbers of the text are not read: a neutralised box is dropped before the lowering, so a later
+/// text names its number only when a box the desugaring made took it (made boxes are numbered from the highest
+/// left), not the neutralised box.
 fn artefact(
     e: &Diag,
     n: NodeId,

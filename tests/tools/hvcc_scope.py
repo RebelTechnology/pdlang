@@ -4,10 +4,10 @@
 
 The rows: one per object or abstraction listed in mainline hvcc's docs/reference/objects/supported.md (sections
 Message Objects, Signal Objects, Cyclone, Other externals, Supported Abstractions). Each row gets one typical probe:
-  * a box vanilla Pd 0.56-5 creates (crates/pdlang-front/data/vanilla-0.56-5.tsv `pd` = created): tests/tools/forms/vanilla.py's
-    args probe, unchanged (vanilla.args_box / args_probe_text: its typical creation arguments, partners, a
-    [loadbang] into a control box's left inlet, a [sig~ 1] into every signal inlet, every outlet observed), with
-    the ports Pd reports when it opens the box (pd_classes --open);
+  * a box vanilla Pd 0.56-5 creates (crates/pdlang-front/data/vanilla-0.56-5.tsv `pd` = created):
+    tests/tools/forms/vanilla.py's args probe, unchanged (vanilla.args_box / args_probe_text: its typical creation
+    arguments, partners, a [loadbang] into a control box's left inlet, a [sig~ 1] into every signal inlet,
+    every outlet observed), with the ports Pd reports when it opens the box (pd_classes --open);
   * one of Pd's own extra abstractions (complex-mod~, rev1~, rev2~, rev3~; the copies in tests/patches/hvscope/, or
     --pdsrc): the same args probe, the abstraction beside it, the ports as Pd reports them. `hilbert~` has no probe
     of its own: its row is cases/hvhilbert.mk's philbert_abs-hvcc, which loads it against hvcc's C (REUSE);

@@ -22,7 +22,7 @@ use pdlang_front::diag::Diag;
 
 const DIR: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../crates/pdlang-control/testdata/polycount/probes"
+    "/testdata/polycount/probes"
 );
 
 const SR: f64 = 48000.0;

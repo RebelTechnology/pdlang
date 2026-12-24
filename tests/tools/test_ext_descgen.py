@@ -680,7 +680,7 @@ def test_shapes():
     r = g.sh([sys.executable, "-I", os.path.join(HERE, "ext_descgen.py"), "--shapes", "bonk~"])
     want = open(os.path.join(ROOT, "crates", "pdlang-control", "testdata", "extbonk", "shapes.tsv")).read()
     diff = [(a, b) for a, b in zip(r.stdout.splitlines(), want.splitlines()) if a != b]
-    check("--shapes bonk~: testdata/extbonk/shapes.tsv, the %d creation shapes of the MANIFEST" % len(g.MANIFEST["bonk~"]["shapes"]),
+    check("--shapes bonk~: the crate's extbonk/shapes.tsv, the %d creation shapes of the MANIFEST" % len(g.MANIFEST["bonk~"]["shapes"]),
           r.returncode == 0 and r.stdout == want, diff or r.stdout[-400:])
 
 

@@ -4,8 +4,9 @@
 Batch 19's 32 / 32 / 32 / 24 forms per object (rendered against hvcc) are re-run by
 phaseA.sh / phaseB.sh. This script adds shapes the batch did not have, each with an expected signal written from the quoted
 hvcc code (hvcc_quotes91.txt BTxx, forms19's f32 kernels) and checked against hvcc native (gcc) AND hvcc emcc BEFORE any
-pdlang run (phase A); then pdlang through tests/tools/sweep.py --patches (phase B: native mul/ctx, wasm mul/ctx vs hvcc native +
-emcc, ARM link). It reuses run_forms19.py's phase A / phase B (not edited) with this script's probe and output dirs.
+pdlang run (phase A); then pdlang through tests/tools/sweep.py --patches (phase B: native mul/ctx, wasm mul/ctx vs hvcc
+native + emcc, ARM link). It reuses run_forms19.py's phase A / phase B (not edited) with this script's
+probe and output dirs.
 
   python3 crates/pdlang-codegen/testdata/cycbit/probes91.py --gen
   python3 crates/pdlang-codegen/testdata/cycbit/probes91.py --phase-a --scratch S         # inside the container

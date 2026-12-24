@@ -1321,7 +1321,7 @@ mod tests {
     /// `pfx...` so no other test's class is one of them (crates/pdlang-control/testdata/extpath/fixtures/README.txt).
     const FIXTURES: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../crates/pdlang-control/testdata/extpath/fixtures"
+        "/../pdlang-control/testdata/extpath/fixtures"
     );
 
     /// The fixture unit classes these tests read, the built-in ones after them: every class the lowering builds as a

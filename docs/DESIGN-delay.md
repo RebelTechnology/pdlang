@@ -551,8 +551,7 @@ whole, then its sub-canvases' as their boxes are scheduled: every connection int
 holding that inlet, so the list orders one fan-in's connections as Pd adds them); `SendRecvPlan::pd_walk` holds it and
 `resolve::pd_fanin_order` sorts a fan-in by it, in both pd modes only (hvcc mode keeps `InletOrder`). A box's outlets are
 walked in outlet order (`Patch::outlet_ranks`), so a sub-patch box with two `outlet~` behaves as an object with two
-outlets. Measured: `probes/{n62_fanin_wrong_order,p62b_fanin_inlet_fanout,
-p62e_fanin_inlet_fanout}.pd` (input 0 into `*~ 1048576` and `*~ -1048576`, both and input 1 into one `[pd mix]` inlet~:
+outlets. Measured: the three fan-in probes (input 0 into `*~ 1048576` and `*~ -1048576`, both and input 1 into one `[pd mix]` inlet~:
 Pd's `(b + a) + y` is y exactly) went from 37.08 dB to inf vs libpd in both pd modes, traces line-exact; the
 `tests/cases/fanin.mk` rows (those three, a sub-patch box's two `outlet~` as the sources, the shape two canvases down)
 are exact and line-exact in both pd modes and fail exact on the chain-position order;
@@ -735,8 +734,8 @@ An abstraction's `\$0-x` was already resolved per instance: two instances keep t
   the root and in a sub-patch: `ci/probe.sh` every row inf dB vs hvcc, native and wasm.
 - quadsine (`ci/gate.sh plib --only quadsine`): `hvcc: compiles | pdlang: MATCH natH=MATCH descN=MATCH aN=inf aW=inf`,
   report-only: gating it needs its patch-level limits in the inexact leg (`tests/fixtures/inexact/patch-limits.tsv`;
-  under `-fmath=host` its render moves to 0.4-1.4 dB SER against the default build); `blockers.py --mode hvcc`:
-  compiles, no row.
+  under `-fmath=host` its render moves to 0.4-1.4 dB SER against the default build); in hvcc mode it
+  compiles with no refusal.
 - irdiffs vs the base (default rows): hvcc mode `differing-outside-new=0` (only the 8 new probe rows, refused before);
   libpd mode `differing=0`.
 - the table objects: the rows `tests/cases/tabsighv.mk` p359 (an order-free pair, a writer in the delay line's

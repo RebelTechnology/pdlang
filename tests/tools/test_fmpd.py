@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Self-test for tests/tools/fmpd.py's pure functions and its gate comparator (plain python3, no
-pytest): python3 tests/tools/test_fmpd.py. The comparator must fail on an unlisted row below its baseline (unless both are
->= 90 dB: held as MOVED) or below 90 dB, a listed row below 80 dB, an error, a missing row and a row not in
+pytest): python3 tests/tools/test_fmpd.py. The comparator must fail on an unlisted row below its baseline (unless
+both are >= 90 dB: held as MOVED) or below 90 dB, a listed row below 80 dB, an error, a missing row and a row not in
 the baseline, and report a listed fall and an improvement; both sides' print stamps follow one rule;
 summarize() must class rows as audible / silent / error; the shipped deviations file must parse and name gate rows."""
 import os

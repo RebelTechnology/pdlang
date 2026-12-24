@@ -11,7 +11,7 @@ use pdlang_front::ids::OutletIdx;
 /// The fixture descriptors' directory.
 const FIXTURES: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../crates/pdlang-control/testdata/extpath/fixtures"
+    "/testdata/extpath/fixtures"
 );
 
 /// The text of the descriptor of `class`: a built-in one, or a fixture.
@@ -417,7 +417,7 @@ fn atoms_of(text: &str) -> Vec<Arg> {
 #[test]
 fn bonks_creation_atoms_give_the_lets_and_heap_its_c_makes() {
     let c = ext_class("bonk~").unwrap();
-    let table = include_str!("../../../../crates/pdlang-control/testdata/extbonk/shapes.tsv");
+    let table = include_str!("../../testdata/extbonk/shapes.tsv");
     let rows: Vec<Vec<&str>> = table
         .lines()
         .filter(|l| !l.starts_with('#'))

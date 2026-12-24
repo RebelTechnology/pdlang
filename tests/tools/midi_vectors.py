@@ -7,12 +7,12 @@ calls `context->sendMessageToReceiverV(HV_HASH_<X>IN, 0, "fff"/"ff", ...)` BEFOR
 `hv_processInline` of 1024 samples at 48 kHz (quotes: crates/pdlang-codegen/testdata/midiin/hvcc_quotes.txt
 [D1]-[D6]). This runner feeds the SAME message list to hvcc's own build and to pdlang:
 
-  * the EVENT LIST `crates/pdlang-codegen/testdata/midiin/midi_test_events.txt` (committed; `--make-events` regenerates it) is the exact
-    sequence of calls test_midi.cpp makes, extracted by compiling test_midi.cpp VERBATIM against a stub
-    `Heavy_heavy.h` that prints each `sendMessageToReceiverV` / `hv_processInline` call
-    (`send <hash> <delay_ms> <floats>` / `process <n>`), over the .mid that create_test_midi.cpp writes.
-    hvcc's checkout does not hold its `tests/src/midifile` submodule (empty dir), so `--make-events` /
-    `--verbatim` need a midifile checkout at the pinned commit 78a85f5 (`--midifile DIR`);
+  * the EVENT LIST `crates/pdlang-codegen/testdata/midiin/midi_test_events.txt` (committed; `--make-events`
+    regenerates it) is the exact sequence of calls test_midi.cpp makes, extracted by compiling
+    test_midi.cpp VERBATIM against a stub `Heavy_heavy.h` that prints each `sendMessageToReceiverV` /
+    `hv_processInline` call (`send <hash> <delay_ms> <floats>` / `process <n>`), over the .mid that
+    create_test_midi.cpp writes. hvcc's checkout does not hold its `tests/src/midifile` submodule (empty dir),
+    so `--make-events` / `--verbatim` need a midifile checkout at the pinned commit 78a85f5 (`--midifile DIR`);
   * hvN / hvE: hvcc's generated C + `tests/tools/midi_hv_main.c` (the event list on stdin ->
     `hv_sendMessageToReceiver` / `hv_processInline`, test_midi.cpp's printHook), gcc HV_SIMD_NONE (the
     template Makefile's flags) and emcc (-sSTANDALONE_WASM, wasmtime), each vs the golden;
@@ -30,9 +30,9 @@ A probe's event list is `<stem>.events.txt` beside it (else the test_midi list);
 
 `--midi-out` adds hvcc's `tests/test_midi_out.py` vectors (the SAME event list:
 test_midi_out.cpp's main is test_midi.cpp's except for its hook), and `--out-probe` / `--out-probe-fail` add probes of that
-suite. A midi_out row's hvcc side is `tests/tools/midi_out_hv_main.c` (test_midi_out.cpp's sendHook VERBATIM, + test_midi.cpp's
-print hook so a probe's print lines show), its pdlang side the same shim, whose `pdlang_host_send` prints what that hook
-prints. Same 7-column + ARM contract.
+suite. A midi_out row's hvcc side is `tests/tools/midi_out_hv_main.c` (test_midi_out.cpp's sendHook VERBATIM, +
+test_midi.cpp's print hook so a probe's print lines show), its pdlang side the same shim, whose
+`pdlang_host_send` prints what that hook prints. Same 7-column + ARM contract.
 
 Exit 0 iff no row is bad (bad = not PASS / EXPECTED-FAIL ok / ORACLE-BLOCKED). `--gate` (the `midi-gate` leg of
 `ci/run.sh full`) also counts an ORACLE-BLOCKED or HVCC-OK row as bad: every row the gate runs matches hvcc's

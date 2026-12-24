@@ -1,5 +1,5 @@
 """The fused multiply-add and fast-math rules of the `fma` check (tests/README.md "The forms sig leg in the suite"),
-copied from tests/tools/sweep.py with their self-test cases (tests/tools/test_sweep.py, tests/tools/test_sweep_fma.py), so the
+copied from tests/tools/sweep.py with their self-test cases (test_sweep.py and test_sweep_fma.py beside it), so the
 suite imports none of the end-to-end runners' modules.
 
 Standard library only; the rules that read an object or count the fmas LLVM keeps run the CI image's LLVM tools

@@ -862,8 +862,8 @@ fm_gate_run () {
 
 # pdref tier: REPORT-ONLY (`full` gates it per mode: pdref_gate_run). tests/tools/pdref.py: vanilla Pd
 # (libpd, the image's /opt/libpd) vs hvcc vs pdlang, native, per row of tests/corpus/corpus.txt (default; pass
-# `--rows FILE` to replace it, e.g. pdref-rows.txt). pd is rendered --n-pd times (default 2, separate
-# processes) for its intra-pd SNR; hvcc is one build. Prints per-row SNRs, then the band summary.
+# `--rows FILE` to replace it). pd is rendered --n-pd times (default 2, separate processes) for its intra-pd SNR; hvcc is
+# one build. Prints per-row SNRs, then the band summary.
 # Exits 0 whatever the per-row result; non-zero only on a runner error (crash, missing libpd).
 pdref () {
   local t0 rc
@@ -1262,5 +1262,5 @@ case "${1:-}" in
   else-ext) ext_lib else PDLANG_ELSE_SRC ci/else.pin ;;
   inexact) shift; inexact "$@" ;;
   inexact-gate) shift; inexact_gate "$@" ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|midi-gate|example|sweep [sweep.py args]|tests|cyclone-ext|else-ext|inexact [--spec SPEC] [--rows FILE] [leg.py args]|inexact-gate|irlint [--rows FILE] [--jobs N]|stacks [--only SEO]... [--modes M,...] [--jobs N]|sanitize [--rows FILE] [--jobs N] [--no-c] [--no-rows]|unitcov [--suite-lcov FILE] [--keep]}" >&2; exit 2 ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|midi-gate|example|sweep [sweep.py args]|tests|cyclone-ext|else-ext|inexact [--spec SPEC] [--rows FILE] [leg.py args]|inexact-gate|irlint [--rows FILE] [--jobs N]|sanitize [--rows FILE] [--jobs N] [--no-c] [--no-rows]|unitcov [--suite-lcov FILE] [--keep]}" >&2; exit 2 ;;
 esac

@@ -4,7 +4,7 @@
 //! other values still folds; a name input an arm reaches, or whose value an arm's cell gives, is refused naming its box;
 //! an arm that enqueues is refused naming the external.
 //!
-//! The external is the fixture class `pfxacos` (`crates/pdlang-control/testdata/extpath/fixtures/pfxacos.desc`: one float outlet,
+//! The external is the fixture class `pfxacos` (`testdata/extpath/fixtures/pfxacos.desc`: one float outlet,
 //! a float method, slot 1), run on the reference machine with a scripted answer. Each patch's loadbang runs, right to
 //! left: `[0.5(` into the external, whose outlet stores into an `[f]`'s right inlet; `[3(` into `[makefilename n%d]`,
 //! which names a nameless `[s]`; then a `[metro 100]`, whose tick bangs the `[f]`.
@@ -18,7 +18,7 @@ const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 /// The fixture descriptors' directory.
 const FIXTURES: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../crates/pdlang-control/testdata/extpath/fixtures"
+    "/testdata/extpath/fixtures"
 );
 
 fn pt(body: &str, mode: CompatMode) -> Patch {

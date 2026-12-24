@@ -1,6 +1,6 @@
 # Rows of the driven OWL library leg allowed to fall below their baseline in -fcompat=pdlang mode, against
-# tests/baselines/plibpd-pdlang.json. Read by default by `tests/tools/plibpd.py --mode pdlang --baseline ...` when this file
-# exists (so `ci/run.sh full` / `ci/run.sh plibpd-gate` need no flag); `--deviations FILE|none` overrides.
+# tests/baselines/plibpd-pdlang.json. Read by default by `tests/tools/plibpd.py --mode pdlang --baseline ...` when
+# this file exists (so `ci/run.sh full` / `ci/run.sh plibpd-gate` need no flag); `--deviations FILE|none` overrides.
 #
 # One deviation per line:   <row> <deviation-name> <reason...>
 #   <row>             plibpd's row name (`seo`: the patch's folder, the baseline key)

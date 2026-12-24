@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Self-test of tests/tools/inexact/tolerance.py (stdlib only, any host; no OwlProgram, no image; ci/run.sh quick runs it).
+"""Self-test of tests/tools/inexact/tolerance.py (stdlib only, any host; no OwlProgram, no image; in ci/run.sh quick).
 
 Synthetic float32 renders, built here: SER and max error against hand-computed values, the pitch estimate on a
 pure tone and on two tones a known number of cents apart, a silent channel with no tonal window, the verdict

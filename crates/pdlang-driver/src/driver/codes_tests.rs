@@ -314,7 +314,7 @@ fn a_pd_mode_reason_keeps_the_hvcc_mode_code() {
 fn a_pd_mode_inlet_past_an_externals_lets_has_no_hvcc_tag() {
     const FIXTURES: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../crates/pdlang-control/testdata/extpath/fixtures"
+        "/../pdlang-control/testdata/extpath/fixtures"
     );
     let ext = format!("--ext-path={}", FIXTURES);
     let pd = "#N canvas 0 0 600 400 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 pfxscale;\n#X obj 10 70 print o;\n\

@@ -705,12 +705,12 @@ if scope_mk is not None:
         nscope = len(want)
 
 # cases/vanilla.mk (tests/tools/forms/vanilla.py --rows): each row is its cell of the vanilla inventory
-# crates/pdlang-front/data/vanilla-0.56-5.tsv, and each cell has its rows. A box's probe is `<mode> mode`, its args probe `args
-# <mode> mode` (vanilla.suite_patch names the patches): `lowered` is a `compiles` row; `unknown` a `refused 'unknown
-# object class'` row; `refused: <text>` a `refused` row whose message classify() turns into the cell (cut at the
-# driver's line wrap and at 200 characters: the cell is a start of vanilla.cell_text(message)), and for an args cell
-# also a `_q` row, `refused` with any message; an args cell lowered on the run-time queue route only an args row
-# `refused` with any message and a `_q` row `compiles`. Every row has one check.
+# crates/pdlang-front/data/vanilla-0.56-5.tsv, and each cell has its rows. A box's probe is `<mode> mode`, its args
+# probe `args <mode> mode` (vanilla.suite_patch names the patches): `lowered` is a `compiles` row; `unknown` a
+# `refused 'unknown object class'` row; `refused: <text>` a `refused` row whose message classify() turns into the
+# cell (cut at the driver's line wrap and at 200 characters: the cell is a start of vanilla.cell_text(message)), and
+# for an args cell also a `_q` row, `refused` with any message; an args cell lowered on the run-time queue
+# route only an args row `refused` with any message and a `_q` row `compiles`. Every row has one check.
 nvan = 0
 vscope = "no vanilla scope (no cases/vanilla.mk)"
 van_mk = family_of.get("vanilla")

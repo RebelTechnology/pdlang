@@ -366,7 +366,7 @@ def seed_boxes(pd: Path) -> List[Tuple[str, float]]:
 
 def seed_boxes_deep(pd: Path, _stack: Tuple[Path, ...] = ()) -> List[Tuple[str, float, bool]]:
     """`seed_boxes` plus every box inside a USER abstraction (`<name>.pd` next to the patch, as
-    hvcc's find_path_for_abstraction finds it first, hvcc_quotes.txt [O7]), recursively, each flagged `True` when
+    hvcc's find_path_for_abstraction finds it first), recursively, each flagged `True` when
     it came from an abstraction file. hvcc_seeds only maps an abstraction box when its (kind, range) class has ONE
     box in the whole tree: the multiplier check cannot tell two boxes of one class apart, so their order is never
     guessed."""

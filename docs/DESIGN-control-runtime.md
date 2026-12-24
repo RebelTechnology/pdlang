@@ -1580,10 +1580,10 @@ pdlang's rule:
   the queue only for it now takes the static schedule. A `--host-receive` name no receive uses warns `unused-host-receive`
   (`compile.rs`). `compile::Request::host_receives` is `None` (every receive exposed) for the library and with
   `--host-receive-all`. The harness chooses per runner: the rows compared with hvcc (hvcc exposes every receive), the probes
-  under `harness/testdata/` (an idle `[r pin]` that keeps one on the run-time queue) and every row whose host events address
+  under `tests/corpus/` (an idle `[r pin]` that keeps one on the run-time queue) and every row whose host events address
   plain receives (the `.events.txt` and plib's generated events) pass `--host-receive-all`, as do the irdiff's render kinds
   (its driver kinds take the public rule); a real patch with no host message (FascinationMachine in `tests/tools/fmpd.py`, a
-  corpus row outside `harness/testdata/` in `tests/tools/pdref.py`) takes the default. FascinationMachine I-V's pd-mode renders
+  corpus row outside `tests/corpus/` in `tests/tools/pdref.py`) takes the default. FascinationMachine I-V's pd-mode renders
   are the same samples either way.
 
   The result codes are those of "Host message input" in STATE-ABI.md. A name with no receiver at all returns 1, as hvcc's
@@ -5249,7 +5249,7 @@ and line-exact vs libpd in both pd modes; the base refuses all ten. Unit tests: 
 clickstrings1 now gets past both blockers in both pd modes (`dev queue-diag --all`: `queue: OK`); its first rows are
 `tabwrite~` (node 112): "under -fcompat=libpd or pdlang, a patch with a delay line inside a signal sub-patch AND a signal
 object that writes a table is not lowered", then `tabwrite~` (object 9 of `pd pvoclooprandom`) and two `tabsend~` of
-`pd pddocpvoc`, after which it compiles (`blockers.py`). The other nine corpus patches' rows are unchanged.
+`pd pddocpvoc`; with those boxes removed it compiles. The other nine corpus patches' rows are unchanged.
 Release irdiffs vs the base (default rows, `--base-tree`): libpd and pdlang (`--allow-lift`) `differing-outside-new=0`
 (`lifted=0`; the 40 differing comparisons are the ten new rows); hvcc `differing-outside-new=2`, both the one row
 `p332j_sel_right_before` (`mul`, `ctx`), whose `.ll` differ only in LLVM's run-to-run local value numbering (no diff
@@ -5477,8 +5477,8 @@ into an `unsigned int`. gcc x86-64 converts it through a 64-bit `cvttss2si` and 
    loadbang schedule"), so it builds on the queue too.
 4. **What is left.** A symbol into a value object keeps `QUEUE_VALUE_REFUSAL`. hvcc mode is unchanged: its `random`
    is hvcc's `__random`, whose run-time seed is still refused. The corpus patch qtfm1 (13 `[seed $1(` boxes fed by an
-   nbx-loaded `[f]`, into `random 128` sequencers) stopped at this refusal only; with it lifted, `blockers.py
-   --queue` finds no refusal in either pd mode (`queue: OK`; the one `bang~ -> t` coupling stays), and the compile of
+   nbx-loaded `[f]`, into `random 128` sequencers) stopped at this refusal only; with it lifted, `dev
+   queue-diag --all` finds no refusal in either pd mode (`queue: OK`; the one `bang~ -> t` coupling stays), and the compile of
    the unedited patch grows in the codegen's signal lowering until an 8 GB address-space cap aborts it (exit -6 with no
    error line, 40-50 s): that growth is the lowering's, not the queue's.
 
@@ -5927,7 +5927,7 @@ S4. Each is one change of its own; the rows are a new `tests/patches/msgloop/` f
   walks it. Unit tests `control/bounds_slot_tests.rs`. The family `tests/cases/msgloop.mk` (`msgloop-poly`,
   `msgloop-polyline`, `msgloop-polybare`: the probes `pmsgloop_poly` / `_polyline` / `_polybare` with
   `[r .. @hv_param]` receives) is exact with its trace line-exact in every mode, the `-hvcc` rows vs hvcc's own C.
-  FmDronePoly builds in hvcc mode (`blockers.py --queue`: `stop: compiles`, `queue: OK`) and matches hvcc
+  FmDronePoly builds in hvcc mode (`dev queue-diag --all`: `queue: OK`) and matches hvcc
   (`ci/run.sh plib`: MATCH, aN=inf, aW=inf); it is a plib gate patch with its inexact patch-level limits.
 - **S2 `loopcells`: the timing rules over a loop that writes cells. Built.** `bounds::loop_writes` lists, per
   outermost `QStmt::Loop`, the cells its body writes (E above) and marks a body with a timed statement (`Sched`,
@@ -6093,7 +6093,7 @@ S4. Each is one change of its own; the rows are a new `tests/patches/msgloop/` f
   to a run-time name or is a GUI), with 100.5's text; hvcc mode is unchanged. A patch whose queue refusal leaves its
   host receive inert says so in `-Wunsent-receive` (`plan.rs` `unsent_queue_refuses`; a patch with no other control,
   as `msgloop-unstop`, gets a plan holding only that warning). The driver's `message-loop` code holds the new texts
-  (`codes.rs`). `blockers.py --queue --bin "<pdlang> --host-receive-all"` shows the until's and the pipe's
+  (`codes.rs`). `dev queue-diag --all --host-receive-all` shows the until's and the pipe's
   texts on the two probes in the pd modes (hvcc mode: an internal error); the five library patches
   compile in every mode as at the base. Unit tests `control/qsize_causes_tests.rs` (each text on a shape that reaches
   it, a scan of every loop text for `node `, `analysis`, `.rs`, `@hv`, the unstopped `until` refused in the pd modes

@@ -23,8 +23,8 @@ Categories (docs and comments for `hash` / `rmpath`, every text read outside `ci
           an outside commit: OUTSIDE, the pins of `ci/*.pin` and `ci/Dockerfile`'s `ARG <NAME>=<hex>` lines (a
           40-hex commit or a 64-hex sha256)
   rmpath  a path under `tests/tools/`, `tests/corpus/`, `tests/fixtures/` or `tests/baselines/` that names no file or
-          folder under the root; a placeholder (`<mode>`, `*`, `{a,b}`,
-          `$X`, `%`) and a path that another folder or a variable prefixes (`$SRC/tests/tools/...`) are skipped
+          folder under the root; a placeholder (`<mode>`, `*`, `{a,b}`, `$X`, `%`) and a path that another
+          folder or a variable prefixes (`$SRC/tests/tools/...`) are skipped
   loop    the development process's vocabulary, the LOOP pattern below: its roles and their numbered names,
           cycle and issue numbers, its escalation, deliverable and operator-decision ids, its planning documents,
           its tool's name and state folder, its gates, evidence paths, its repository and the tools folder

@@ -18,8 +18,8 @@ A user guide nobody ran is not done. This script runs it:
   2. HARNESS COMPARISON.  The audio files the guide's host programs wrote (native, wasm32 under wasmtime) are
      compared byte for byte with what the harness path renders from the same patch, parameter events and block
      count: `pdlang render-emit-ctx[-wasm]` + tests/tools/pdlang_param_shim.c (the driver of
-     tests/tools/param_vectors.py).  The host's printed `[@ ms] Freq: v` lines are compared with the shim's trace.  A discrimination run
-     (other parameter values) must differ, so the comparison cannot pass vacuously.
+     tests/tools/param_vectors.py).  The host's printed `[@ ms] Freq: v` lines are compared with the shim's trace.
+     A discrimination run (other parameter values) must differ, so the comparison cannot pass vacuously.
   3. docs/OBJECTS.md.  `tests/tools/gen_objects.py --check` passes on the tree, and fails on a stale copy.
 
 Exit 0 iff every step passes.  Stdlib + tests/tools/param_vectors.py's hv_hash only.

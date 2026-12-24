@@ -825,7 +825,7 @@ mod tests {
     /// `pfxaccum`: a control class with no clock (`crates/pdlang-control/testdata/extpath/fixtures/`).
     const FIXTURES: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../crates/pdlang-control/testdata/extpath/fixtures"
+        "/../pdlang-control/testdata/extpath/fixtures"
     );
 
     /// A `metro` banging a clockless control external whose outlet prints.

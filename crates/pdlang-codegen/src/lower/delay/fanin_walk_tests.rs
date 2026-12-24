@@ -1,8 +1,8 @@
 //! A signal fan-in fed by a source with two connected signal outlets: under `-fcompat=libpd` / `pdlang` the sum adds
 //! in the order Pd's DSP sort walks the connections (`delay::pd_dsp_walk`, `resolve::pd_fanin_order`; d_ugen.c
 //! `ugen_doit`), so the subtrees an outlet-0 connection schedules add before the same source's outlet-1 connection.
-//! The shape (`probes/p62{b,e}_fanin_inlet_fanout.pd`): input 0 into `*~ 1048576`
-//! and `*~ -1048576`, both and input 1 into one inlet. With input 0 = 1 and input 1 = y, Pd's sum `(-2^20 + 2^20) + y`
+//! The shape (as `tests/patches/hvparam/hvparam-p62e_fanin_inlet_fanout.pd`'s): input 0 into `*~ 1048576` and
+//! `*~ -1048576`, both and input 1 into one inlet. With input 0 = 1 and input 1 = y, Pd's sum `(-2^20 + 2^20) + y`
 //! is y exactly; the sources' chain order `(y + -2^20) + 2^20` rounds y away. The renders against libpd: the
 //! `pfanin_*` rows of `tests/cases/fanin.mk`.
 

@@ -452,7 +452,7 @@ fn two_compiles_of_one_process_each_see_only_their_own_loads() {
         .expect("a library line");
     let acos = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../crates/pdlang-control/testdata/extpath/fixtures/pfxacos.desc"
+        "/testdata/extpath/fixtures/pfxacos.desc"
     ))
     .expect("pfxacos")
     .replace("class              pfxacos", "class              p287scope")

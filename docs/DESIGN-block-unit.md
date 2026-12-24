@@ -2124,7 +2124,7 @@ the ring model (`pdsim.py`, a line-by-line port of the `g_io.c` ring code) and t
 
 Sources: `tests/corpus/corpus.txt` (182 patches), the FFT corpus of the test fixtures (27 patches), heavylib 0.5.0 (whole
 tarball), Pd 0.56-5's `doc/`, ELSE upstream. A row is a `switch~` that `switch.rs` `args_ok` (`:369`) refuses, or a `block~` /
-`switch~` whose third argument is not 0 or 1. pdlang's refusals are `blockers.py` in both pd modes (identical).
+`switch~` whose third argument is not 0 or 1. pdlang's refusals were listed box by box in both pd modes (identical).
 
 | Source | Reblocking `switch~` | Resampling `block~` |
 |---|---|---|

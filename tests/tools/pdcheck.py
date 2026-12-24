@@ -4,10 +4,10 @@
     python3 tests/tools/pdcheck.py --bin <pdlang> [--corpus FILE ...] [--compat libpd|pdlang|hvcc|both]
                                [--jobs N] [--timeout S] [--out DIR] [--json FILE]
 
-A pd-mode compile can panic (exit 101) on a patch that no rendering gate runs in that mode. This check compiles each patch of tests/corpus/corpus.txt (the default corpus; rows parsed by
-sweep.parse_corpus, `@anchors` included), and with no --corpus also the patch of each of
-hvcc mode's expected refusals (the compliance suite's `refused` rows, tests/cases/hvrefused.mk), through the emits
-pdref and the driver use:
+A pd-mode compile can panic (exit 101) on a patch that no rendering gate runs in that mode. This check compiles
+each patch of tests/corpus/corpus.txt (the default corpus; rows parsed by sweep.parse_corpus, `@anchors` included),
+and with no --corpus also the patch of each of hvcc mode's expected refusals (the compliance suite's
+`refused` rows, tests/cases/hvrefused.mk), through the emits pdref and the driver use:
 
   drv  `pdlang -c <patch> -o x.o -fcompat=libpd [--noise-seed=..]`         (the public driver, native)
   mul  `pdlang render-emit-mul <patch> x.o x.ll -fcompat=libpd [--noise-seed=..]`  (sweep / pdref)

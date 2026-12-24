@@ -205,7 +205,7 @@ fn dev_route_and_queue_diag_take_the_embedding_options() {
 /// `crates/pdlang-control/testdata/extpath/descriptors`, the dir holding `byogain~.desc`.
 fn byo_descriptors() -> String {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../crates/pdlang-control/testdata/extpath/descriptors")
+        .join("../pdlang-control/testdata/extpath/descriptors")
         .to_string_lossy()
         .to_string()
 }

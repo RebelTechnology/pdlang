@@ -1127,8 +1127,8 @@ ELSE's `xmod~` reads buffer.c's sine table (`read_sintab`), which `init_sine_tab
 `sine~` and others. Pd links a library's classes into one binary, so a box of one of those classes makes the table for
 every class; with none, `xmod~` reads a null table and crashes Pd. pdlang's module calls the setups of every class of the
 patch before any constructor, so a patch with a maker box runs as Pd does. The value is `<function> <class>...`, the
-classes whose code reaches the function. `ExtClass::needs_refusal` refuses, in `ext_boxes` (the compile, `dev queue-diag
---all` and `blockers.py`), the first box of such a class in a patch with no box of one of them, naming the class,
+classes whose code reaches the function. `ExtClass::needs_refusal` refuses, in `ext_boxes` (the compile and `dev queue-diag
+--all`), the first box of such a class in a patch with no box of one of them, naming the class,
 the function, the number of makers and the first three: `` `xmod~` reads the table `init_sine_table` makes (its
 descriptor's `needs` line), which its own code never makes, and no box of the patch is of one of the 27 classes that make
 it (`balance~`, `fbsine~`, `fm~`, ...), so the C external would read a missing table; it is not lowered in libpd / pdlang
@@ -2144,8 +2144,8 @@ build.
 
 **Lists: the census.** The ELSE abstraction census (`docs/DESIGN-else-canvas.md` section 1) rerun on a release
 build of this tree, pdlang-else at its pin: the 126 targets (ELSE's `Abstractions/Audio` and
-`Abstractions/Merda/Modules`, each compiled as a top-level patch in pdlang mode, every refusal listed by
-`blockers.py`, `--max 1000`, 60 s a compile) and the 72 other abstractions that
+`Abstractions/Merda/Modules`, each compiled as a top-level patch in pdlang mode, every refusal listed
+one after another, at most 1000 per patch, 60 s a compile) and the 72 other abstractions that
 hold a box of the 20 classes, compiled the same way; then every `#X obj` box of the 20 classes in ELSE's
 abstractions (porres/pd-else at `ea4610c`, help files left out: 414 boxes in 123 files, none of `ceil`, `floor`,
 `trunc`, `hz2rad`, `rad2hz` or `delace`) matched to the rows at its file and line, its inlets' feeders read from the

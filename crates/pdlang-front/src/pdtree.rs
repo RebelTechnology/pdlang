@@ -2078,10 +2078,9 @@ fn hvcc_lib_lets(class: &str) -> Option<(usize, usize)> {
 }
 
 /// Vanilla Pd 0.56-5's inlet / outlet counts of every class it creates with no
-/// arguments, as measured in libpd by the inventory `crates/pdlang-front/data/vanilla-0.56-5.tsv` (
-/// its `inlets` / `outlets` columns; a two-word row such as `list split` is keyed by both words).
-const VANILLA_FORMS_TSV: &str =
-    include_str!("../../../crates/pdlang-front/data/vanilla-0.56-5.tsv");
+/// arguments, as measured in libpd by the inventory `data/vanilla-0.56-5.tsv` (its `inlets` / `outlets`
+/// columns; a two-word row such as `list split` is keyed by both words).
+const VANILLA_FORMS_TSV: &str = include_str!("../data/vanilla-0.56-5.tsv");
 
 /// The inventory's `name -> (inlets, outlets)` map ([`VANILLA_FORMS_TSV`], rows Pd creates).
 fn vanilla_port_table() -> &'static std::collections::HashMap<String, (usize, usize)> {

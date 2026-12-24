@@ -1,5 +1,5 @@
 //! Signal `s~` / `r~` / `throw~` / `catch~` in a patch with delay lines, and cascaded delay lines
-//! with them (suite rows `hvfsig-ds*` of `tests/cases/hvfsig.mk`, probes under `crates/pdlang-codegen/testdata/delsr/probes/`).
+//! with them (suite rows `hvfsig-ds*` of `tests/cases/hvfsig.mk`, probes under `testdata/delsr/probes/`).
 
 use super::*;
 use inkwell::context::Context;

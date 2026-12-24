@@ -38,7 +38,7 @@ __attribute__((weak)) void pdlang_host_print_str(void *ctx, uint32_t ts, const c
 
 /* The host-send hook a module with an `s NAME @owl` / `@hv_param` op imports
  * (docs/STATE-ABI.md "Control output"). Like the print hook: ONE diagnostic line per call to STDERR, never the
- * audio buffer; host-send traces are compared by tests/tools/plibpd.py through tests/tools/pdlang_param_shim.c. Weak, so a
+ * audio buffer; host-send traces are compared by tests/tools/plibpd.py through pdlang_param_shim.c. Weak, so a
  * host object with its own hook wins. Without it such patches (sineosctest, Befaco_Lich_Tuplet_drumsynth_2g1)
  * failed to link in pdref. */
 __attribute__((weak)) void pdlang_host_send(void *ctx, int32_t send, uint32_t ts, const void *a,

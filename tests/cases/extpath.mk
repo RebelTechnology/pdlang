@@ -9,12 +9,12 @@
 # `*~ 0.004`, on its right one. No patch here sends `set` or `bang`: those method calls are cases/xmeth.mk's rows.
 # p301a also has the C externals library rows (its EXT_LIB argument).
 #
-# p365: `byogain~` (crates/pdlang-control/testdata/extpath/src/byogain~.c: a signal times a gain, its creation argument or its
-# `gain` method's float), which neither pdlang nor libpd carries. Each patch has an argument EXT_PATH.<patch> naming
-# the descriptor folder crates/pdlang-control/testdata/extpath/descriptors (its byogain~.desc written by `tests/tools/ext_descgen.py
-# --class 'byogain~' --setup byogain_tilde_setup --src crates/pdlang-control/testdata/extpath/src/byogain~.c`), so tools/render.sh
-# builds it with --ext-path, and an argument ORACLE_C.<patch> naming the class's C, which render.sh links into
-# pdlang's build and the oracle into libpd's (golden/libpd-c/).
+# p365: `byogain~` (crates/pdlang-control/testdata/extpath/src/byogain~.c: a signal times a gain, its creation
+# argument or its `gain` method's float), which neither pdlang nor libpd carries. Each patch has an argument
+# EXT_PATH.<patch> naming the descriptor folder crates/pdlang-control/testdata/extpath/descriptors (its byogain~.desc
+# written by `tests/tools/ext_descgen.py --class 'byogain~' --setup byogain_tilde_setup --src <that .c>`), so
+# tools/render.sh builds it with --ext-path, and an argument ORACLE_C.<patch> naming the class's C, which
+# render.sh links into pdlang's build and the oracle into libpd's (golden/libpd-c/).
 
 # The arguments of this file's patches (tools/cases.py, tests/README.md "Arguments"), each written only where it
 # deviates from the default.

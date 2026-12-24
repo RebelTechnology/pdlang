@@ -1,6 +1,7 @@
-# Rows of the FascinationMachine vs libpd leg (tests/tools/fmpd.py) allowed below their baseline or 90 dB in -fcompat=pdlang
-# mode, against tests/baselines/fmpd-pdlang.json. Read by default by `tests/tools/fmpd.py --mode pdlang --baseline ...`
-# when this file exists (so `ci/run.sh full` / `ci/run.sh fmpd-gate` need no flag); `--deviations FILE|none` overrides.
+# Rows of the FascinationMachine vs libpd leg (tests/tools/fmpd.py) allowed below their baseline or 90 dB in
+# -fcompat=pdlang mode, against tests/baselines/fmpd-pdlang.json. Read by default by `tests/tools/fmpd.py --mode
+# pdlang --baseline ...` when this file exists (so `ci/run.sh full` / `ci/run.sh fmpd-gate` need no flag); `--deviations
+# FILE|none` overrides.
 # The format of tests/baselines/plibpd-deviations-pdlang.txt.
 #
 # One deviation per line:   <row> <deviation-name> <reason...>

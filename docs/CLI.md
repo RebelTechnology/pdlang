@@ -269,7 +269,7 @@ pall_abs.pd:3:14: note: in the abstraction instance [pall_abs] at pall_three.pd:
   so the listing goes on past it. The refusals of the check (unknown classes, a
   signal into a control inlet) come several at once already. The compile still fails on any refusal and writes nothing.
 * A later refusal is a refusal of the patch with the earlier boxes removed, so the driver reports it only when it is not
-  plausibly an artefact of the removal (`blockers.py`'s `art?` labels): its box has no input connection from a
+  plausibly an artefact of the removal: its box has no input connection from a
   neutralised box, its text names no neutralised node, it does not say the box has no input (`no connected inlet`, `no
   signal on inlet`), its box is not in or below a canvas whose `block~` / `switch~` was neutralised, and it is not of the
   box an earlier queue cause named as the static refusal it reached the queue through (its note says so already). An
@@ -493,7 +493,7 @@ abstraction, and the other lowering errors. They are printed as `<file>: error: 
 The test harness drives these and depends on their output, exit code 13 / 14 / 15 and error text: `render-emit-mul`,
 `render-emit-mul-wasm`, `render-emit-mul-arm` (the `pdlang_render` ABI), `render-emit-ctx`, `render-emit-ctx-wasm`,
 `render-emit-ctx-arm` (the persistent-state ABI), and the `dev ...` commands. They are not part of the public interface, are not
-listed by `--help`, and keep their output unchanged (a compare against the previous binary on `harness/corpus*.txt` finds 0 differing
+listed by `--help`, and keep their output unchanged (a compare against the previous binary on the corpus finds 0 differing
 files). They are chosen by the first argument: `pdlang render-emit-ctx a.pd out.o` runs the internal command, not the driver. An input
 file cannot be named like one of these commands unless it is written `./render-emit-ctx`.
 

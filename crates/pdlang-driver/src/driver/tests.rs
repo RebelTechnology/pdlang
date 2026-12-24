@@ -1038,7 +1038,7 @@ fn the_lowered_externals_compile_in_the_pd_modes_and_are_refused_in_hvcc_mode_as
 /// class being unknown in the pd modes.
 fn fixtures() -> String {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../crates/pdlang-control/testdata/extpath/fixtures")
+        .join("../pdlang-control/testdata/extpath/fixtures")
         .to_string_lossy()
         .to_string()
 }

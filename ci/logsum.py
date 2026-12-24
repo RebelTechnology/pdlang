@@ -15,8 +15,7 @@ pdref leg's per-mode counts and FELL / MISSING rows, the driven OWL library leg'
 its `plibpd moved (<mode>): N row(s) changed` total and FELL / TRACE / NEWERR / MISSING / ROSE / LEFT_INF rows, the test suite's
 (`tests` leg) `validate:` / `check:` totals, validate errors and FAIL / MISSING rows, the midi gate leg's `# midi rows=`
 total and its rows that are not PASS, the irlint tier's `irlint: modules=` total and its `LINT:` / `VERIFY:` module
-lines (not the report lines below them), the stacks tier's `stacks: patches=` and per-mode `stacks (<mode>): built=`
-totals (not its table), the sanitize tier's `sanitize: rows=` total and its `FINDING:` / `DIFFER:` rows, the
+lines (not the report lines below them), the sanitize tier's `sanitize: rows=` total and its `FINDING:` / `DIFFER:` rows, the
 unitcov tier's `unitcov crate <name>:` rows, `unitcov: tests=` total, `unitcov: FAILED` tests, its counts against the
 suite's lines (`unitcov: unit-only=`, `files only`) and `unitcov: neither` files, every
 failing cargo test name, the `failures:`
@@ -27,7 +26,7 @@ lines; a log with no verdict line shows only its last 15 non-empty lines.
 Past `--max` lines (default 60) the middle is cut, except each gated leg's per-mode
 total line (`pdref-baseline mode=...`, `plibpd (<mode>): N rows`, `plibpd` / `fmpd`
 `moved (<mode>): N row(s) changed` and `gate (<mode>): N failure(s)`, the `# midi rows=`, `irlint: modules=`,
-`stacks`, `sanitize: rows=`, `unitcov: tests=` and `unitcov: unit-only=` totals) and each wall-time
+`sanitize: rows=`, `unitcov: tests=` and `unitcov: unit-only=` totals) and each wall-time
 line, kept in log order.
 Exit 0 always (the gate's own exit code is what counts).
 """
@@ -58,8 +57,6 @@ VERDICT = re.compile(r"(: (PASS|FAIL)\b|tier: (PASS|FAIL)|SWEEP (PASS|FAIL)|^tes
                      r"^# midi rows=\d+ |"
                      # the irlint tier (tests/tools/irlint.sh): its module total
                      r"^irlint: modules=\d+ |"
-                     # the report-only stacks tier (stack_report.py): its totals and end line
-                     r"^stacks: patches=\d+ |^stacks \(\S+\): built=|stacks tier: done|"
                      # the report-only sanitize tier (tests/tools/sanitize.sh): its total and end line
                      r"^sanitize: rows=\d+ |sanitize tier: done|"
                      # the report-only unitcov tier (coverage.py unit / covsets): its per-crate rows, total, the
@@ -72,7 +69,7 @@ VERDICT = re.compile(r"(: (PASS|FAIL)\b|tier: (PASS|FAIL)|SWEEP (PASS|FAIL)|^tes
 TOTAL = re.compile(r"^pdref-baseline mode=|^(plibpd|fmpd) moved \(\S+\): \d+ row\(s\) changed vs |"
                    r"^plibpd \(\S+\): \d+ rows|^(plibpd|fmpd) gate \(\S+\): \d+ failure|"
                    r"^validate: \d+ rows, |^check: \d+ passed, |^# midi rows=\d+ |^irlint: modules=\d+ |"
-                   r"^stacks: patches=\d+ |^stacks \(\S+\): built=|^sanitize: rows=\d+ |"
+                   r"^sanitize: rows=\d+ |"
                    r"^unitcov: (tests=\d+ |\S+-only=\d+ )")
 # any leg's wall-time line (`tests wall time: 578 s`, `plibpd gate wall time (libpd): 24 s`, `# wall time 253 s
 # of work`): kept, and kept outside the cap like a total line, so the summary holds every leg's time
@@ -332,15 +329,6 @@ def self_test():
          ["LINT: tests/patches/f/p0.pd hvcc wasm32", "VERIFY: tests/patches/f/q.pd libpd host",
           "irlint: modules=9 clean=5 lint=70 verify=1", "irlint wall time: 5 s", "CI FAIL: irlint", "lines cut"],
          ["Undefined behavior", "dominate"]),
-        ("a stacks tier: its totals past the cap, time and end line; not the table rows",
-         summarise(["=== stacks: stack_report.py (thumbv7em frames and call chains) ==="]
-                   + [f"| P{k} | hvcc | 24 | 264 | pdlang_process > pdlang_q_p0 | 64 | 104 | 17 | 4594 | 4594 |"
-                      for k in range(70)]
-                   + ["stacks: patches=61 modes=3 rows=183 built=183 refused=0 wall=17s",
-                      "stacks (hvcc): built=61 refused=0 max-process-frame=1328 (P1) deepest-process-chain=1608",
-                      "stacks wall time: 40 s", "=== stacks tier: done (report-only; table in /s/stacks.md) ==="]),
-         ["stacks: patches=61 modes=3 rows=183", "stacks (hvcc): built=61", "stacks wall time: 40 s",
-          "stacks tier: done"], ["| P0 |"]),
         ("a failing sanitize tier: its findings and differing rows, kept total past the cap, time and CI FAIL",
          summarise(["=== sanitize: tests/tools/sanitize.sh (ASan + UBSan) ===",
                     "sanitize: (b) 379 suite rows, plain and with -fsanitize=address (--jobs 8)"]
