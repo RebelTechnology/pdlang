@@ -1,7 +1,7 @@
 # Vanilla scope: the essential, compiled-in vanilla objects
 
 Which vanilla Pd 0.56-5 objects pdlang aims to compile. The object list
-is `harness/forms/vanilla-0.56-5.tsv`: every name vanilla Pd's object maker creates, 317 rows (aliases and subcommand
+is `crates/pdlang-front/data/vanilla-0.56-5.tsv`: every name vanilla Pd's object maker creates, 317 rows (aliases and subcommand
 forms such as `array get` are rows of their own). This page splits those rows into **in scope**, **deferred** and
 **excluded**.
 
@@ -173,7 +173,7 @@ unbounded: docs/DESIGN-compat.md `poly-cap`; a `resize` message, a creation argu
 Pd has no method for (a bang among them), a symbol or a selector into its velocity inlet and a message that reaches
 the `poly` again from its own output stay refused by name: docs/DESIGN-control-runtime.md section 83). hvcc mode builds
 the box from hvcc's own `libs/pd/poly.pd` and is unchanged; the inventory's box probe bangs the box, which Pd answers
-with an error post, so the row counts as lowered by its args probe (a float, `FEED` in `harness/forms/vanilla.py`).
+with an error post, so the row counts as lowered by its args probe (a float, `FEED` in `tests/tools/forms/vanilla.py`).
 
 Beside objects, the same probe hit four limits of pdlang's control layer, each the first error of many abstractions
 (an abstraction used as a box, fed by `[loadbang]` or `[sig~ 1]`):
@@ -194,7 +194,7 @@ Every probe of every tsv row is a row of the compliance test suite (`tests/cases
 
 `make -C tests validate` (`tests/tools/validate.py`, run by the tests leg of `full`) reads the excluded and deferred
 sets from this page: every backticked name in the Rows column of the "Excluded" and "Deferred" tables above
-(`harness/forms/vanilla.py` `scope_excluded`). Its summary line holds ``255 in scope (with a `compiles` row: hvcc N,
+(`tests/tools/forms/vanilla.py` `scope_excluded`). Its summary line holds ``255 in scope (with a `compiles` row: hvcc N,
 libpd N, pdlang N), 62 excluded and 0 deferred held to docs/VANILLA-SCOPE.md`` (an in-scope box counts as lowered in a
 mode when its box, args or queue probe row compiles there). It fails when an excluded or deferred name is not a created
 tsv row or is listed twice, when the counts in this page's "Excluded (62 rows)", "Deferred (0 rows)" and "In scope

@@ -1,0 +1,2 @@
+Undefined behavior: Division by zero
+  %q = sdiv i32 %a, 0

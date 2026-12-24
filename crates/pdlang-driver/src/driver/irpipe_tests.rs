@@ -168,7 +168,7 @@ fn local_names(s: &str) -> Vec<(usize, usize)> {
 
 /// `ir` below its `; ModuleID = ...` line (a parsed module's ID is the buffer's name), with each
 /// function's local value names renamed `%v1`, `%v2`, ... in order of first appearance in its body
-/// (a block label `name:` is the local `%name`), as `harness/irdiff_mode.sh`'s `ll_names` does: a
+/// (a block label `name:` is the local `%name`), as `tests/tools/irdiff_mode.sh`'s `ll_names` does: a
 /// function's arguments and the module's named types keep their names. LLVM names a pass's new
 /// values from a counter of the module's past names (`%out.l23` in one run, `%out.l7` after a
 /// parse), so two texts equal under this renaming are the same IR.

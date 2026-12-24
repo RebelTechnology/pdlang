@@ -1,7 +1,7 @@
 /* tests/input.h: the suite's audio input, fed to adc~ by tests/host.c and tests/oracle/libpd_render.c alike.
  *
  * Two channels of INPUT_N deterministic frames, then silence. Every value is exact in binary32, so the
- * pdlang build and Pd read the same bits. The same signal as harness/param_vectors.py adc_input_values():
+ * pdlang build and Pd read the same bits. The same signal as tests/tools/param_vectors.py adc_input_values():
  * L: a ramp -1 .. 127/128 crossing 0 at 128, a dc 0.25 (256..511), +1.0 at 512, -0.0 at 513, -1.0 at 514,
  * then ((37 i) mod 256 - 128) / 256. R: a falling ramp 0.5 .. -127/256 crossing 0 at 128, a dc -0.125
  * (256..511) with +1.0 at 300, then ((53 i + 17) mod 256 - 128) / 128.

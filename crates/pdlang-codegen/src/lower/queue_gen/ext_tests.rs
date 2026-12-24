@@ -8,10 +8,10 @@ use pdlang_control::control::ExtClass;
 use pdlang_front::pdparse::{self, CompatMode};
 use std::sync::Once;
 
-/// `pfxsplit`: a control class of two float outlets (`harness/testdata/extpath/fixtures/`).
+/// `pfxsplit`: a control class of two float outlets (`crates/pdlang-control/testdata/extpath/fixtures/`).
 const FIXTURES: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../harness/testdata/extpath/fixtures"
+    "/../pdlang-control/testdata/extpath/fixtures"
 );
 
 /// A `metro` sending a float into `pfxsplit` (box 3), its outlets `outs` each into a `print` of their own.

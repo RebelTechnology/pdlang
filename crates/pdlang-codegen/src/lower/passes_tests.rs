@@ -1,7 +1,7 @@
 //! The front-end rewrite chain written once
 //! (`build::front_end_passes`). Its output equals the three chains it replaced (copied below verbatim from
 //! an earlier tree: `build_graph_module`'s, `queue_diag`'s and `queue_census`'s) on every loadable patch of
-//! harness/corpus.txt in all three modes, warnings included; the queue chains differ only on a `switch~` patch
+//! tests/corpus/corpus.txt in all three modes, warnings included; the queue chains differ only on a `switch~` patch
 //! in a pd mode (they run `lower_switches` as the graph walk does). Plus the D1c measurement (docs/ARCHITECTURE.md):
 //! `control::lower_hv_init` on its own output, and on the chain's output, is a no-op. The hvcc-mode `tabosc4~`
 //! split (`expand_hv_tabosc`, added to the list later, after the checks) is added to the copies at its place.
@@ -67,11 +67,11 @@ fn root() -> std::path::PathBuf {
         .expect("worktree root")
 }
 
-/// Every patch path of harness/corpus.txt (both sides of a `=>` row; `@anchors` rows are unit-test texts, not
+/// Every patch path of tests/corpus/corpus.txt (both sides of a `=>` row; `@anchors` rows are unit-test texts, not
 /// files, and are skipped), absolute, de-duplicated, in file order.
 fn corpus_paths() -> Vec<std::path::PathBuf> {
     let root = root();
-    let text = std::fs::read_to_string(root.join("harness/corpus.txt")).expect("corpus.txt");
+    let text = std::fs::read_to_string(root.join("tests/corpus/corpus.txt")).expect("corpus.txt");
     let mut out: Vec<std::path::PathBuf> = Vec::new();
     for line in text.lines() {
         let line = line.split('#').next().unwrap_or("").trim();
@@ -84,12 +84,13 @@ fn corpus_paths() -> Vec<std::path::PathBuf> {
             cands.push(toks[2]);
         }
         for c in cands {
-            // a leading `$NAME/` names an input checkout (harness/corpus.txt's header)
+            // a leading `$NAME/` names an input checkout (tests/corpus/corpus.txt's header)
             let c = match c.strip_prefix('$').and_then(|r| r.split_once('/')) {
                 Some((n, tail)) => {
                     let n = n.trim_start_matches('{').trim_end_matches('}');
-                    let v = std::env::var(n)
-                        .unwrap_or_else(|_| panic!("harness/corpus.txt: ${n} is not set ({c})"));
+                    let v = std::env::var(n).unwrap_or_else(|_| {
+                        panic!("tests/corpus/corpus.txt: ${n} is not set ({c})")
+                    });
                     format!("{}/{}", v.trim_end_matches('/'), tail)
                 }
                 None => c.to_string(),

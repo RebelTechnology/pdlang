@@ -14,7 +14,7 @@
 #  - slice0.rs: new cells / kernels / resolution only when ControlPlan::sigctl is Some; plan_prints gains
 #    a threshold~ term (None elsewhere).
 #
-# harness/corpus.txt          : no row (and no abstraction a row loads) holds snapshot~ / threshold~ /
+# tests/corpus/corpus.txt          : no row (and no abstraction a row loads) holds snapshot~ / threshold~ /
 #                               inlet~ (grep) -> 0 emitted bytes change, 0 emit errors.
 # the negative corpus         : same -> 0 changes.
 # the error corpus            : no row holds those classes -> every row identical (rc 15, same text).

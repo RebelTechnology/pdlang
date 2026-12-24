@@ -1,6 +1,6 @@
 //! Tests of the external class table: the built-in descriptors, the validator's refusals, the size rules and the
 //! creation-argument check. A class of another shape is a fixture descriptor
-//! (`harness/testdata/extpath/fixtures/pfx*.desc`), loaded like a `--ext-path` one: the registry is the
+//! (`crates/pdlang-control/testdata/extpath/fixtures/pfx*.desc`), loaded like a `--ext-path` one: the registry is the
 //! process's, and no other test uses the `pfx` names.
 
 use super::*;
@@ -9,10 +9,7 @@ use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 
 /// The fixture descriptors' directory.
-const FIXTURES: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../harness/testdata/extpath/fixtures"
-);
+const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/extpath/fixtures");
 
 /// The text of the descriptor of `class`: a built-in one, or a fixture.
 fn text_of(class: &str) -> String {
@@ -417,7 +414,7 @@ fn atoms_of(text: &str) -> Vec<Arg> {
 #[test]
 fn bonks_creation_atoms_give_the_lets_and_heap_its_c_makes() {
     let c = ext_class("bonk~").unwrap();
-    let table = include_str!("../../../../harness/testdata/extbonk/shapes.tsv");
+    let table = include_str!("../../testdata/extbonk/shapes.tsv");
     let rows: Vec<Vec<&str>> = table
         .lines()
         .filter(|l| !l.starts_with('#'))
@@ -1760,7 +1757,7 @@ fn with_sends(class: &str, line: &str) -> Result<ExtClass, Diag> {
     parse_descriptor(&with_line(&text_of(class), "sends", line))
 }
 
-/// The most messages one call sends, per control class: what `harness/ext_descgen.py` measures (`None`: a count that depends
+/// The most messages one call sends, per control class: what `tests/tools/ext_descgen.py` measures (`None`: a count that depends
 /// on the state the object holds).
 const CONTROL_MESSAGES_PER_CALL: [(&str, Option<u32>); 2] = [("choice", Some(1)), ("pique", None)];
 

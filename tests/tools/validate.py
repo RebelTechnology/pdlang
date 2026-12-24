@@ -69,7 +69,7 @@ Fails (exit 1) when
   the row's prerequisite already;
 - cases/hvscope.mk's `# supported.md <row>, <section>: <name>` lines are not the rows of mainline hvcc's
   supported.md ($PDLANG_HVCC_SRC) in its order, one names no -hvcc row, or a rule of the family is not mapped;
-- a row of cases/vanilla.mk is not its cell of the vanilla inventory harness/forms/vanilla-0.56-5.tsv (`compiles`
+- a row of cases/vanilla.mk is not its cell of the vanilla inventory crates/pdlang-front/data/vanilla-0.56-5.tsv (`compiles`
   for `lowered`, `refused` with a message the cell starts, ...: the section below), or a cell has no row;
 - docs/VANILLA-SCOPE.md's Excluded and Deferred tables name a box that is no created row of the tsv, or one twice,
   or its headings' counts (excluded, deferred, in scope) are not the tsv's; or an excluded box has a row that is not
@@ -663,7 +663,7 @@ for row, _, checks in rows:
     if not has and patch in info_patches:
         errors.append(f"{row}: its patch's golden has the -info qualifier, but the row has no param-info check")
 
-# cases/hvscope.mk (harness/hvcc_scope.py --write): its `# supported.md <row>, <section>: <name>` lines map each row
+# cases/hvscope.mk (tests/tools/hvcc_scope.py --write): its `# supported.md <row>, <section>: <name>` lines map each row
 # of mainline hvcc's docs/reference/objects/supported.md (the hvcc checkout at $PDLANG_HVCC_SRC) to a -hvcc row of the
 # suite, in supported.md's order; every rule of the family is mapped. A supported.md row added, removed or renamed
 # fails here until the generator writes the family again. The table is read as hvcc_scope.py's supported_rows reads it.
@@ -694,7 +694,7 @@ if scope_mk is not None:
             if m.group(1) not in seen or not m.group(1).endswith("-hvcc"):
                 errors.append(f"{scope_mk}:{n}: {m.group(3)}: mapped to {m.group(1)}, which is no -hvcc row of cases/")
         for s, name in [w for w in want if w not in mapped]:
-            errors.append(f"{scope_mk}: supported.md row {s}: {name} has no suite row (harness/hvcc_scope.py --write)")
+            errors.append(f"{scope_mk}: supported.md row {s}: {name} has no suite row (tests/tools/hvcc_scope.py --write)")
         for s, name in [w for w in mapped if w not in want]:
             errors.append(f"{scope_mk}: {s}: {name} is mapped but is no row of supported.md")
         if not [w for w in want if w not in mapped] and mapped != want:
@@ -704,18 +704,18 @@ if scope_mk is not None:
                 errors.append(f"{scope_mk}: {row}: no `# supported.md {row}, <section>: <name>` line maps it")
         nscope = len(want)
 
-# cases/vanilla.mk (harness/forms/vanilla.py --rows): each row is its cell of the vanilla inventory
-# harness/forms/vanilla-0.56-5.tsv, and each cell has its rows. A box's probe is `<mode> mode`, its args probe `args
-# <mode> mode` (vanilla.suite_patch names the patches): `lowered` is a `compiles` row; `unknown` a `refused 'unknown
-# object class'` row; `refused: <text>` a `refused` row whose message classify() turns into the cell (cut at the
-# driver's line wrap and at 200 characters: the cell is a start of vanilla.cell_text(message)), and for an args cell
-# also a `_q` row, `refused` with any message; an args cell lowered on the run-time queue route only an args row
-# `refused` with any message and a `_q` row `compiles`. Every row has one check.
+# cases/vanilla.mk (tests/tools/forms/vanilla.py --rows): each row is its cell of the vanilla inventory
+# crates/pdlang-front/data/vanilla-0.56-5.tsv, and each cell has its rows. A box's probe is `<mode> mode`, its args
+# probe `args <mode> mode` (vanilla.suite_patch names the patches): `lowered` is a `compiles` row; `unknown` a
+# `refused 'unknown object class'` row; `refused: <text>` a `refused` row whose message classify() turns into the
+# cell (cut at the driver's line wrap and at 200 characters: the cell is a start of vanilla.cell_text(message)), and
+# for an args cell also a `_q` row, `refused` with any message; an args cell lowered on the run-time queue
+# route only an args row `refused` with any message and a `_q` row `compiles`. Every row has one check.
 nvan = 0
 vscope = "no vanilla scope (no cases/vanilla.mk)"
 van_mk = family_of.get("vanilla")
 if van_mk is not None:
-    sys.path.insert(0, os.path.join(repo, "harness", "forms"))
+    sys.path.insert(0, os.path.join(repo, "tests", "tools", "forms"))
     import vanilla
 
     want = {}  # row -> (check, how its message is judged: None any, ("=", text) that text, ("cell", cell) a start)
@@ -745,10 +745,10 @@ if van_mk is not None:
     nvan = len(got)
     for row in sorted(got.keys() - want.keys()):
         errors.append(f"{got[row][0][2] if got[row] else van_mk}: {row}: a row of no cell of {vanilla.TSV.name} "
-                      f"(harness/forms/vanilla.py --rows writes the rows)")
+                      f"(tests/tools/forms/vanilla.py --rows writes the rows)")
     for row in sorted(want.keys() - got.keys()):
         errors.append(f"{van_mk}: {row}: no row for {want[row][2][0]} {want[row][2][1]!r} {want[row][2][2]} "
-                      f"{want[row][2][3]!r} (harness/forms/vanilla.py --rows writes the rows)")
+                      f"{want[row][2][3]!r} (tests/tools/forms/vanilla.py --rows writes the rows)")
     for row in sorted(want.keys() & got.keys()):
         check, how, at = want[row]
         checks = got[row]
@@ -759,7 +759,7 @@ if van_mk is not None:
         if not ok:
             have = " ".join([checks[0][0]] + ([repr(text)] if text is not None else [])) if checks else "no check"
             errors.append(f"{checks[0][2] if checks else van_mk}: {row}: `{have}` (of {len(checks)} checks) is not "
-                          f"its cell of {at[0]}, {at[1]!r} {at[2]}: {at[3]!r} (harness/forms/vanilla.py --rows)")
+                          f"its cell of {at[0]}, {at[1]!r} {at[2]}: {at[3]!r} (tests/tools/forms/vanilla.py --rows)")
 
     # docs/VANILLA-SCOPE.md (the vanilla objects' scope) against the inventory and the rows. Its static part: every name of
     # the page's Excluded and Deferred tables (vanilla.scope_excluded reads them) is a created row of the tsv, listed

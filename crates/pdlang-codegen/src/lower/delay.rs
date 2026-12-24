@@ -99,7 +99,7 @@ pub(super) struct DelayReader {
 /// the read head equals the write head): hvcc's `order_signal_objects` puts
 /// every `__tabwrite~f` (a leaf) with its not-yet-ordered input chain before the
 /// readers that are not in that chain. Measured in hvcc's GENERATED `process()`
-/// (`harness/testdata/delay/`): write-then-read for the
+/// (`tests/corpus/delay/`): write-then-read for the
 /// verbatim patch, for a `delread~` placed BEFORE the `delwrite~` in file order,
 /// for two readers, and read-then-write when the reader feeds its own writer
 /// (feedback). Shapes whose order was NOT verified are hard errors: a reader in
@@ -3088,7 +3088,7 @@ impl DelayPlan {
         use std::collections::HashSet;
         let ancestors = |start: NodeId| Self::build_ancestors(patch, start);
         // vd~: hvcc's order verified (generated process(),
-        // `harness/testdata/vd/`) for a vd~ outside every writer's input chain (read
+        // `tests/corpus/vd/`) for a vd~ outside every writer's input chain (read
         // after all writes) and for a vd~ in ITS OWN writer's chain (feedback:
         // read before the write). A vd~ in another table's writer chain, or a
         // vd~ whose delay-time chain contains a delay-line read, is unverified.

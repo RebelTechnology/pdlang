@@ -1,7 +1,7 @@
 """hvcc_gen.py <patch.pd> <out dir>: run mainline hvcc on a patch and write its C / C++ into <out dir>/c.
 
 Run with the hvcc venv's Python (the CI image's $PDLANG_HVCC_PY, which imports hvcc from the checkout at
-$PDLANG_HVCC_SRC), as harness/harness.py's hvcc_generate_c does; standard library otherwise. Exits 1 when hvcc
+$PDLANG_HVCC_SRC), as tests/tools/harness.py's hvcc_generate_c does; standard library otherwise. Exits 1 when hvcc
 reports an error notification for any of its generators, printing them. hvcc gives every object a fresh random id
 on each run, so two runs' C differ in names; tests/oracle/hvcc_render.sh renders each and rules.mk keeps a golden
 only when the two renders are identical.

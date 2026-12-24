@@ -1,0 +1,322 @@
+# Patch-level tolerance limits of the inexact build flags (tests/tools/inexact/leg.py --patch-limits; docs/DESIGN-inexact.md
+# sections 3 and 4): one line per `<spec>/<row>` of the leg's library (the plibpd gate rows leg.py selects) and
+# FascinationMachine rows, in tests/tools/inexact/limits.tsv's format (tolerance.parse_limits: kernel ser_min_db max_abs
+# max_rel max_cents spec_max_db mag_min_db, tab-separated, `-` = not checked).
+#
+# Set from the leg's run at pdlang 2360e7bf (the OWL map from OwlProgram feature/pdlang 7b2f97c, firmware-size tables;
+# `leg.py --write-patch-limits`, propose()): twice each measured error, rounded (SER and the magnitude-spectrum SER:
+# the worst channel's dB less 6.02, rounded down, 200 for identical renders; spec_max_db: twice the worst loud band
+# difference, two digits up, at least 0.001; max_cents: twice the worst cents over the tonal windows, two digits up,
+# where a channel has one). The pd modes' SER, spectrum and cents values are the first run's (pdlang 2adced49), which
+# this run reproduces; mag_min_db is new. A limit is never retaken to pass a row that falls.
+#
+# Each row's limits break under the negative control (docs/DESIGN-inexact.md section 4.3: the leg with the OWL map's
+# fallback tables, `--owl-tables fallback`, and with every kernel's error times 10, `--err-scale 10`), except where
+# the import's result does not reach the output: Jet_Engine and ACID_Groovebox in the pd modes and
+# FascinationMachineII in hvcc mode render identically under every map (their lines ask for identical renders, so an
+# import that starts to reach the output fails them). Each failing row fails a phase-free measure (mag_min_db,
+# max_cents or spec_max_db) under at least one of the two. Not here (UNSET, report-only), as their measures do not
+# move under the negative control: Liches_Brew_v1 in every spec, whose output diverges from the reference within
+# 0.3 s under any map, and hvcc+fmath=host/Harmonic_Sweep (two vcf~), whose first three windows already differ in
+# their spectrum (a 3 dB magnitude SER) with the device's map.
+#
+# Why the SER is low: in most rows the import's error moves a frequency (control mtof into osc~ / phasor~ / fm~, pow~
+# as a pitch CV; in hvcc mode also vcf~'s centre, below), so the candidate's oscillators drift in phase against the
+# reference's and the sample-wise SER falls window after window over the 1 s render. The magnitude-spectrum SER
+# (tolerance.mag_report, per 4096-sample window, the worst window) drops the phase and holds over the render; the
+# cents (where a window is tonal) and the loud bands' difference are phase-free too. In hvcc mode vcf~ is hvcc's
+# vcf~.pd, whose pole angle comes from cos~ and sqrt(1 - cos^2): arm_cos_f32's absolute error (up to 1.9e-5) moves
+# the resonance by about 1731 err / w^2 cents (w the centre in radians per sample: 13.4 cents at 300 Hz, 0.84 at
+# 1200 Hz, measured as predicted), hence the hvcc rows' 11-64 cents (Fascination_V, Filtremolo, FascinationMachineV).
+#
+# quadsine's lines are from the leg's run at pdlang 669738c2, by the same rule. Its right channel is four osc~ at
+# control mtof of 32, 64, 96 and 128 (52, 330, 2093 and 13290 Hz, rotated every 256 ms), its left one adds a chorus
+# and a feedback delay with a gain of 10, whose delay time is control exp of a ramp. Four tones leave no tonal window,
+# so its phase-free measures are the magnitude-spectrum SER and the loud bands. That SER (15-19 dB limits) is low for
+# a phase-only drift because it follows the shift in Hz against the window's bins (11.7 Hz at 4096 samples), not the
+# cents: the map's mtof is 0.10-0.30 cents off, within the kernel's 0.303, but that is 0.36 Hz at 2093 Hz and 0.7 Hz
+# at 13290 Hz, and four cosines at the traced frequencies alone reproduce the right channel's 35 dB. The left
+# channel's 21 dB window is the delay time's exp error (1.8e-4 relative) while the delay sweeps from 22 to 250 ms.
+#
+# Fascination_II's and TralfamadorianDelay's lines (all seven specs) are from the leg's run at pdlang 9f4b25a5, by
+# the same rule; both controls FAIL each +fmath=host line on the magnitude SER and the loud bands, but
+# hvcc+fmath=host/Fascination_II: there the import moves only the last 320 frames (from 0.996 s), after the last
+# 4096-sample window, so the controls fail its SER alone, and its magnitude and loud-band limits ask for identical
+# spectra in every window (an import whose result reaches the output earlier fails them).
+#
+# gamAray's and modulAtron's lines are from the leg's run at the commit that gated them in hvcc mode, by the same
+# rule. Only hvcc+fmath=host/gamAray imports a maths function (cosf, CMSIS-DSP's table): like the other sin / cos
+# rows it passes the fallback-table control and FAILs x10 (magnitude SER 69.1 dB against its 83). Their other lines
+# are the precision change alone (modulAtron renders identically under every spec that selects it).
+#
+# Pluck's lines (all seven specs) are from the leg's run at the commit that gated it in hvcc mode, by the same rule:
+# it renders identically under every spec (its imports, powf in hvcc mode and exp / expf in the pd modes, do not
+# reach the output).
+# FmDronePoly's lines (all seven specs) are from the leg's run at the commit that gated it in hvcc mode, by the same
+# rule. Its +fmath=host lines import exp / expf (the pd modes) or powf (hvcc mode), the voices' pitch; both controls
+# FAIL each of them (the fallback tables on every measure; x10 on the magnitude SER, about 32 dB against its 44, the
+# cents and the loud bands).
+# Karl_bird_generator's lines (all seven specs) and _Lich_Polysequencer's (the four fprecision=single specs, the only
+# ones that select it) are from the leg's run at the commit that gated them in hvcc mode, by the same rule. Karl's
+# +fmath=host lines import cosf, expf and sinf; both controls FAIL each of them on the magnitude SER (4.4-10.1 dB
+# against its 16 / 18) and the loud bands (5.3-8.6 against its 2.4 / 1.1). Karl's fprecision=single lines and
+# PolySequer's (silent under the library's events) ask for identical renders.
+# _Lich_Randelope's lines (the four fprecision=single specs, the only ones that select it; it imports no maths
+# function) are from the leg's run at the commit that gated it in hvcc mode, by the same rule: it renders identically
+# under each, so they ask for identical renders.
+pdlang+fmath=host/5_oscillator	9	-	-	-	1	13
+pdlang+fmath=host/Fascination_I	26	-	-	0.2	0.2	21
+pdlang+fmath=host/Fascination_III	19	-	-	1.8	0.084	15
+pdlang+fmath=host/Fascination_IV	35	-	-	-	0.005	31
+pdlang+fmath=host/Fascination_V	90	-	-	0.0016	0.001	83
+pdlang+fmath=host/Jet_Engine	200	-	-	-	0.001	200
+pdlang+fmath=host/ACID_Groovebox	200	-	-	-	0.001	200
+pdlang+fmath=host/sawcv8stamp	14	-	-	-	1.1	22
+pdlang+fmath=host/sawcvstnoamp	14	-	-	-	1.1	22
+pdlang+fmath=host/Filtremolo	32	-	-	0.0018	0.57	36
+pdlang+fmath=host/FmPerc	-3	-	-	0.59	5.9	14
+pdlang+fmath=host/Kick_Drum	-3	-	-	0.59	2.2	1
+pdlang+fmath=host/FmDroneDelay	16	-	-	0.6	0.095	38
+pdlang+fmath=host/Encrypter	30	-	-	1e-06	0.26	30
+pdlang+fmath=host/Harmonic_Sweep	43	-	-	-	0.04	33
+pdlang+fmath=host/quadsine	-6	-	-	-	2.4	15
+pdlang+fmath=host/Fascination_II	24	-	-	4.3	0.28	26
+pdlang+fmath=host/TralfamadorianDelay	64	-	-	0.0007	0.0067	51
+pdlang+fmath=host/Pluck	200	-	-	1e-06	0.001	200
+pdlang+fmath=host/FmDronePoly	15	-	-	1.1	0.32	44
+pdlang+fmath=host/Karl_bird_generator	12	-	-	-	2.4	16
+pdlang+fmath=host/FascinationMachineI@1s	-7	-	-	-	1.7	-2
+pdlang+fmath=host/FascinationMachineII@1s	40	-	-	-	0.011	37
+pdlang+fmath=host/FascinationMachineIII@1s	50	-	-	-	0.001	38
+pdlang+fmath=host/FascinationMachineIV@1s	33	-	-	-	0.044	31
+pdlang+fmath=host/FascinationMachineV@1s	86	-	-	0.0021	0.001	75
+libpd+fmath=host/5_oscillator	9	-	-	-	1	13
+libpd+fmath=host/Fascination_I	26	-	-	0.2	0.2	21
+libpd+fmath=host/Fascination_III	19	-	-	1.8	0.084	15
+libpd+fmath=host/Fascination_IV	35	-	-	-	0.005	31
+libpd+fmath=host/Fascination_V	90	-	-	0.0016	0.001	83
+libpd+fmath=host/Jet_Engine	200	-	-	-	0.001	200
+libpd+fmath=host/ACID_Groovebox	200	-	-	-	0.001	200
+libpd+fmath=host/sawcv8stamp	14	-	-	-	1.1	22
+libpd+fmath=host/sawcvstnoamp	14	-	-	-	1.1	22
+libpd+fmath=host/Filtremolo	32	-	-	0.0018	0.57	36
+libpd+fmath=host/FmPerc	-3	-	-	0.59	5.9	14
+libpd+fmath=host/Kick_Drum	-3	-	-	0.59	2.2	1
+libpd+fmath=host/FmDroneDelay	16	-	-	0.6	0.095	38
+libpd+fmath=host/Encrypter	30	-	-	1e-06	0.26	30
+libpd+fmath=host/Harmonic_Sweep	43	-	-	-	0.04	33
+libpd+fmath=host/quadsine	-6	-	-	-	2.4	15
+libpd+fmath=host/Fascination_II	24	-	-	4.3	0.28	26
+libpd+fmath=host/TralfamadorianDelay	64	-	-	0.0007	0.0067	51
+libpd+fmath=host/Pluck	200	-	-	1e-06	0.001	200
+libpd+fmath=host/FmDronePoly	15	-	-	1.1	0.32	44
+libpd+fmath=host/Karl_bird_generator	12	-	-	-	2.4	16
+libpd+fmath=host/FascinationMachineI@1s	-7	-	-	-	1.7	-2
+libpd+fmath=host/FascinationMachineII@1s	40	-	-	-	0.011	37
+libpd+fmath=host/FascinationMachineIII@1s	50	-	-	-	0.001	38
+libpd+fmath=host/FascinationMachineIV@1s	33	-	-	-	0.044	31
+libpd+fmath=host/FascinationMachineV@1s	86	-	-	0.0021	0.001	75
+hvcc+fmath=host/5_oscillator	10	-	-	-	0.32	18
+hvcc+fmath=host/Fascination_I	36	-	-	0.2	0.036	53
+hvcc+fmath=host/Fascination_III	12	-	-	1.6	1.5	4
+hvcc+fmath=host/Fascination_IV	26	-	-	-	0.0094	29
+hvcc+fmath=host/Fascination_V	7	-	-	29	9.5	-6
+hvcc+fmath=host/grstlzr	13	-	-	-	19	59
+hvcc+fmath=host/Jet_Engine	0	-	-	-	1.7	0
+hvcc+fmath=host/ACID_Groovebox	51	-	-	-	0.034	47
+hvcc+fmath=host/sawcv8stamp	14	-	-	-	1.1	22
+hvcc+fmath=host/sawcvstnoamp	14	-	-	-	1.1	22
+hvcc+fmath=host/Filtremolo	32	-	-	130	0.61	40
+hvcc+fmath=host/FmPerc	-5	-	-	0.59	0.8	9
+hvcc+fmath=host/Kick_Drum	-3	-	-	0.6	0.28	1
+hvcc+fmath=host/FmDroneDelay	10	-	-	0.79	0.071	41
+hvcc+fmath=host/Encrypter	30	-	-	1e-06	0.26	30
+hvcc+fmath=host/quadsine	-6	-	-	-	2.2	19
+hvcc+fmath=host/Fascination_II	32	-	-	-	0.001	200
+hvcc+fmath=host/TralfamadorianDelay	64	-	-	1e-06	0.008	48
+hvcc+fmath=host/gamAray	81	-	-	1e-06	0.0075	83
+hvcc+fmath=host/Pluck	200	-	-	-	0.001	200
+hvcc+fmath=host/FmDronePoly	19	-	-	0.79	0.25	44
+hvcc+fmath=host/Karl_bird_generator	21	-	-	-	1.1	18
+hvcc+fmath=host/FascinationMachineI@1s	5	-	-	-	4.5	10
+hvcc+fmath=host/FascinationMachineII@1s	200	-	-	-	0.001	200
+hvcc+fmath=host/FascinationMachineIII@1s	36	-	-	-	0.0041	24
+hvcc+fmath=host/FascinationMachineIV@1s	25	-	-	-	0.018	29
+hvcc+fmath=host/FascinationMachineV@1s	8	-	-	23	2.6	-6
+#
+# -fprecision=single (pdlang / libpd +fprecision=single, with and without +fmath=host): set the same way from the
+# leg's run at the commit that gated them (`leg.py --write-patch-limits`). Under a single spec a library row runs
+# when its candidate has a maths call or its object differs from the object without the flag (leg.py
+# selected_by()), so a row the flag moves only through a kernel without a maths call (vd~, tabosc4~, control line,
+# ...) has a line too. Without +fmath=host the reference differs only by the precision: the limits are twice the
+# binary32 change's own error on the row (worst-channel SER 39.5 .. 154 dB, 200 where the renders are identical) and catch a
+# single kernel that moves a row by more than about twice that. With +fmath=host the rows that import a maths
+# function measure what the +fmath=host specs measure (their lines differ by at most a rounding of the last digit,
+# but for Jet_Engine and ACID_Groovebox, whose imports do not reach the output and which the precision change moves:
+# SER 101 / 127 dB instead of identical); the negative control breaks every such row but those two, and leaves the
+# rows without an import (the precision change alone) passing. Liches_Brew_v1 has no line under the two
+# +fmath=host single specs (REPORT_ONLY, as above); under the single-only specs it renders identically.
+pdlang+fprecision=single/5_oscillator	33	-	-	-	0.026	28
+pdlang+fprecision=single/Fascination_I	90	-	-	0.00063	0.001	102
+pdlang+fprecision=single/Fascination_III	77	-	-	0.0012	0.001	78
+pdlang+fprecision=single/Fascination_IV	98	-	-	-	0.001	93
+pdlang+fprecision=single/Fascination_V	120	-	-	2.3e-05	0.001	115
+pdlang+fprecision=single/_Lich_Dual_sample_and_hold	200	-	-	-	0.001	200
+pdlang+fprecision=single/Liches_Brew_v1	200	-	-	-	0.001	200
+pdlang+fprecision=single/grstlzr	124	-	-	-	0.001	139
+pdlang+fprecision=single/addi_seq	200	-	-	1e-06	0.001	200
+pdlang+fprecision=single/Jet_Engine	101	-	-	-	0.001	99
+pdlang+fprecision=single/_Lich_tuplet_trigger_sequencer	200	-	-	-	0.001	200
+pdlang+fprecision=single/Lich_DMTF	200	-	-	1e-06	0.001	200
+pdlang+fprecision=single/ACID_Groovebox	127	-	-	-	0.001	127
+pdlang+fprecision=single/messydelay	133	-	-	1e-06	0.001	132
+pdlang+fprecision=single/Cloud_Delay	200	-	-	-	0.001	200
+pdlang+fprecision=single/_LICH_Margot_Chorus	200	-	-	1e-06	0.001	200
+pdlang+fprecision=single/FlynnsFrontier	200	-	-	1e-06	0.001	200
+pdlang+fprecision=single/sawcv8stamp	200	-	-	-	0.001	200
+pdlang+fprecision=single/sawcvstnoamp	200	-	-	-	0.001	200
+pdlang+fprecision=single/Filtremolo	143	-	-	1e-06	0.001	148
+pdlang+fprecision=single/FmPerc	57	-	-	0.00064	0.0011	67
+pdlang+fprecision=single/Kick_Drum	52	-	-	0.00093	0.0023	41
+pdlang+fprecision=single/FmDroneDelay	74	-	-	0.00055	0.001	105
+pdlang+fprecision=single/Encrypter	200	-	-	1e-06	0.001	200
+pdlang+fprecision=single/Harmonic_Sweep	200	-	-	-	0.001	200
+pdlang+fprecision=single/quadsine	49	-	-	-	0.023	76
+pdlang+fprecision=single/Fascination_II	98	-	-	0.00043	0.001	99
+pdlang+fprecision=single/TralfamadorianDelay	200	-	-	1e-06	0.001	200
+pdlang+fprecision=single/gamAray	200	-	-	1e-06	0.001	200
+pdlang+fprecision=single/modulAtron	200	-	-	-	0.001	200
+pdlang+fprecision=single/Pluck	200	-	-	1e-06	0.001	200
+pdlang+fprecision=single/FmDronePoly	74	-	-	6.3e-06	0.001	105
+pdlang+fprecision=single/_Lich_Polysequencer	200	-	-	-	0.001	200
+pdlang+fprecision=single/Karl_bird_generator	200	-	-	-	0.001	200
+pdlang+fprecision=single/_Lich_Randelope	200	-	-	-	0.001	200
+pdlang+fprecision=single/FascinationMachineI@1s	93	-	-	-	0.001	102
+pdlang+fprecision=single/FascinationMachineII@1s	103	-	-	-	0.001	101
+pdlang+fprecision=single/FascinationMachineIII@1s	106	-	-	-	0.001	94
+pdlang+fprecision=single/FascinationMachineIV@1s	97	-	-	-	0.001	94
+pdlang+fprecision=single/FascinationMachineV@1s	122	-	-	2.9e-05	0.001	113
+libpd+fprecision=single/5_oscillator	33	-	-	-	0.026	28
+libpd+fprecision=single/Fascination_I	90	-	-	0.00063	0.001	102
+libpd+fprecision=single/Fascination_III	77	-	-	0.0012	0.001	78
+libpd+fprecision=single/Fascination_IV	98	-	-	-	0.001	93
+libpd+fprecision=single/Fascination_V	120	-	-	2.3e-05	0.001	115
+libpd+fprecision=single/_Lich_Dual_sample_and_hold	200	-	-	-	0.001	200
+libpd+fprecision=single/Liches_Brew_v1	200	-	-	-	0.001	200
+libpd+fprecision=single/grstlzr	124	-	-	-	0.001	139
+libpd+fprecision=single/addi_seq	200	-	-	1e-06	0.001	200
+libpd+fprecision=single/Jet_Engine	101	-	-	-	0.001	99
+libpd+fprecision=single/_Lich_tuplet_trigger_sequencer	200	-	-	-	0.001	200
+libpd+fprecision=single/Lich_DMTF	200	-	-	1e-06	0.001	200
+libpd+fprecision=single/Flanjoe	135	-	-	-	0.001	122
+libpd+fprecision=single/ACID_Groovebox	127	-	-	-	0.001	127
+libpd+fprecision=single/messydelay	133	-	-	1e-06	0.001	132
+libpd+fprecision=single/Cloud_Delay	200	-	-	-	0.001	200
+libpd+fprecision=single/PD_Phaser	133	-	-	1e-06	0.001	128
+libpd+fprecision=single/_LICH_Margot_Chorus	148	-	-	1e-06	0.001	149
+libpd+fprecision=single/FlynnsFrontier	200	-	-	1e-06	0.001	200
+libpd+fprecision=single/Granular_Delay	143	-	-	-	0.001	142
+libpd+fprecision=single/sawcv8stamp	200	-	-	-	0.001	200
+libpd+fprecision=single/sawcvstnoamp	200	-	-	-	0.001	200
+libpd+fprecision=single/Filtremolo	143	-	-	1e-06	0.001	148
+libpd+fprecision=single/FmPerc	57	-	-	0.00064	0.0011	67
+libpd+fprecision=single/Kick_Drum	52	-	-	0.00093	0.0023	41
+libpd+fprecision=single/FmDroneDelay	74	-	-	0.00055	0.001	105
+libpd+fprecision=single/Encrypter	200	-	-	1e-06	0.001	200
+libpd+fprecision=single/Harmonic_Sweep	200	-	-	-	0.001	200
+libpd+fprecision=single/quadsine	49	-	-	-	0.023	76
+libpd+fprecision=single/Fascination_II	98	-	-	0.00043	0.001	99
+libpd+fprecision=single/TralfamadorianDelay	200	-	-	1e-06	0.001	200
+libpd+fprecision=single/gamAray	136	-	-	1e-06	0.001	124
+libpd+fprecision=single/modulAtron	200	-	-	-	0.001	200
+libpd+fprecision=single/Pluck	200	-	-	1e-06	0.001	200
+libpd+fprecision=single/FmDronePoly	74	-	-	6.3e-06	0.001	105
+libpd+fprecision=single/_Lich_Polysequencer	200	-	-	-	0.001	200
+libpd+fprecision=single/Karl_bird_generator	200	-	-	-	0.001	200
+libpd+fprecision=single/_Lich_Randelope	200	-	-	-	0.001	200
+libpd+fprecision=single/FascinationMachineI@1s	93	-	-	-	0.001	102
+libpd+fprecision=single/FascinationMachineII@1s	103	-	-	-	0.001	101
+libpd+fprecision=single/FascinationMachineIII@1s	106	-	-	-	0.001	94
+libpd+fprecision=single/FascinationMachineIV@1s	97	-	-	-	0.001	94
+libpd+fprecision=single/FascinationMachineV@1s	122	-	-	2.9e-05	0.001	113
+pdlang+fprecision=single+fmath=host/5_oscillator	9	-	-	-	1	13
+pdlang+fprecision=single+fmath=host/Fascination_I	26	-	-	0.2	0.2	21
+pdlang+fprecision=single+fmath=host/Fascination_III	19	-	-	1.8	0.084	15
+pdlang+fprecision=single+fmath=host/Fascination_IV	35	-	-	-	0.005	31
+pdlang+fprecision=single+fmath=host/Fascination_V	90	-	-	0.0016	0.001	83
+pdlang+fprecision=single+fmath=host/_Lich_Dual_sample_and_hold	200	-	-	-	0.001	200
+pdlang+fprecision=single+fmath=host/grstlzr	124	-	-	-	0.001	139
+pdlang+fprecision=single+fmath=host/addi_seq	200	-	-	1e-06	0.001	200
+pdlang+fprecision=single+fmath=host/Jet_Engine	101	-	-	-	0.001	99
+pdlang+fprecision=single+fmath=host/_Lich_tuplet_trigger_sequencer	200	-	-	-	0.001	200
+pdlang+fprecision=single+fmath=host/Lich_DMTF	200	-	-	1e-06	0.001	200
+pdlang+fprecision=single+fmath=host/ACID_Groovebox	127	-	-	-	0.001	127
+pdlang+fprecision=single+fmath=host/messydelay	133	-	-	1e-06	0.001	132
+pdlang+fprecision=single+fmath=host/Cloud_Delay	200	-	-	-	0.001	200
+pdlang+fprecision=single+fmath=host/_LICH_Margot_Chorus	200	-	-	1e-06	0.001	200
+pdlang+fprecision=single+fmath=host/FlynnsFrontier	200	-	-	1e-06	0.001	200
+pdlang+fprecision=single+fmath=host/sawcv8stamp	14	-	-	-	1.1	22
+pdlang+fprecision=single+fmath=host/sawcvstnoamp	14	-	-	-	1.1	22
+pdlang+fprecision=single+fmath=host/Filtremolo	32	-	-	0.0018	0.57	36
+pdlang+fprecision=single+fmath=host/FmPerc	-3	-	-	0.59	5.9	14
+pdlang+fprecision=single+fmath=host/Kick_Drum	-3	-	-	0.59	2.2	1
+pdlang+fprecision=single+fmath=host/FmDroneDelay	16	-	-	0.6	0.095	38
+pdlang+fprecision=single+fmath=host/Encrypter	30	-	-	1e-06	0.26	30
+pdlang+fprecision=single+fmath=host/Harmonic_Sweep	43	-	-	-	0.04	33
+pdlang+fprecision=single+fmath=host/quadsine	-6	-	-	-	2.4	15
+pdlang+fprecision=single+fmath=host/Fascination_II	24	-	-	4.3	0.28	26
+pdlang+fprecision=single+fmath=host/TralfamadorianDelay	64	-	-	0.0007	0.0067	51
+pdlang+fprecision=single+fmath=host/gamAray	200	-	-	1e-06	0.001	200
+pdlang+fprecision=single+fmath=host/modulAtron	200	-	-	-	0.001	200
+pdlang+fprecision=single+fmath=host/Pluck	200	-	-	1e-06	0.001	200
+pdlang+fprecision=single+fmath=host/FmDronePoly	15	-	-	1.1	0.32	44
+pdlang+fprecision=single+fmath=host/_Lich_Polysequencer	200	-	-	-	0.001	200
+pdlang+fprecision=single+fmath=host/Karl_bird_generator	12	-	-	-	2.4	16
+pdlang+fprecision=single+fmath=host/_Lich_Randelope	200	-	-	-	0.001	200
+pdlang+fprecision=single+fmath=host/FascinationMachineI@1s	-7	-	-	-	1.7	-2
+pdlang+fprecision=single+fmath=host/FascinationMachineII@1s	40	-	-	-	0.011	37
+pdlang+fprecision=single+fmath=host/FascinationMachineIII@1s	50	-	-	-	0.001	38
+pdlang+fprecision=single+fmath=host/FascinationMachineIV@1s	33	-	-	-	0.044	31
+pdlang+fprecision=single+fmath=host/FascinationMachineV@1s	86	-	-	0.002	0.001	75
+libpd+fprecision=single+fmath=host/5_oscillator	9	-	-	-	1	13
+libpd+fprecision=single+fmath=host/Fascination_I	26	-	-	0.2	0.2	21
+libpd+fprecision=single+fmath=host/Fascination_III	19	-	-	1.8	0.084	15
+libpd+fprecision=single+fmath=host/Fascination_IV	35	-	-	-	0.005	31
+libpd+fprecision=single+fmath=host/Fascination_V	90	-	-	0.0016	0.001	83
+libpd+fprecision=single+fmath=host/_Lich_Dual_sample_and_hold	200	-	-	-	0.001	200
+libpd+fprecision=single+fmath=host/grstlzr	124	-	-	-	0.001	139
+libpd+fprecision=single+fmath=host/addi_seq	200	-	-	1e-06	0.001	200
+libpd+fprecision=single+fmath=host/Jet_Engine	101	-	-	-	0.001	99
+libpd+fprecision=single+fmath=host/_Lich_tuplet_trigger_sequencer	200	-	-	-	0.001	200
+libpd+fprecision=single+fmath=host/Lich_DMTF	200	-	-	1e-06	0.001	200
+libpd+fprecision=single+fmath=host/Flanjoe	135	-	-	-	0.001	122
+libpd+fprecision=single+fmath=host/ACID_Groovebox	127	-	-	-	0.001	127
+libpd+fprecision=single+fmath=host/messydelay	133	-	-	1e-06	0.001	132
+libpd+fprecision=single+fmath=host/Cloud_Delay	200	-	-	-	0.001	200
+libpd+fprecision=single+fmath=host/PD_Phaser	133	-	-	1e-06	0.001	128
+libpd+fprecision=single+fmath=host/_LICH_Margot_Chorus	148	-	-	1e-06	0.001	149
+libpd+fprecision=single+fmath=host/FlynnsFrontier	200	-	-	1e-06	0.001	200
+libpd+fprecision=single+fmath=host/Granular_Delay	143	-	-	-	0.001	142
+libpd+fprecision=single+fmath=host/sawcv8stamp	14	-	-	-	1.1	22
+libpd+fprecision=single+fmath=host/sawcvstnoamp	14	-	-	-	1.1	22
+libpd+fprecision=single+fmath=host/Filtremolo	32	-	-	0.0018	0.57	36
+libpd+fprecision=single+fmath=host/FmPerc	-3	-	-	0.59	5.9	14
+libpd+fprecision=single+fmath=host/Kick_Drum	-3	-	-	0.59	2.2	1
+libpd+fprecision=single+fmath=host/FmDroneDelay	16	-	-	0.6	0.095	38
+libpd+fprecision=single+fmath=host/Encrypter	30	-	-	1e-06	0.26	30
+libpd+fprecision=single+fmath=host/Harmonic_Sweep	43	-	-	-	0.04	33
+libpd+fprecision=single+fmath=host/quadsine	-6	-	-	-	2.4	15
+libpd+fprecision=single+fmath=host/Fascination_II	24	-	-	4.3	0.28	26
+libpd+fprecision=single+fmath=host/TralfamadorianDelay	64	-	-	0.0007	0.0067	51
+libpd+fprecision=single+fmath=host/gamAray	136	-	-	1e-06	0.001	124
+libpd+fprecision=single+fmath=host/modulAtron	200	-	-	-	0.001	200
+libpd+fprecision=single+fmath=host/Pluck	200	-	-	1e-06	0.001	200
+libpd+fprecision=single+fmath=host/FmDronePoly	15	-	-	1.1	0.32	44
+libpd+fprecision=single+fmath=host/_Lich_Polysequencer	200	-	-	-	0.001	200
+libpd+fprecision=single+fmath=host/Karl_bird_generator	12	-	-	-	2.4	16
+libpd+fprecision=single+fmath=host/_Lich_Randelope	200	-	-	-	0.001	200
+libpd+fprecision=single+fmath=host/FascinationMachineI@1s	-7	-	-	-	1.7	-2
+libpd+fprecision=single+fmath=host/FascinationMachineII@1s	40	-	-	-	0.011	37
+libpd+fprecision=single+fmath=host/FascinationMachineIII@1s	50	-	-	-	0.001	38
+libpd+fprecision=single+fmath=host/FascinationMachineIV@1s	33	-	-	-	0.044	31
+libpd+fprecision=single+fmath=host/FascinationMachineV@1s	86	-	-	0.002	0.001	75

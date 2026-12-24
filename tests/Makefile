@@ -55,7 +55,7 @@
 # Variables: PDLANG (the compiler, default: pdlang on PATH), LIBPD (default /opt/libpd), CC, ROWS, GOLDEN_CACHE
 # (the shared golden cache's folder: a golden whose inputs an entry was rendered from is linked from it, not rendered;
 # unset: no cache; tests/README.md "Golden cache"), OWL_HOSTMATH (an absolute path to the OWL map libowl_hostmath.a,
-# harness/inexact/build_owl_hostmath.sh, which the -fmathowl / -fsingleowl rows link; unset: those rows fail, naming it,
+# tests/tools/inexact/build_owl_hostmath.sh, which the -fmathowl / -fsingleowl rows link; unset: those rows fail, naming it,
 # except in coverage-code, which skips them).
 # ROWS="<pattern> ..." runs `check` and `golden` on the rows whose name (`<patch>-<mode>`) matches one of the
 # space-separated shell patterns (`*`, `?`, `[...]`, or make's `%` for `*`): `make check ROWS='p301*'`,
@@ -83,13 +83,13 @@ $(foreach v,CASES_DIR PATCHES_DIR DEVIATIONS CHECKS_DIR ROOT_DIR,$(if $(filter /
     an absolute path (the rules run in the build folder))))
 
 COVERAGE_TARGET ?= 80
-# Pd's source for coverage-behaviour: PD_SRC; else harness/pd_src.sh's cache when PDLANG_PD_SRC is set; else
+# Pd's source for coverage-behaviour: PD_SRC; else tests/tools/pd_src.sh's cache when PDLANG_PD_SRC is set; else
 # $(SCRATCH_DIR)/pdsrc when it holds the tree (the path AGENTS.md section 6 fills on the host,
-# `PDLANG_PD_SRC=$SCRATCH_DIR/pdsrc sh harness/pd_src.sh`, and the one a container run can see: ci/container.sh
-# mounts the scratch dir, not the cache beside the reference store); else harness/pd_src.sh. Expanded only by
+# `PDLANG_PD_SRC=$SCRATCH_DIR/pdsrc sh tests/tools/pd_src.sh`, and the one a container run can see: ci/container.sh
+# mounts the scratch dir, not the cache beside the reference store); else tests/tools/pd_src.sh. Expanded only by
 # coverage-behaviour.
-PD_SRC ?= $(if $(PDLANG_PD_SRC),$(shell sh $(TESTS)/../harness/pd_src.sh 2>/dev/null),$(if \
-    $(wildcard $(SCRATCH_DIR)/pdsrc/src/m_pd.h),$(SCRATCH_DIR)/pdsrc,$(shell sh $(TESTS)/../harness/pd_src.sh 2>/dev/null)))
+PD_SRC ?= $(if $(PDLANG_PD_SRC),$(shell sh $(TESTS)/../tests/tools/pd_src.sh 2>/dev/null),$(if \
+    $(wildcard $(SCRATCH_DIR)/pdsrc/src/m_pd.h),$(SCRATCH_DIR)/pdsrc,$(shell sh $(TESTS)/../tests/tools/pd_src.sh 2>/dev/null)))
 LLVM_BIN ?= /opt/llvm/bin
 COV := $(BUILD)/cov
 
@@ -143,7 +143,7 @@ coverage:
 coverage-behaviour:
 	@test -n "$(PD_SRC)" || { echo "coverage: set PD_SRC=<Pd 0.56-5 source tree>"; exit 2; }
 	@python3 $(TESTS)/tools/coverage.py behaviour --target $(COVERAGE_TARGET) \
-	    --tsv $(TESTS)/../harness/forms/vanilla-0.56-5.tsv --scope $(TESTS)/../docs/VANILLA-SCOPE.md \
+	    --tsv $(TESTS)/../crates/pdlang-front/data/vanilla-0.56-5.tsv --scope $(TESTS)/../docs/VANILLA-SCOPE.md \
 	    --pd-src $(PD_SRC) --patches $(PATCHES_DIR) $(sort $(wildcard $(CASES_DIR)/*.mk))
 
 # An instrumented pdlang in its own target dir; every row compiled again with it in $(COV)/run (a fresh

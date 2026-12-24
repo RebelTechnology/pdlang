@@ -2,11 +2,11 @@
 
 Every claim below is either a file:line quote from mainline
 hvcc (`../owl-hvcc-migration/upstream/hvcc/`, paths relative to `hvcc/generators/ir2c/` unless stated) or a
-number measured by `harness/control_vectors.py`. "S/T/V/X" are the inventory classes defined in `harness/control_vectors.py`.
+number measured by `tests/tools/control_vectors.py`. "S/T/V/X" are the inventory classes defined in `tests/tools/control_vectors.py`.
 
 ## 0. What the oracle measured (hvcc side only)
 
-`harness/control_vectors.py` (run by hand; the `ci/run.sh ctlvec` tier that ran it is deleted, its vectors the
+`tests/tools/control_vectors.py` (run by hand; the `ci/run.sh ctlvec` tier that ran it is deleted, its vectors the
 `-hvcc` rows of `tests/cases/ctlvec.mk`) runs every `self._test_control_patch*` call of hvcc's `tests/test_control.py` (108 calls,
 108 methods) the way `tests/framework/base_control.py` + `base_test.py` do: `hvcc.compile_dataflow`, the
 notification rules of `_run_hvcc`, the template main `tests/src/test_control.c` (48000 Hz, `BLOCK_SIZE 1024`,
@@ -71,9 +71,9 @@ void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples,
   link-time import, so it exists before init; no setter needed and `pdlang_init(ctx, sr)` keeps its signature)
   and from `pdlang_process` for a dispatch at sample `ts`, in exactly hvcc's dispatch order (§2).
 - ABI: additive — a patch without `print` has no import and byte-identical IR.
-- The oracle shim (new `harness/pdlang_print_shim.c`) implements the hook with hvcc's exact text:
+- The oracle shim (new `tests/tools/pdlang_print_shim.c`) implements the hook with hvcc's exact text:
   `printf("[@ %.3f] %s: %s\n", (float)(1000.0*ts/sr), label, <atoms joined by ' ' with %g / %s / "bang">)`,
-  and `harness/control_vectors.py` grows a `--pdlang BIN` leg comparing pdlang's trace with the golden AND with
+  and `tests/tools/control_vectors.py` grows a `--pdlang BIN` leg comparing pdlang's trace with the golden AND with
   hvcc's `HV_SIMD_NONE` stdout (both line-exact; the trace is text, so the SNR oracle does not apply — a
   print trace IS the observable, and hvcc's own framework compares it with `assertEqual`). Because both sides
   format with the SAME libc in the same shim/main, `%g` libc variance cancels; wasm (wasi-libc) and native
@@ -135,7 +135,7 @@ Characterised, not chased (this is hvcc-side and pdlang does not reproduce it):
 
 ## 3. Verdict for class S: the static schedule extends; no queue needed
 
-Inventory (`harness/control_vectors.py`'s INVENTORY): S = 50, T = 4, V = 5, X = 49 strictly by the class definitions. 39
+Inventory (`tests/tools/control_vectors.py`'s INVENTORY): S = 50, T = 4, V = 5, X = 49 strictly by the class definitions. 39
 of the 49 X rows are X only because of a GUI object (mostly a `bng` used as a click button between `loadbang` and
 the test chain); hvcc lowers every GUI object as a `libs/pd` abstraction over plain message objects
 (`libs/pd/bng.pd` etc.), so with GUI objects treated as message objects: **S = 75, T = 6, V = 13, X = 14**.
@@ -615,7 +615,7 @@ refused; it is measured for twenty-two, which are lifted:
   used as Pd's x_list.c does (`list append 7` / `list prepend 1 2` start with that stored list, `list split 2` with that point, and
   `[list 9]` is Pd's `list_new`: `list append 9`), where hvcc's libs/pd/list.pd drops them (hvcc mode keeps both expand.rs refusals
   of an argument); without arguments the three modes lift the same forms (hvcc's `__list` has Pd's meaning there; rows p316b, c,
-  e, k, l, m and the hvcc-only p316t of `harness/corpus.txt`). `append` / `prepend` join the stored list after / before the input
+  e, k, l, m and the hvcc-only p316t of `tests/corpus/corpus.txt`). `append` / `prepend` join the stored list after / before the input
   and a right-inlet list replaces it without output; `split` sends a list of at least N atoms as its tail by outlet 1, then its head
   by outlet 0, and a shorter one whole by outlet 2, its right inlet setting N; `trim` passes a float list unchanged; `length` counts
   the atoms. Two things differ from hvcc and are Pd's in the pd modes for a lifted `list` (and one with creation arguments): a bang
@@ -1470,7 +1470,7 @@ toggles on a bang (src/g_toggle.c `toggle_float` / `toggle_bang`; hvcc's tgl.pd 
 host sends floats and bangs): with no incoming connection the box never outputs, the pd modes make it a comment and hvcc
 mode builds a `symbolatom` as pd2hv does, each with the `host-symbol-receive` warning. Rows:
 `tests/patches/vanobj/p310*` (vs libpd, `tests/cases/vanobj.mk`, host events `tests/patches/vanobj/<row>.events`); vs hvcc through
-`harness/param_vectors.py`, with hand-checked goldens kept outside this repository: a manual run
+`tests/tools/param_vectors.py`, with hand-checked goldens kept outside this repository: a manual run
 copies a row's `.pd` and its `<row>.golden.txt` into one dir, with the row's events as `<row>.events.txt` in
 param_vectors' form (`send NAME 0 v` before the `process 512` of the host block each event's frame starts).
 
@@ -1580,10 +1580,10 @@ pdlang's rule:
   the queue only for it now takes the static schedule. A `--host-receive` name no receive uses warns `unused-host-receive`
   (`compile.rs`). `compile::Request::host_receives` is `None` (every receive exposed) for the library and with
   `--host-receive-all`. The harness chooses per runner: the rows compared with hvcc (hvcc exposes every receive), the probes
-  under `harness/testdata/` (an idle `[r pin]` that keeps one on the run-time queue) and every row whose host events address
+  under `tests/corpus/` (an idle `[r pin]` that keeps one on the run-time queue) and every row whose host events address
   plain receives (the `.events.txt` and plib's generated events) pass `--host-receive-all`, as do the irdiff's render kinds
-  (its driver kinds take the public rule); a real patch with no host message (FascinationMachine in `harness/fmpd.py`, a
-  corpus row outside `harness/testdata/` in `harness/pdref.py`) takes the default. FascinationMachine I-V's pd-mode renders
+  (its driver kinds take the public rule); a real patch with no host message (FascinationMachine in `tests/tools/fmpd.py`, a
+  corpus row outside `tests/corpus/` in `tests/tools/pdref.py`) takes the default. FascinationMachine I-V's pd-mode renders
   are the same samples either way.
 
   The result codes are those of "Host message input" in STATE-ABI.md. A name with no receiver at all returns 1, as hvcc's
@@ -1678,7 +1678,7 @@ Quotes (file:line, verbatim): `crates/pdlang-codegen/testdata/midiin/hvcc_quotes
 `crates/pdlang-control/src/control/` (`MIDI_IN_CLASSES`, `MIDI_IN_RECEIVERS`, `LIB_NOTEIN` ... `LIB_MIDIREALTIMEIN`, `lib_template_opts`,
 `midi_decoupled`, `build_queue`'s host targets, `QTarget::host`, `QE::Floor` / `QE::Ceil`, QSim's `__pack`, `QMachine::host_send`,
 `QueuePlan::run_host`), `crates/pdlang-codegen/src/lower/` (`build_queue_push` = `pdlang_q_push`, `host_index_table`, the exported `pdlang_send`,
-`QLayout::hcnt`). ABI: `docs/STATE-ABI.md` "Host message input". Driver: `harness/midi_vectors.py`.
+`QLayout::hcnt`). ABI: `docs/STATE-ABI.md` "Host message input". Driver: `tests/tools/midi_vectors.py`.
 
 **What hvcc's test does** [D1]-[D6]. `test_midi.cpp` reads `test_midi.mid` and, for every event of track 0 in file order,
 calls `sendMessageToReceiverV(<hash>, 0, ...)` (note on/off -> NOTEIN `(pitch, velocity or 0, ch)`, 0xA0 -> POLYTOUCHIN
@@ -1705,7 +1705,7 @@ sections 2 and 3). `pdlang_send` queues such a node for the name's type-4 descri
 a delay's (any number may arrive), so a host body that schedules on a delay without clearing it first is refused as before.
 Every patch without a MIDI input object keeps its path, IR and bytes; a host-less `r` elsewhere keeps section 20's rule.
 
-**Measured.** The event list `harness/midi_test_events.txt` (164 sends + `process
+**Measured.** The event list `crates/pdlang-codegen/testdata/midiin/midi_test_events.txt` (164 sends + `process
 1024`) is extracted by compiling test_midi.cpp VERBATIM against a stub Heavy API, over the .mid that create_test_midi.cpp
 writes (midifile @ 78a85f5: hvcc's checkout lacks the submodule). hvcc's C + test_midi.cpp verbatim (hvT) == hvcc's C +
 `midi_hv_main.c` fed the list (hvN) on all 14. 13 vectors MATCH all 7 columns + ARM; test_midiin: hvN = hvE = pdlang = empty, golden 465 lines (oracle-blocked). Probes p54a (two notein),
@@ -1725,12 +1725,12 @@ Quotes (file:line, verbatim): `crates/pdlang-codegen/testdata/midiout/hvcc_quote
 diff of test_midi.cpp's and test_midi_out.cpp's `main`). Code: `crates/pdlang-control/src/control/` (`MIDI_OUT_CLASSES`,
 `MIDI_OUT_SENDS`, `LIB_NOTEOUT` ... `LIB_POLYTOUCHOUT`, `host_send_of`, `QStmt::HostSend`, `QueuePlan::has_host_send`,
 QSim's `s` branch, `MIDIOUT_REFUSAL`, `MIDI_OUT_SIGNAL_REFUSAL`, `HOST_SEND_SHAPE_REFUSAL`), `crates/pdlang-codegen/src/lower/` (the
-`HostSend` codegen = the `pdlang_host_send` call). ABI: `docs/STATE-ABI.md` "Host output". Driver: `harness/midi_vectors.py
---midi-out`, `harness/midi_out_hv_main.c`, `harness/pdlang_midi_shim.c`.
+`HostSend` codegen = the `pdlang_host_send` call). ABI: `docs/STATE-ABI.md` "Host output". Driver: `tests/tools/midi_vectors.py
+--midi-out`, `tests/tools/midi_out_hv_main.c`, `tests/tools/pdlang_midi_shim.c`.
 
 **What hvcc's test does** [D1]-[D5]. `tests/test_midi_out.py` has 14 methods over `tests/pd/midi_out/*.pd` (test_midiout
 @SkipTest, no golden). Its runner `test_midi_out.cpp` has test_midi.cpp's `main` with ONE changed line: it sets a SEND hook
-instead of a print hook (the two runners' `main` diffed), so the input events are section 22's committed list (`harness/midi_test_events.txt`).
+instead of a print hook (the two runners' `main` diffed), so the input events are section 22's committed list (`crates/pdlang-codegen/testdata/midiin/midi_test_events.txt`).
 The hook switches on the send hash and prints fixed float indices with `%.0f` and the message ts in ms with `%.3f`.
 
 **hvcc's semantics.** Each output object is its libs/pd abstraction [L1]-[L6]: `unpack` of the left inlet (a lone float
@@ -1890,7 +1890,7 @@ probes (an extern receive, an extern send): `hvcc_gen_C.txt` (made by running hv
 `qbus_name`, the routing in `build_on_stack`, `build_queue`'s host targets / `param_send`, QSim's `s` branch,
 PARAM_SIGNAL_REFUSAL / PARAM_SHAPE_REFUSAL / PARAM_SEND_SHAPE_REFUSAL), `crates/pdlang-codegen/src/lower/` (`build_param_info` =
 `pdlang_param_info`), `crates/pdlang-driver/src/lib.rs` (`pdlang dev param-info`). ABI: `docs/STATE-ABI.md` "Host parameters". Oracle:
-`harness/param_vectors.py`, `harness/param_hv_main.c`, `harness/pdlang_param_shim.c`.
+`tests/tools/param_vectors.py`, `tests/tools/param_hv_main.c`, `tests/tools/pdlang_param_shim.c`.
 
 **hvcc's semantics** (quoted). pd2hv decides the extern per object ([P1] [P3] [P5]: the attribute walk, the range ERROR,
 `replace_owl`, the `@raw` numbers and keys, default = (max - min) / 2, no range check on `@raw`); hv2ir REMOVES a receive with
@@ -2496,7 +2496,7 @@ Quotes `crates/pdlang-codegen/testdata/fm7/hvcc_quotes.txt` (the quotes checked 
    (p53c measured = hvcc), the same with or without the symbol skip. delwrite~ / tab*~ control messages are not
    lowered. Of the 18 delay forms del18 and the other 15 control rows PASS; del14 /
    del15 are refused.
-3. **FascinationMachine gated.** `ci/run.sh full` ends with `fm_gate_run`, which runs `harness/fm_report.py --top P
+3. **FascinationMachine gated.** `ci/run.sh full` ends with `fm_gate_run`, which runs `tests/tools/fm_report.py --top P
    --gate P --events-dir E` for each patch P of `FM_GATE_PATCHES` with its events folder E from `FM_GATE_ROWS`
    (`ci/run.sh`) and exits 1 unless every line is `PARITY MATCH`.
 5. **`s~` / `r~` inside a signal sub-patch** ([R1]-[R13]). Measured first: hvcc's own C for V reads the birds
@@ -4974,7 +4974,7 @@ cap, `poly 2 1` stealing, `poly 2 0` full, the same pitch twice and an off takin
 `stop`, `clear`, `steal` mid-stream, bare `poly`, a list `x v`, the right inlet's velocity (fraction, negative), a
 truncated count and a third creation argument, a fan-out of each outlet, and `makenote` into a stealing `poly`.
 `poly_tests.rs` also runs 60-message random streams on 1, 3, 5, 7 and 16 voices against a model of `poly_float` written
-from the source above. The 16 `ppoly270_*_x` rows, run through `harness/plibpd.py`: 14 are line-exact vs Pd
+from the source above. The 16 `ppoly270_*_x` rows, run through `tests/tools/plibpd.py`: 14 are line-exact vs Pd
 in both pd modes, `poly 64` is refused by name (the cap), the host-fed row prints Pd's lines at other host times.
 Against hvcc, Pd's traces differ on five of the 16 rows, from two causes recorded in `docs/DESIGN-compat.md` (hvcc mode
 keeps hvcc's behaviour): `stop` stamps each flushed voice with a new serial in Pd and, as measured, not in hvcc, and
@@ -5249,7 +5249,7 @@ and line-exact vs libpd in both pd modes; the base refuses all ten. Unit tests: 
 clickstrings1 now gets past both blockers in both pd modes (`dev queue-diag --all`: `queue: OK`); its first rows are
 `tabwrite~` (node 112): "under -fcompat=libpd or pdlang, a patch with a delay line inside a signal sub-patch AND a signal
 object that writes a table is not lowered", then `tabwrite~` (object 9 of `pd pvoclooprandom`) and two `tabsend~` of
-`pd pddocpvoc`, after which it compiles (`harness/blockers.py`). The other nine corpus patches' rows are unchanged.
+`pd pddocpvoc`; with those boxes removed it compiles. The other nine corpus patches' rows are unchanged.
 Release irdiffs vs the base (default rows, `--base-tree`): libpd and pdlang (`--allow-lift`) `differing-outside-new=0`
 (`lifted=0`; the 40 differing comparisons are the ten new rows); hvcc `differing-outside-new=2`, both the one row
 `p332j_sel_right_before` (`mul`, `ctx`), whose `.ll` differ only in LLVM's run-to-run local value numbering (no diff
@@ -5287,7 +5287,7 @@ re-entry, 10 lines where Pd prints 7), refuses two (`c_k1000`, `i_k4096`: the re
 (`--allow-lift`) each `new-rows=10 differing-new=28 lifted=4 differing-outside-new=32`: the hvcc forms and ctllist
 rows whose static schedule holds an `until` and whose output moves — `f84_un03` / `un04` / `un06` and
 `l6_until_count_error_pack_symbols` (a count below 1: no error print), `f84_un07` / `un13` (a bang never stopped) and
-`un08` (`3 9`) / `un09` (`symbol foo`), now refused, and `f84_un15` (a counter of 1000, lifted). By `harness/plibpd.py` vs libpd, the four that compile on
+`un08` (`3 9`) / `un09` (`symbol foo`), now refused, and `f84_un15` (a counter of 1000, lifted). By `tests/tools/plibpd.py` vs libpd, the four that compile on
 both sides go from `differs` (hvcc's error print) to line-exact, `f84_un15` from refused to line-exact, and
 `un08` / `un09` from `differs` (Pd posts an inlet error / "no method") to refused. The other 18 rows
 with an `until` (three of them new) are identical (the same folded prints).
@@ -5477,8 +5477,8 @@ into an `unsigned int`. gcc x86-64 converts it through a 64-bit `cvttss2si` and 
    loadbang schedule"), so it builds on the queue too.
 4. **What is left.** A symbol into a value object keeps `QUEUE_VALUE_REFUSAL`. hvcc mode is unchanged: its `random`
    is hvcc's `__random`, whose run-time seed is still refused. The corpus patch qtfm1 (13 `[seed $1(` boxes fed by an
-   nbx-loaded `[f]`, into `random 128` sequencers) stopped at this refusal only; with it lifted, `harness/blockers.py
-   --queue` finds no refusal in either pd mode (`queue: OK`; the one `bang~ -> t` coupling stays), and the compile of
+   nbx-loaded `[f]`, into `random 128` sequencers) stopped at this refusal only; with it lifted, `dev
+   queue-diag --all` finds no refusal in either pd mode (`queue: OK`; the one `bang~ -> t` coupling stays), and the compile of
    the unedited patch grows in the codegen's signal lowering until an 8 GB address-space cap aborts it (exit -6 with no
    error line, 40-50 s): that growth is the lowering's, not the queue's.
 
@@ -5810,8 +5810,8 @@ built as a `QStmt::Loop` whose count is a constant the patch states, refused by 
 
 ### 100.2 The shapes as probes, and what Pd does
 
-Each shape is a hand-written probe (a spec written out by `harness/mkprobe.py`, its host events generated by a
-script), rendered by `harness/plibpd.py --rows` in both pd modes (Pd's print trace, and pdlang's where it built)
+Each shape is a hand-written probe (a spec written out by `tests/tools/mkprobe.py`, its host events generated by a
+script), rendered by `tests/tools/plibpd.py --rows` in both pd modes (Pd's print trace, and pdlang's where it built)
 and compiled in every mode. Rows with the same result in libpd and pdlang mode are one line.
 
 | Probe | Shape | Pd 0.56-5 (libpd) | libpd / pdlang mode | hvcc mode |
@@ -5927,7 +5927,7 @@ S4. Each is one change of its own; the rows are a new `tests/patches/msgloop/` f
   walks it. Unit tests `control/bounds_slot_tests.rs`. The family `tests/cases/msgloop.mk` (`msgloop-poly`,
   `msgloop-polyline`, `msgloop-polybare`: the probes `pmsgloop_poly` / `_polyline` / `_polybare` with
   `[r .. @hv_param]` receives) is exact with its trace line-exact in every mode, the `-hvcc` rows vs hvcc's own C.
-  FmDronePoly builds in hvcc mode (`harness/blockers.py --queue`: `stop: compiles`, `queue: OK`) and matches hvcc
+  FmDronePoly builds in hvcc mode (`dev queue-diag --all`: `queue: OK`) and matches hvcc
   (`ci/run.sh plib`: MATCH, aN=inf, aW=inf); it is a plib gate patch with its inexact patch-level limits.
 - **S2 `loopcells`: the timing rules over a loop that writes cells. Built.** `bounds::loop_writes` lists, per
   outermost `QStmt::Loop`, the cells its body writes (E above) and marks a body with a timed statement (`Sched`,
@@ -5957,7 +5957,7 @@ S4. Each is one change of its own; the rows are a new `tests/patches/msgloop/` f
   `[f]`, refused naming `f` and `pipe` when it does) and `control/qloop_real_tests.rs`. Rows
   `msgloop-until8-libpd` / `-pdlang` (`pmsgloop_until8`, `[r rd @hv_param 0 7 0]`): exact, trace line-exact vs
   libpd; its `[pipe 35]` keeps the capped pool it has without the loop (`[r ck]` restarts the metro, so no rule
-  bounds it). PolySequer builds in both pd modes and renders vs libpd (`harness/plibpd.py`: silent on both sides
+  bounds it). PolySequer builds in both pd modes and renders vs libpd (`tests/tools/plibpd.py`: silent on both sides
   under the library's events, trace 5 / 5 line-exact).
 - **S3 `selrange`: the interval fold. Built.** `control/qrange.rs` (module doc). The sets are not state the
   simulator updates: a question about a value (`qrange::ask`) is answered from the statements already generated on
@@ -5979,7 +5979,7 @@ S4. Each is one change of its own; the rows are a new `tests/patches/msgloop/` f
   and procs are shared as before wherever no fold differs. Unit tests `control/qrange_tests.rs`. The family
   `tests/cases/msgfold.mk` (`msgfold-chip`, the probe `pmsgloop_chip` with an `[r go @hv_param]` receive) is exact
   with its trace line-exact in every mode (`-hvcc` vs hvcc's own C). ChiptuneGroovebox_v2 builds in both pd modes
-  and matches libpd (`harness/plibpd.py`: 160.85 dB, trace 729 / 729 line-exact); hvcc mode stops before, at
+  and matches libpd (`tests/tools/plibpd.py`: 160.85 dB, trace 729 / 729 line-exact); hvcc mode stops before, at
   `tabwrite~` with a delay line in a signal sub-patch, and `adc~`. Elsewhere in the irdiff rows the fold changes
   only FascinationMachineI's code in the pd modes: `[int]`'s sign test (`libs/pd/int.pd`'s `[> 0]`) in
   `pingpong2vd~`, fed 1 .. 8 by `[mod 8]` -> `[+ 1]`, always takes its `floor` branch (`fmpd-gate`: inf).
@@ -6010,7 +6010,7 @@ S4. Each is one change of its own; the rows are a new `tests/patches/msgloop/` f
   pd modes (a `pipe` in the redraw loop keeps its refusal there). Rows `msgloop-karl`, `msgloop-karlk`,
   `msgloop-tgl`, `msgloop-ureent` (`-libpd` / `-pdlang`, 100.2's probes with `@hv_param` receives; Karl's limit
   through a `[t f]`, as a host receive into a one-argument `sel`'s right inlet takes any message): exact, trace
-  line-exact vs libpd. Karl (`laserdave-karl.pd`) builds in both pd modes and matches libpd (`harness/plibpd.py`:
+  line-exact vs libpd. Karl (`laserdave-karl.pd`) builds in both pd modes and matches libpd (`tests/tools/plibpd.py`:
   inf dB, audible, trace 0 / 0); Randelope builds and renders silent on both sides under no events, trace 12 / 12
   line-exact. The thumbv7em frame: 100.3's "Native stack".
 - **S4h `hvloop`: the same in hvcc mode. Built.** hvcc mode expands the loops' boxes into hvcc's own abstractions
@@ -6093,7 +6093,7 @@ S4. Each is one change of its own; the rows are a new `tests/patches/msgloop/` f
   to a run-time name or is a GUI), with 100.5's text; hvcc mode is unchanged. A patch whose queue refusal leaves its
   host receive inert says so in `-Wunsent-receive` (`plan.rs` `unsent_queue_refuses`; a patch with no other control,
   as `msgloop-unstop`, gets a plan holding only that warning). The driver's `message-loop` code holds the new texts
-  (`codes.rs`). `harness/blockers.py --queue --bin "<pdlang> --host-receive-all"` shows the until's and the pipe's
+  (`codes.rs`). `dev queue-diag --all --host-receive-all` shows the until's and the pipe's
   texts on the two probes in the pd modes (hvcc mode: an internal error); the five library patches
   compile in every mode as at the base. Unit tests `control/qsize_causes_tests.rs` (each text on a shape that reaches
   it, a scan of every loop text for `node `, `analysis`, `.rs`, `@hv`, the unstopped `until` refused in the pd modes
@@ -6225,7 +6225,7 @@ complexoscV2/buchla_sweep_u.pd: `[loadbang] -> [delay 10] -> [; waveform1 normal
    run-time `tabwrite` then two `normalize`s with a read after each, and the host floats 0.5, 2, 0, -3 as the factor
    of a `;` part (`garrrt_host`) and of an `[s tq]` relay (`garrrt_relay`), a read after each, `exact` + `trace` vs
    libpd in both pd modes.
-   buchla_sweep_u.pd compiles in both pd modes and renders inf dB, its trace line-exact, vs libpd (`harness/plibpd.py`).
+   buchla_sweep_u.pd compiles in both pd modes and renders inf dB, its trace line-exact, vs libpd (`tests/tools/plibpd.py`).
 
 ## 103. `list store`, `list split`'s point and a `list` fed back, libpd / pdlang mode, static loadbang schedule
 
@@ -6458,7 +6458,7 @@ its words: the texts below carry the same words.
 printed, with one box the static schedule refuses: an unfed `tgl` (user input only: it never sends in a headless Pd)
 wired into the value box, or a loadbang bang into a `tgl`. Each is valid in Pd (no error post in `pd.trace.txt`
 unless named), built under the public driver's receive rule (the `.default-receive` marker), rendered by
-`harness/plibpd.py` in libpd and pdlang mode, the same result in both:
+`tests/tools/plibpd.py` in libpd and pdlang mode, the same result in both:
 
 | shapes | audio | trace |
 |---|---|---|
@@ -6560,7 +6560,7 @@ trigger 28 unit tests fail, in `simflow_tests.rs`, `simlist_tests.rs`, `simpack_
 and `driver/diag/queue_cause_tests.rs`; most pin the message-level refusals the rule keeps, the rest
 (`loadfix_tests.rs`, `devroute_tests.rs`, `queue_cause_tests.rs`, `pduntil_static_tests.rs`) are read against the
 rule. `git grep` of the texts lists the docs and `tests/cases/*.mk` rows that name them (`atomtype.mk`, `fbat.mk`,
-`jtop.mk`, `vanilla.mk`, `msgtype.mk`), `harness/forms/vanilla-0.56-5.tsv` and `tests/deviations.tsv`.
+`jtop.mk`, `vanilla.mk`, `msgtype.mk`), `crates/pdlang-front/data/vanilla-0.56-5.tsv` and `tests/deviations.tsv`.
 
 **As built.** `ControlPlan::queue_fallback` is the rule above with the `sig~` posts' shape test; the texts are
 `msg.rs`'s `STATIC_*` constants (`STATIC_CLASS_REFUSALS`, re-exported from `control::warn`), seven of which the

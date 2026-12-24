@@ -2,7 +2,7 @@
 # (of the line range named, where one is), but externals/src/pd/fft.c: Pd's FFT prologue rewritten over the runtime's tables,
 # and externals/src/pd/bonk~.c: Pd's file with the lines its line names removed (so each box makes its own filter bank).
 # externals/src/pd/bonk~_nofile.c, which builds bonk~.c without the file system, is pdlang's own source, not vendored.
-# Pd 0.56-5 is pure-data at f009fd8d7b537e209e09898d487fdf1bf547da2b (harness/pd_src.sh).
+# Pd 0.56-5 is pure-data at f009fd8d7b537e209e09898d487fdf1bf547da2b (tests/tools/pd_src.sh).
 # The compliance test suite's vendored test patches (hvcc's, GPL-3.0) have their lines in tests/PROVENANCE.
 externals/include/m_pd.h | src/m_pd.h | f009fd8d | 9c44369dcee604c929757d34765053fd8742a54815dade596c0485d0ea2685f3 | Standard Improved BSD (externals/licenses/PD-LICENSE.txt)
 externals/src/pd/lrshift~.c | extra/lrshift~/lrshift~.c | f009fd8d | 4e654d5537cb3bb94079d73b9119930baec42e55425fa795a9f4d4e00a3c2cb0 | Standard Improved BSD (externals/licenses/PD-LICENSE.txt)

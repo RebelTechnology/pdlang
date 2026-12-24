@@ -2,8 +2,9 @@
 
 > What pdlang must reproduce numerically to SNR-cluster with hvcc on
 > `test-osc.pd`. Every claim cites the hvcc-generated C for that patch. Generated
-> under `$SCRATCH_DIR/pdlang_harness/build0/c/` by re-running the harness
-> (`hvcc.compile_dataflow(test-osc.pd)`); re-generate if scratch was reclaimed.
+> in the scratch folder (`build0/c/` of the harness's work folder) by running
+> `tests/tools/harness.py` (`hvcc.compile_dataflow(test-osc.pd)`); re-generate if
+> scratch was reclaimed.
 >
 > **Headline finding: hvcc's `osc~` is NOT a wavetable.** It is an *integer-phase
 > phasor* + a *5th-order polynomial sine approximation* evaluated inline in the
@@ -113,7 +114,7 @@ exact multiply order.
 
 ## 3. Output geometry (what the renderer must write)
 
-Driver: `harness/render_driver.c` calls `hv_processInline(ctx, NULL, out, blockSize)`
+Driver: `tests/tools/render_driver.c` calls `hv_processInline(ctx, NULL, out, blockSize)`
 per block and `fwrite`s `nOut * blockSize` floats per block, **channel-major
 (non-interleaved)**: `[ch0 block][ch1 block]` per block (see `processInline` in
 `Heavy_heavy.cpp`: `bOut[0]=outputBuffers+0*n4`, `bOut[1]=outputBuffers+1*n4`).

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # ci/probe.sh <rows-file | patch.pd>... [-- sweep.py args...]
-# Build pdlang (debug, inside the pinned container) and run harness/sweep.py on
+# Build pdlang (debug, inside the pinned container) and run tests/tools/sweep.py on
 # just these rows: pdlang vs hvcc, native + wasm, N=1 / emcc N=1 (the reference
-# store makes repeat runs fast). A rows file uses harness/corpus.txt's line
+# store makes repeat runs fast). A rows file uses tests/corpus/corpus.txt's line
 # format; a .pd argument becomes one row named after its stem.
 #   ci/probe.sh "$SCRATCH_DIR/mytask/rows.txt"
 #   ci/probe.sh my_probe.pd other.pd
@@ -31,7 +31,7 @@ log="$out/probe.log"
 bash ci/container.sh run bash -c '
   ulimit -c 0
   cargo build -q || exit 3
-  python3 harness/sweep.py --bin "$CARGO_TARGET_DIR/debug/pdlang" --corpus "$0" \
+  python3 tests/tools/sweep.py --bin "$CARGO_TARGET_DIR/debug/pdlang" --corpus "$0" \
     --n 1 --emcc-n 1 --jobs 4 --out "$1/sweep" "${@:2}"
 ' "$rows" "$out" ${extra[@]+"${extra[@]}"} > "$log" 2>&1
 rc=$?

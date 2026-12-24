@@ -1,12 +1,9 @@
 use super::*;
 use pdlang_front::ids::NodeId;
 
-const P70A: &str =
-    include_str!("../../../../harness/testdata/fm6/probes/p70a_two_snaps_sub_outlet_order.pd");
-const P70B: &str =
-    include_str!("../../../../harness/testdata/fm6/probes/p70b_nested_subs_outlet_order.pd");
-const P70C: &str =
-    include_str!("../../../../harness/testdata/fm6/probes/p70c_unconnected_outlet_leaf.pd");
+const P70A: &str = include_str!("../../testdata/fm6/probes/p70a_two_snaps_sub_outlet_order.pd");
+const P70B: &str = include_str!("../../testdata/fm6/probes/p70b_nested_subs_outlet_order.pd");
+const P70C: &str = include_str!("../../testdata/fm6/probes/p70c_unconnected_outlet_leaf.pd");
 
 fn parse(pd: &str) -> Patch {
     pdlang_front::pdtree::parse_patch_file("t.pd", pd).expect("parses")

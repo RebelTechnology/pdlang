@@ -8,10 +8,10 @@ Reference: libpd 0.16.1 / Pd 0.56-5 (pure-data `f009fd8d`, the pins of `docs/TOO
 (`line~`) are `docs/DESIGN-pd-ticks.md` section 1. `A` is Pd's logical time at the end of the last computed tick
 (`pd_systime` between ticks); `s` is a message's exact Pd time.
 
-Tooling: `harness/pd_render_driver.c` takes `--events FILE` (`<sample> float|bang <recv> ...`, `note`,
+Tooling: `tests/tools/pd_render_driver.c` takes `--events FILE` (`<sample> float|bang <recv> ...`, `note`,
 `ctl`) and `--host-block N`; the driver sends a host block's events before computing it. N a multiple of 64 calls
 `libpd_process_float(N / 64)` per block; any other N (OWL's 32 or 37) emulates a buffering libpd host that computes
-only the whole ticks a block still needs. `harness/pdref.py --pd-events FILE --pd-host-block N` passes them to the pd
+only the whole ticks a block still needs. `tests/tools/pdref.py --pd-events FILE --pd-host-block N` passes them to the pd
 render only. With either option the driver also prints Pd's logical time before each console line (`pd_time: ms=`).
 
 ## 1. The measured rule per path
@@ -100,8 +100,8 @@ Pd's logical time (above); (2) no path needs refusing in libpd mode: every host 
 
 ## 4. pdlang today (measured)
 
-Tooling: `harness/pdref.py --pd-events FILE [--pd-host-block N]` now gives pdlang the same events. pdlang is then
-rendered through the ctx ABI (`render-emit-ctx` + `harness/pdlang_param_shim.c`): per host block of N frames (default
+Tooling: `tests/tools/pdref.py --pd-events FILE [--pd-host-block N]` now gives pdlang the same events. pdlang is then
+rendered through the ctx ABI (`render-emit-ctx` + `tests/tools/pdlang_param_shim.c`): per host block of N frames (default
 64) one `pdlang_send_message(ctx, hash, 0, ...)` per event in the block, then `pdlang_process(ctx, out, n)`. MIDI goes
 to hvcc's receivers (`note` -> `__hv_notein` [pitch, vel, ch], `ctl` -> `__hv_ctlin` [val, cc, ch]). Without
 `--pd-events` the output is byte-identical to a render without events. The probes:

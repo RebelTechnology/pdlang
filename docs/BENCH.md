@@ -47,7 +47,7 @@ The patch set has 18 rows:
 
 - hvcc's `tests/pd/signal/test-osc.pd`.
 - All 10 of hvcc's `tests/pd/speed/*.pd`. None of them takes host input.
-- One `harness/corpus.txt` row per libpd-mode kernel: `phasor~` (`verbatim_test-wrap`), `osc~` (`d1_dac2`), `cos~` (`j2_cos_hip`), `noise~` (`verbatim_test-noise`), `delread~` (`p2_tiny`), a static-schedule `del` -> `sig~` (`r4_sig_bp_step`) and a run-time queue `metro` (`r50_07_tabread_in_queue`). The `metro` row is the only `metro` row in `corpus.txt`. Its metro drives a `tabread` -> `print`, not the audio.
+- One `tests/corpus/corpus.txt` row per libpd-mode kernel: `phasor~` (`verbatim_test-wrap`), `osc~` (`d1_dac2`), `cos~` (`j2_cos_hip`), `noise~` (`verbatim_test-noise`), `delread~` (`p2_tiny`), a static-schedule `del` -> `sig~` (`r4_sig_bp_step`) and a run-time queue `metro` (`r50_07_tabread_in_queue`). The `metro` row is the only `metro` row in `corpus.txt`. Its metro drives a `tabread` -> `print`, not the audio.
 
 ## No SLP vectoriser at `-O2` / `-O3`
 

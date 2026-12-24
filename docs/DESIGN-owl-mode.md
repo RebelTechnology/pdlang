@@ -40,7 +40,7 @@ libm's. Because the device's kernels are not libm, such a build is checked with 
 Every claim below is measured or cited; what is not known is marked **unknown**. The measurement's scripts and
 results are kept outside this repository.
 **OwlProgram** below is RebelTechnology/OwlProgram master b995f4c, read with `git show master:<path>`; the OWL patch
-library is `$PDLANG_PLIB_SRC` (70 patches with a source file, `harness/plib/main-files.txt`).
+library is `$PDLANG_PLIB_SRC` (70 patches with a source file, `tests/tools/plib/main-files.txt`).
 
 ## 2. The OWL's maths kernels
 
@@ -73,7 +73,7 @@ The tables: `fast_log_set_table` / `fast_pow_set_table` are called by OwlProgram
 which asks the firmware for its own tables (`SYSTEM_TABLE_LOG` "SLG", `SYSTEM_TABLE_POW` "SPW") and falls back to
 `FastLogTable.h` (precision 8) / `FastPowTable.h` (precision 6). **Unknown:** whether OpenWare v22.2.0 (the pedal's
 firmware) provides its own tables and at which precision; OpenWare is not on this host. DESIGN-compat.md "Inexact
-build flags" measures the six operator rows on both table sizes (`harness/inexact/owl_hostmath.c`).
+build flags" measures the six operator rows on both table sizes (`tests/tools/inexact/owl_hostmath.c`).
 
 Which library patches reach these kernels (counted in the C that OwlProgram master's hvcc fork generates for the library): 34 of 70
 reach at least one of sin / cos / exp / pow / log / sqrt (pow 26 patches, sqrt 20, cos 16, exp 9, log 8, sin 6); 53

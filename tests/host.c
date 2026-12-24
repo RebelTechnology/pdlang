@@ -290,7 +290,7 @@ static uint32_t f32_bits(float f) {
 }
 
 /* --info <file> (an -info golden's patch, tools/render.sh): the module's host-parameter descriptor,
- * every pdlang_param_info entry in the line format harness/pdlang_param_shim.c's `info` prints (floats as IEEE-754
+ * every pdlang_param_info entry in the line format tests/tools/pdlang_param_shim.c's `info` prints (floats as IEEE-754
  * bits), after a `# inputs <n>` line for a module with input channels; `# no host parameters` for none. */
 static int write_info(const char *path) {
   FILE *f = fopen(path, "w");

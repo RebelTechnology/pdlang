@@ -12,7 +12,7 @@ of the float boxes and the `msg` click), G3b (the `bng`, the old dials, a GUI wi
 built. The host's contract is docs/STATE-ABI.md "Host GUI table" and "Host GUI input and display"; a walk-through,
 docs/USER-GUIDE.md "An editor host"; what the build does less than Pd, docs/DESIGN-compat.md "Host GUI boxes".
 
-Every Pd behaviour below is cited as `src/<file>.c:<line>` of Pd 0.56-5 at f009fd8d (`sh harness/pd_src.sh`). The
+Every Pd behaviour below is cited as `src/<file>.c:<line>` of Pd 0.56-5 at f009fd8d (`sh tests/tools/pd_src.sh`). The
 oracle mechanism of section 5 was probed in libpd in the CI image (the driver `probe_gui.c`, compiled against a copy of
 Pd's `g_all_guis.h`, and its patch `phg_probe.pd`). Size numbers are estimates from docs/OWL-PROFILING.md section 26
 (ABI 2's static measurements), not measurements of this mode: the steps of section 6 measure their own.

@@ -1,0 +1,6 @@
+# tests/tools/test_inexact.py's limits fixture (tolerance.py's format: kernel, ser_min_db, max_abs, max_rel,
+# max_cents, spec_max_db; tab-separated, `-` = not checked)
+kernel	ser_min_db	max_abs	max_rel	max_cents	spec_max_db
+tight	100	1e-6	1e-6	0.01	0.001
+loose	50	0.01	0.01	10	1
+cents-only	-	-	-	2	-

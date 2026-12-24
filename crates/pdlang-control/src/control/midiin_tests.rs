@@ -31,7 +31,7 @@ fn err(pd: &str) -> String {
         .expect_err("refused")
         .into_text()
 }
-/// An event list (harness/midi_test_events.txt format).
+/// An event list (crates/pdlang-codegen/testdata/midiin/midi_test_events.txt format).
 pub(crate) fn events(text: &str) -> Vec<HostEvent> {
     let mut v = Vec::new();
     for l in text.lines() {
@@ -100,7 +100,7 @@ fn midi_receiver_hashes_are_hvccs() {
 #[test]
 fn reference_matches_notein_ctlin_goldens() {
     let ev = std::fs::read_to_string(format!(
-        "{}/harness/midi_test_events.txt",
+        "{}/crates/pdlang-codegen/testdata/midiin/midi_test_events.txt",
         concat!(env!("CARGO_MANIFEST_DIR"), "/../..")
     ))
     .unwrap();

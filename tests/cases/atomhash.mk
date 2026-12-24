@@ -3,7 +3,7 @@
 # loses it and nothing else; any other field has each `#`, how Pd before 0.52 saved a `$`, bashed to `$`), then binds
 # its receive name and sends to its send name through `canvas_realizedollar`, so `$0` is the canvas's (a sub-patch's
 # its owner's) and `$N` the abstraction instance's argument N. Each patch drives a `dac~` from an `osc~`; each row
-# checks the audio and the print trace. Each patch is committed, harness/mkprobe.py's from a spec kept outside this
+# checks the audio and the print trace. Each patch is committed, tests/tools/mkprobe.py's from a spec kept outside this
 # repository.
 
 # A floatatom whose send field is `#0-fx`, fed [3( at load: it sends 3 to [r $0-fx] (`viasend: 3`).

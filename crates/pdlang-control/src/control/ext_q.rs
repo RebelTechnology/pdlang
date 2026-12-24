@@ -3375,7 +3375,7 @@ mod unit_call_tests {
         DONE.call_once(|| {
             let fx = concat!(
                 env!("CARGO_MANIFEST_DIR"),
-                "/../../harness/testdata/extpath/fixtures/pfxctor~.desc"
+                "/testdata/extpath/fixtures/pfxctor~.desc"
             );
             let text = std::fs::read_to_string(fx)
                 .expect("the fixture")

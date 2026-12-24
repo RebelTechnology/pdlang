@@ -1,0 +1,15 @@
+class              loop~
+setup              loop_tilde_setup
+library            byo loop~.c  sha256 6b753a2be9e01f77f178f2e2826620ce1f40691adb718179db08879c13b6e0bf  licence unknown
+pd                 0.56-5 f009fd8d  extrt 1
+creation           (none)
+inlets             s s
+outlets            s s
+methods            bang dsp(!) set(F)
+size               80
+heap_ctor          const 0
+heap_msg           0
+clocks             0
+alloc_in_perform   no
+emits_from_perform no
+variadic           none

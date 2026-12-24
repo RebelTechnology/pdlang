@@ -2379,8 +2379,8 @@ pub(super) fn pd_acoustic_k_f32(bits: u64) -> f32 {
 /// - powtodb~ / rmstodb~: `x <= 0` -> 0; else `r = 100 + K * logf(x)`, `r > 0 ? r : 0`.
 /// - dbtopow~ / dbtorms~: `x <= 0` -> 0; else `expf(K * ((x < M ? x : M) - 100))` (M = 870 / 485).
 ///
-/// These are `harness/inexact/kernel_err.c`'s `single` case (docs/DESIGN-inexact.md section 3), whose
-/// worst errors set the `single:` limits of `harness/inexact/limits.tsv`.
+/// These are `tests/tools/inexact/kernel_err.c`'s `single` case (docs/DESIGN-inexact.md section 3), whose
+/// worst errors set the `single:` limits of `tests/tools/inexact/limits.tsv`.
 pub(super) fn pd_acoustic_single_f32<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,

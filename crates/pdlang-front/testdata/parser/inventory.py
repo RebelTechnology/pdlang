@@ -12,7 +12,7 @@ Read-only over its inputs. Writes into --out (default: the directory of this scr
 
 The file sets:
   hvcc-tests       <hvcc>/tests/pd/**/*.pd
-  corpus           every patch harness/corpus.txt references (incl. `=>` variants and
+  corpus           every patch tests/corpus/corpus.txt references (incl. `=>` variants and
                    the @anchors strings, extracted with sweep.py's own extractor)
   corpus-errors    the same for the error corpus `corpus-errors.txt` beside corpus.txt
   corpus-negative  the same for the negative corpus `corpus-negative.txt` beside corpus.txt

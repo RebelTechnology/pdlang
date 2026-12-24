@@ -9,26 +9,26 @@
 # `*~ 0.004`, on its right one. No patch here sends `set` or `bang`: those method calls are cases/xmeth.mk's rows.
 # p301a also has the C externals library rows (its EXT_LIB argument).
 #
-# p365: `byogain~` (harness/testdata/extpath/src/byogain~.c: a signal times a gain, its creation argument or its
-# `gain` method's float), which neither pdlang nor libpd carries. Each patch has an argument EXT_PATH.<patch> naming
-# the descriptor folder harness/testdata/extpath/descriptors (its byogain~.desc written by `harness/ext_descgen.py
-# --class 'byogain~' --setup byogain_tilde_setup --src harness/testdata/extpath/src/byogain~.c`), so tools/render.sh
-# builds it with --ext-path, and an argument ORACLE_C.<patch> naming the class's C, which render.sh links into
-# pdlang's build and the oracle into libpd's (golden/libpd-c/).
+# p365: `byogain~` (crates/pdlang-control/testdata/extpath/src/byogain~.c: a signal times a gain, its creation
+# argument or its `gain` method's float), which neither pdlang nor libpd carries. Each patch has an argument
+# EXT_PATH.<patch> naming the descriptor folder crates/pdlang-control/testdata/extpath/descriptors (its byogain~.desc
+# written by `tests/tools/ext_descgen.py --class 'byogain~' --setup byogain_tilde_setup --src <that .c>`), so
+# tools/render.sh builds it with --ext-path, and an argument ORACLE_C.<patch> naming the class's C, which
+# render.sh links into pdlang's build and the oracle into libpd's (golden/libpd-c/).
 
 # The arguments of this file's patches (tools/cases.py, tests/README.md "Arguments"), each written only where it
 # deviates from the default.
 EXT_LIB.p301a_float_window := 1
-EXT_PATH.p365a_arg_gain := harness/testdata/extpath/descriptors
-EXT_PATH.p365b_float_main := harness/testdata/extpath/descriptors
-EXT_PATH.p365c_gain_method := harness/testdata/extpath/descriptors
-EXT_PATH.p365d_host_gain := harness/testdata/extpath/descriptors
-EXT_PATH.p365e_beside_loop := harness/testdata/extpath/descriptors
-ORACLE_C.p365a_arg_gain := byogain_tilde_setup=harness/testdata/extpath/src/byogain~.c
-ORACLE_C.p365b_float_main := byogain_tilde_setup=harness/testdata/extpath/src/byogain~.c
-ORACLE_C.p365c_gain_method := byogain_tilde_setup=harness/testdata/extpath/src/byogain~.c
-ORACLE_C.p365d_host_gain := byogain_tilde_setup=harness/testdata/extpath/src/byogain~.c
-ORACLE_C.p365e_beside_loop := byogain_tilde_setup=harness/testdata/extpath/src/byogain~.c
+EXT_PATH.p365a_arg_gain := crates/pdlang-control/testdata/extpath/descriptors
+EXT_PATH.p365b_float_main := crates/pdlang-control/testdata/extpath/descriptors
+EXT_PATH.p365c_gain_method := crates/pdlang-control/testdata/extpath/descriptors
+EXT_PATH.p365d_host_gain := crates/pdlang-control/testdata/extpath/descriptors
+EXT_PATH.p365e_beside_loop := crates/pdlang-control/testdata/extpath/descriptors
+ORACLE_C.p365a_arg_gain := byogain_tilde_setup=crates/pdlang-control/testdata/extpath/src/byogain~.c
+ORACLE_C.p365b_float_main := byogain_tilde_setup=crates/pdlang-control/testdata/extpath/src/byogain~.c
+ORACLE_C.p365c_gain_method := byogain_tilde_setup=crates/pdlang-control/testdata/extpath/src/byogain~.c
+ORACLE_C.p365d_host_gain := byogain_tilde_setup=crates/pdlang-control/testdata/extpath/src/byogain~.c
+ORACLE_C.p365e_beside_loop := byogain_tilde_setup=crates/pdlang-control/testdata/extpath/src/byogain~.c
 
 # p301a-d: the window as a float from a [loadbang] message box (100), as a swept signal, with an osc~-swept
 # transposition, and as a negative float (-73).

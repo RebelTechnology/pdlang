@@ -6,7 +6,7 @@ Status: the review is done. Adopted tools have their commands in
 ## Verdicts
 
 Every command was run on real pdlang builds: hvcc's `speed/test-14-obj-osc` (osc14), FascinationMachineI (fm1) and
-the OWL library's `4_saw` `owl_hypersaw` (hypersaw, in `harness/plib/gate-patches.txt`), each in hvcc and pdlang mode
+the OWL library's `4_saw` `owl_hypersaw` (hypersaw, in `tests/tools/plib/gate-patches.txt`), each in hvcc and pdlang mode
 for x86-64, thumbv7em and wasm32 (72 emits, all rc=0), plus the OWL library's
 ACID_Groovebox for the pedal comparison. Everything ran in the pinned image (`pdlang-ci:c31`, LLVM 23.1.4) except
 `perf`, which ran on the dev host (x86-64, glibc 2.26). Section 1 and 4 runs link the patch object into a native host
@@ -53,14 +53,14 @@ Sections 2 and 3:
 | llvm-bolt | yes | no | host only, no gain measured; OWL is the target |
 | Alive2 | no | no | not tried: not in the image; pdlang has no hand-written IR transform to check |
 | `opt -passes=verify,lint` | yes | adopt (built) | the `irlint` tier (`tests/tools/irlint.sh`, `ci/README.md`): every suite module, ~6 min; its first run lint-flagged 1168 of 22,108 |
-| llvm-diff | yes | adopt | triage beside `harness/irdiff_mode.sh`, not in its place |
+| llvm-diff | yes | adopt | triage beside `tests/tools/irdiff_mode.sh`, not in its place |
 | FileCheck / lit | no | no | not tried: not in the tarball; Rust unit tests already check IR text |
 | llvm-size | yes | adopt (in use) | hvcc-mode `.text`; `docs/OWL-PROFILING.md` |
 | llvm-nm `--size-sort` | yes | adopt | one-off recipe (`s3_size.sh`) |
 | llvm-objdump | yes | adopt (in use) | `docs/OWL-PROFILING.md`, `AGENTS.md` (libpd kernels) |
 | llvm-readobj / llvm-readelf | yes | adopt | one-off recipe: sections, `--stack-sizes` |
 | llvm-dwarfdump | yes | no (for now) | pdlang emits no debug information (`-g` has no effect) |
-| stack sizes (`llc -stack-size-section`, prologepilog remarks) | yes | adopt (built) | the report-only `stacks` tier (`harness/stack_report.py`, `ci/README.md`): every gated OWL library patch, three modes |
+| stack sizes (`llc -stack-size-section`, prologepilog remarks) | yes | adopt (built) | a stack report kept outside this repository: every gated OWL library patch, three modes |
 | clang-tidy | yes | no gate | one-off run: no real defect in the C shims |
 | scan-build (clang static analyzer) | yes | no gate | one-off run: 24 reports, none a real defect |
 
@@ -384,7 +384,7 @@ in-process pipeline, so every opt-based entry re-runs pdlang's own `-O2` pipelin
   module only after the lowering built it (`crates/pdlang-codegen/src/lib.rs`, the triple and data layout set just
   before `midend::run`): the likely cause, not yet confirmed by a fix.
 
-**llvm-diff, against `harness/irdiff_mode.sh`** (`s3_diff.sh`, `s3_diff.txt`).
+**llvm-diff, against `tests/tools/irdiff_mode.sh`** (`s3_diff.sh`, `s3_diff.txt`).
 - Does: compares two modules function by function, structurally; value names do not count.
 - Targets: all three.
 - Image: yes.
@@ -439,8 +439,8 @@ in-process pipeline, so every opt-based entry re-runs pdlang's own `-O2` pipelin
   size-diff` fm1 hvcc -> pdlang: `pdlang_process` +2295 instructions, +952 stack bytes. These are frame sizes, not
   the deepest call chain (pdlang_process calls only the queue functions; no call-graph sum was run). OWL's stack
   budget for a patch is unknown here.
-- Verdict: adopted as a per-patch report, built: the report-only `stacks` tier (`harness/stack_report.py`,
-  `ci/README.md`) gives every gated OWL library patch's frames, `.text` and deepest static call chains in all three
+- Verdict: adopted as a per-patch report, built: a stack report kept outside this repository gives every gated OWL
+  library patch's frames, `.text` and deepest static call chains in all three
   modes, on the M4 and the M7 (measured table: `docs/OWL-PROFILING.md` section 39); not a gate until the OWL stack
   budget is known.
 
@@ -449,7 +449,7 @@ in-process pipeline, so every opt-based entry re-runs pdlang's own `-O2` pipelin
   sensitive static analyzer over a build.
 - Targets: the C sources, compiled for the host.
 - Image: yes (`clang-tidy`, `scan-build`, `scan-view`).
-- Tried: 10 of the 16 `harness/*.c` plus `examples/host-c/main.c`; the other 6 harness files include an
+- Tried: 10 of the parity harness's 16 C files (now `tests/tools/*.c`) plus `examples/host-c/main.c`; the other 6 harness files include an
   hvcc-generated `Heavy_heavy.h` or the per-run `param_meta.h` and were not analysed. A first clang-tidy run (its counts are in `s3_tidy.sh`'s header; its output was not kept) was noise
   (94 unchecked-`printf`-return, 42 `atoi`/`atof`, 30 reserved-identifier warnings and "insecure fprintf" advice); with
   those checks off, clang-tidy gives 62 warnings: 23 `bugprone-*` (12 of them in libpd's `m_pd.h`; the rest style:
@@ -556,7 +556,7 @@ in-process pipeline, so every opt-based entry re-runs pdlang's own `-O2` pipelin
   pinned for another reason. The black-box script stays as a one-off (it is seconds to re-run with a new seed set).
 - Differential fuzzing against libpd (design, not built): generate small random patches from a grammar of in-scope
   vanilla objects (`docs/VANILLA-SCOPE.md`) with random arguments and connections, keep those vanilla Pd 0.56-5
-  loads, render each with libpd (`harness/pdref.py`'s path) and with pdlang in libpd and pdlang mode, and score them
+  loads, render each with libpd (`tests/tools/pdref.py`'s path) and with pdlang in libpd and pdlang mode, and score them
   with the existing SNR oracle (>= 90 dB, or pdlang mode's bars and its `docs/DESIGN-compat.md` rows). A
   finding is a patch libpd renders that pdlang refuses (a vanilla-compliance gap, reported, not failed) or renders below the bar
   (a parity bug, reduced with `llvm-reduce`-style deletion of boxes while the score stays low). It needs no new tool,

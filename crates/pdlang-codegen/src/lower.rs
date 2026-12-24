@@ -16,7 +16,7 @@
 //!
 //! Emitted C signature of the render entry (called by the thin Rust/C shim):
 //!   void pdlang_render(float *out, double sr, int blockSize, int numBlocks);
-//! `out` layout matches `harness/render_driver.c`: block-major, and within each
+//! `out` layout matches `tests/tools/render_driver.c`: block-major, and within each
 //! block channel-major `[bs L][bs R]`. Total = 2 * blockSize * numBlocks f32.
 
 use inkwell::builder::Builder;
@@ -742,7 +742,7 @@ mod fm6_tests;
 mod fm7_tests;
 
 /// A SIGNAL edge into `delread~`'s inlet 0 (hvcc's control `inlet delay-ms`) is
-/// dropped, the delay staying at its creation argument (probes `harness/testdata/fm8/`).
+/// dropped, the delay staying at its creation argument (probes `crates/pdlang-codegen/testdata/fm8/`).
 #[cfg(test)]
 mod fm8_tests;
 

@@ -75,7 +75,7 @@ def corpus_counts(obj):
 
     out = []
     for name in ("corpus.txt",):
-        f = ROOT / "harness" / name
+        f = ROOT / "tests" / "corpus" / name
         if not f.exists():
             continue
         n = total = 0
@@ -85,7 +85,7 @@ def corpus_counts(obj):
                 continue
             total += 1
             first = ln.split()[0]
-            # a leading `$NAME/` / `${NAME}/` names an input checkout (harness/corpus.txt's header); unset: no file
+            # a leading `$NAME/` / `${NAME}/` names an input checkout (tests/corpus/corpus.txt's header); unset: no file
             m = re.match(r"^\$(?:\{([A-Z_][A-Z0-9_]*)\}|([A-Z_][A-Z0-9_]*))/", first)
             if m:
                 first = os.environ.get(m.group(1) or m.group(2), "/nonexistent") + first[m.end() - 1:]

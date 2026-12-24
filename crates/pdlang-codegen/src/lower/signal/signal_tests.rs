@@ -1078,9 +1078,9 @@ fn predicates_agree_with_lowers_tables() {
 // An --ext-path external named like a cyclone kernel
 // ---------------------------------------------------------------------------------------------------------------
 
-/// A unit descriptor (one signal inlet, one signal outlet) for the class `cosh~`, as `harness/ext_descgen.py` writes
-/// ELSE's `tanh~`. The registry of loaded descriptors is the process's: no other test of this crate builds a bare
-/// `cosh~` in a pd mode.
+/// A unit descriptor (one signal inlet, one signal outlet) for the class `cosh~`, as `tests/tools/ext_descgen.py`
+/// writes ELSE's `tanh~`. The registry of loaded descriptors is the process's: no other test of this crate builds a
+/// bare `cosh~` in a pd mode.
 const COSH_DESC: &str = "class              cosh~\n\
 setup              cosh_tilde_setup\n\
 library            else ea4610c  Source/Audio/cosh~.c  sha256 0  licence WTFPL\n\

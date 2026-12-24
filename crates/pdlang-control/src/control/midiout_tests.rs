@@ -90,7 +90,7 @@ fn midi_out_send_hashes_are_hvccs() {
 #[test]
 fn reference_matches_all_midi_out_goldens() {
     let ev = std::fs::read_to_string(format!(
-        "{}/harness/midi_test_events.txt",
+        "{}/crates/pdlang-codegen/testdata/midiin/midi_test_events.txt",
         concat!(env!("CARGO_MANIFEST_DIR"), "/../..")
     ))
     .unwrap();
@@ -782,7 +782,7 @@ fn prints_in(mode: crate::pdparse::CompatMode, pd: &str, ev: &str) -> Vec<String
 /// controller 0 only (Pd's `ctlin_list`): `[ctlin foo]` and `[ctlin 0]` pass controller 0 on every channel, the
 /// channel (1-based) out before the value; `[ctlin 7 foo]` is controller 7 on every channel; `[ctlin foo 3]` passes
 /// channel 3 only and `[ctlin foo -1]` every channel, the value outlet alone. The host's `__hv_ctlin` list is
-/// (value, controller, 0-based channel). Measured line-exact vs libpd with harness/plibpd.py.
+/// (value, controller, 0-based channel). Measured line-exact vs libpd with tests/tools/plibpd.py.
 #[test]
 fn pd_ctlin_reads_a_symbol_as_0() {
     let h = format!("{:08x}", hv_hash_str("__hv_ctlin"));

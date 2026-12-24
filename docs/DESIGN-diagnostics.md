@@ -204,13 +204,13 @@ words (`warn.rs:248`).
 
 | What | Count | What it compares |
 |---|---|---|
-| release irdiff (`harness/irdiff_mode.sh`), every corpus, probe and suite row, per mode | every comparison | IR, exit code and the whole stderr: the driver's diagnostics (kinds `drv`, `arm`) and the `render-emit-*` text (`GRAPH LOWERING FAILED: <text>`); a stderr change only in the class list of an `is driven by` text is counted `same-errlist`, not `differing` (the script's header, line 64) |
+| release irdiff (`tests/tools/irdiff_mode.sh`), every corpus, probe and suite row, per mode | every comparison | IR, exit code and the whole stderr: the driver's diagnostics (kinds `drv`, `arm`) and the `render-emit-*` text (`GRAPH LOWERING FAILED: <text>`); a stderr change only in the class list of an `is driven by` text is counted `same-errlist`, not `differing` (the script's header, line 64) |
 | the suite's `refused <text>` checks (`grep -c 'refused \$@' tests/cases/*.mk`) | 1,050 checks in 35 families, 1,654 rows | the first error holds `<text>` (`tests/README.md`); 611 of the checks are `vanilla.mk`'s (the first error's whole message), 204 `hvrefused.mk`'s |
 | the suite's `warned <text>` checks | 96 checks in 17 families, 182 rows | as `refused`, for a warning |
 | unit tests taking an error value (`git grep -h -E 'unwrap_err\(\)\|\.expect_err\(\|\.err\(\)\.unwrap\(\)' -- '*_tests.rs' '*/tests.rs'`) | 712 lines in 184 test files (control 124 files, codegen 53, driver 3, front 3, `src/` 1) | mostly `contains` of a fragment of the text |
 | driver tests expecting an `error:` line (`git grep -c ': error: \|error: `' -- 'crates/pdlang-driver/*_tests.rs' 'crates/pdlang-driver/*/tests.rs'`) | 109 lines in 12 files | the printed diagnostic, whole or in part; `codes_tests.rs` also a sample text per rule (`each_rules_sample_refusal_is_named_by_its_code`) and the page against the codes |
 | codegen fixtures holding raw texts | `crates/pdlang-codegen/testdata/pdenvthr/results.txt`, `pdsends/results.txt` | `GRAPH LOWERING FAILED: control: ...` lines |
-| the sweep's expected hard errors (`expect=error` rows of `harness/corpus.txt`) | 0 rows (the one match is the format's comment, line 10) | |
+| the sweep's expected hard errors (`expect=error` rows of `tests/corpus/corpus.txt`) | 0 rows (the one match is the format's comment, line 10) | |
 
 The O14 row's check names "corpus-errors / sweep-err" rows: no file of the tree is named so any more (`git grep -n
 'corpus-errors' harness ci` finds nothing; only older narrative in `docs/DESIGN-*.md`), and hvcc mode's expected
@@ -273,7 +273,7 @@ the front end is the crate every other one imports, and the loader raises refusa
 sites). `compat.rs` itself stays the mode table. `pdlex::Severity` moves into it and `pdlex` re-exports it, so its paths
 stay; the lexer's own `pdlex::Diag` (a file position, no node) stays a separate type until the loader's step (step 5)
 makes the loader's refusals `Diag`s with a file position, when the two can merge. The layering guard
-(`harness/check_layers.py`) scans `diag.rs` with the other front-end files: it imports no later layer.
+(`tests/tools/check_layers.py`) scans `diag.rs` with the other front-end files: it imports no later layer.
 
 ### 2.3 Printed byte-identical
 
@@ -381,7 +381,7 @@ output of the commands that run without a collector.
 **The check of every step.** The part-3 check (`docs/ARCHITECTURE.md` 3.1) holds, and of its parts these carry the
 error text:
 
-- A release `harness/irdiff_mode.sh` in each of the three modes (hvcc, libpd, pdlang) against the step's base, with
+- A release `tests/tools/irdiff_mode.sh` in each of the three modes (hvcc, libpd, pdlang) against the step's base, with
   `differing=0` and `same-errlist=0` (irdiff takes a change in an `is driven by` text's class list as identical; a
   diagnostics step allows none): it compares every corpus, probe and suite row's IR, exit code and whole stderr, so
   every refusal text and every warning a row prints, on the driver kinds and the `render-emit-*` kinds. About 12 min a
@@ -433,7 +433,7 @@ files' `-> Result<_, String>` return types and their `Err(format!(` / `Err("` si
    - Tests: the driver's `codes_tests.rs` (`Code::ALL` against `RULES` and `FALLBACK`), `queue_cause_tests.rs` (the
      field check passes on agreeing and unset fields, names each disagreeing one, and fires, in a debug build, through
      `from_lowering_queue` for the lowering's and the queue's `Diag`); the codegen and driver tests that took the
-     `String` read `e.text()` / `e.into_text()`; `harness/check_layers.py` and its self-test scan `diag.rs`.
+     `String` read `e.text()` / `e.into_text()`; `tests/tools/check_layers.py` and its self-test scan `diag.rs`.
    - Check: the release irdiff base vs branch in hvcc, libpd and pdlang mode, `differing=0` and `same-errlist=0`
      each; `cargo test` 4,222 passed (base 4,207, plus the 15 new tests).
 2. **codegen**: every non-test file of `crates/pdlang-codegen/src/lower/` and `lower.rs`: 211 return types, 176
@@ -575,7 +575,7 @@ files' `-> Result<_, String>` return types and their `Err(format!(` / `Err("` si
      `<input>`, as the lexer's `Display` did), and any other `Diag` as its text, as before. The text is a `Box<str>`,
      so that the boxed position keeps the `Diag` at 120 bytes (2.1's bound). `Warning` (name, node, text, `new`,
      `line`, its `Deref` and `Display`), `LINE_PREFIX`, the 31 warning names, `NAMES` and `is_name` moved here from
-     `control/warn.rs`: the front end may not depend on the control crate (`harness/check_layers.py`), and the
+     `control/warn.rs`: the front end may not depend on the control crate (`tests/tools/check_layers.py`), and the
      loader names its warnings. `DOLLAR_ZERO_VALUE_TEXT` and `UNKNOWN_RECORD_TEXT`, which only `from_load_line`
      read, are gone.
    - `crates/pdlang-control/src/control/warn.rs` re-exports all of them (`control::Warning` and `warn::NAMES` paths
@@ -621,7 +621,7 @@ files' `-> Result<_, String>` return types and their `Err(format!(` / `Err("` si
      `String` and `map_text`. No test added or removed. `LoadError::Refused`: 34 uses in 21 files at the base, the
      same uses now (35 lines with `refusal_lines`' doc).
    - Check: the release irdiff base vs branch in hvcc, libpd and pdlang mode, `differing=0` and `same-errlist=0`
-     each; `cargo test` 4,286 passed, as the base; `bash ci/test.sh driver` passes; `harness/check_layers.py` and its
+     each; `cargo test` 4,286 passed, as the base; `bash ci/test.sh driver` passes; `tests/tools/check_layers.py` and its
      self-test pass; clippy clean (`result_large_err` does not fire: `Diag` is 120 bytes).
 
 **The codes, one family per step, smallest first.** Each step sets `code` at every site of its codes (the sites of 1.3,

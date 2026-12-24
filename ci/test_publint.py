@@ -28,9 +28,9 @@ TREE = {
     "ci/run.sh": "#!/bin/sh\n# Runs the tiers.\necho ok\n",
     "crates/c/src/a.rs": "//! A module.\npub fn a() -> u32 { 1 }\n",
     "crates/c/src/data_tests.rs": "// The filter's inputs.\nconst A: &str = \"ok\";\n",
-    "harness/tool.py": '"""A harness tool."""\nX = "ok"\n',
-    "harness/testdata/keep/y.txt": "# A kept input.\n1 2 3\n",
-    "harness/testdata/keep/p.pd": "#N canvas 0 0 100 100 12;\n",
+    "tests/tools/tool.py": '"""A harness tool."""\nX = "ok"\n',
+    "tests/corpus/keep/y.txt": "# A kept input.\n1 2 3\n",
+    "tests/corpus/keep/p.pd": "#N canvas 0 0 100 100 12;\n",
 }
 
 LOOP_TERMS = ["cycle 12", "Worker 2", "issue123", ".10km/evidence", "pdlang-tools/"]
@@ -39,29 +39,29 @@ LOOP_TERMS = ["cycle 12", "Worker 2", "issue123", ".10km/evidence", "pdlang-tool
 FAIL = [
     ("docs/a.md", "Built at 1a2b3c4d.\n", "hash", "1a2b3c4d"),
     ("crates/c/src/a.rs", "// measured at 1a2b3c4d\n", "hash", "1a2b3c4d"),
-    ("docs/a.md", "The input `harness/testdata/gone/y.txt`.\n", "rmpath", "harness/testdata/gone/y.txt"),
-    ("crates/c/src/a.rs", "// reads harness/testdata/gone/y.txt\n", "rmpath", "harness/testdata/gone/y.txt"),
-    ("harness/testdata/keep/y.txt", "# made in cycle 12\n", "loop", "cycle 12"),
+    ("docs/a.md", "The input `tests/corpus/gone/y.txt`.\n", "rmpath", "tests/corpus/gone/y.txt"),
+    ("crates/c/src/a.rs", "// reads tests/corpus/gone/y.txt\n", "rmpath", "tests/corpus/gone/y.txt"),
+    ("tests/corpus/keep/y.txt", "# made in cycle 12\n", "loop", "cycle 12"),
 ]
 for t in LOOP_TERMS:
     tok = ".10km" if t.startswith(".10km") else t
     FAIL += [
         ("docs/a.md", f"Written by {t} here.\n", "loop", tok),
         ("crates/c/src/a.rs", f"// see {t} here\n", "loop", tok),
-        ("harness/tool.py", f'Y = "see {t} here"\n', "loop", tok),
+        ("tests/tools/tool.py", f'Y = "see {t} here"\n', "loop", tok),
     ]
 
 # (file, appended text): each must pass.
 PASS = [
     ("docs/a.md", "Pd's source at f009fd8d.\n"),
     ("crates/c/src/a.rs", "// Pd's src/d_osc.c at f009fd8d\n"),
-    ("docs/a.md", "The input `harness/testdata/keep/y.txt`.\n"),
-    ("docs/a.md", "The rows `harness/baselines/plibpd-<mode>.json`.\n"),
+    ("docs/a.md", "The input `tests/corpus/keep/y.txt`.\n"),
+    ("docs/a.md", "The rows `tests/baselines/plibpd-<mode>.json`.\n"),
     ("docs/a.md", "A 50% duty cycle, 12 cycles per sample.\n"),
     ("crates/c/src/a.rs", "// the seed 0xDD21C0EB, a 50% duty cycle\n"),
     ("docs/a.md", "The abstraction d84dacab.pd and the golden `hvcc-f1024000-info`.\n"),
-    ("harness/testdata/keep/y.txt", "cycle 12 is a data row\n"),
-    ("harness/testdata/keep/p.pd", "#X obj 20 20 print w0-hit;\n"),
+    ("tests/corpus/keep/y.txt", "cycle 12 is a data row\n"),
+    ("tests/corpus/keep/p.pd", "#X obj 20 20 print w0-hit;\n"),
     ("crates/c/src/a.rs", "pub fn hash() -> &'static str { \"1a2b3c4d\" }\n"),
 ]
 for t in LOOP_TERMS:

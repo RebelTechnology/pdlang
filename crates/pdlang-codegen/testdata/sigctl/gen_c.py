@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Regenerate hvcc_gen_C.txt: the lines of the C hvcc GENERATES for the
 target vectors test-inlet and test-threshold (hvcc run through
-`run_hvcc` of harness/control_vectors.py).
+`run_hvcc` of tests/tools/control_vectors.py).
 
 Usage (from the worktree root, inside the pinned container):
   python3 crates/pdlang-codegen/testdata/sigctl/gen_c.py <scratch_dir> > crates/pdlang-codegen/testdata/sigctl/hvcc_gen_C.txt

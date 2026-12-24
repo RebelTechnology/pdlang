@@ -1,9 +1,9 @@
 """The fused multiply-add and fast-math rules of the `fma` check (tests/README.md "The forms sig leg in the suite"),
-copied from harness/sweep.py with their self-test cases (harness/test_sweep.py, harness/test_sweep_fma.py), so the
-suite reads none of harness/.
+copied from tests/tools/sweep.py with their self-test cases (test_sweep.py and test_sweep_fma.py beside it), so the
+suite imports none of the end-to-end runners' modules.
 
 Standard library only; the rules that read an object or count the fmas LLVM keeps run the CI image's LLVM tools
-(`opt`, `llvm-objdump`; the self-test also `llc`), as harness/sweep.py does.
+(`opt`, `llvm-objdump`; the self-test also `llc`), as tests/tools/sweep.py does.
 
     python3 _fma.py --hvcc <C dir>     hvcc's facts of the C in <C dir> (tests/oracle/hvcc_gen.py's <out>/c), three
                                        lines: `fma_calls <n>`, `dead <d>`, `status <ok | fallback: why>`

@@ -17,12 +17,12 @@ A user guide nobody ran is not done. This script runs it:
      cycle lists which and why.
   2. HARNESS COMPARISON.  The audio files the guide's host programs wrote (native, wasm32 under wasmtime) are
      compared byte for byte with what the harness path renders from the same patch, parameter events and block
-     count: `pdlang render-emit-ctx[-wasm]` + harness/pdlang_param_shim.c (the driver of
-     harness/param_vectors.py).  The host's printed `[@ ms] Freq: v` lines are compared with the shim's trace.  A discrimination run
-     (other parameter values) must differ, so the comparison cannot pass vacuously.
-  3. docs/OBJECTS.md.  `harness/gen_objects.py --check` passes on the tree, and fails on a stale copy.
+     count: `pdlang render-emit-ctx[-wasm]` + tests/tools/pdlang_param_shim.c (the driver of
+     tests/tools/param_vectors.py).  The host's printed `[@ ms] Freq: v` lines are compared with the shim's trace.
+     A discrimination run (other parameter values) must differ, so the comparison cannot pass vacuously.
+  3. docs/OBJECTS.md.  `tests/tools/gen_objects.py --check` passes on the tree, and fails on a stale copy.
 
-Exit 0 iff every step passes.  Stdlib + harness/param_vectors.py's hv_hash only.
+Exit 0 iff every step passes.  Stdlib + tests/tools/param_vectors.py's hv_hash only.
 """
 from __future__ import annotations
 
@@ -194,15 +194,15 @@ def f32s(b: bytes) -> array.array:
 
 
 def step_compare(repo: Path, binp: str, out: Path, env: Dict[str, str], wasmtime: str, wasi_sdk: str) -> None:
-    say("== harness comparison: host program output vs render-emit-ctx + harness/pdlang_param_shim.c")
-    sys.path.insert(0, str(repo / "harness"))
+    say("== harness comparison: host program output vs render-emit-ctx + tests/tools/pdlang_param_shim.c")
+    sys.path.insert(0, str(repo / "tests" / "tools"))
     import param_vectors as pvx  # noqa: E402  (hv_hash: hvcc's MurmurHash2 of a receive name)
 
     hash_hex = f"{pvx.hv_hash(PARAM):08x}"
     work = out / "harness_ref"
     work.mkdir(parents=True, exist_ok=True)
     pd = repo / "examples" / "host-c" / "tone.pd"
-    shim = repo / "harness" / "pdlang_param_shim.c"
+    shim = repo / "tests" / "tools" / "pdlang_param_shim.c"
     events = mkevents(work / "events.txt", hash_hex, FA, FB)
     other = mkevents(work / "events_other.txt", hash_hex, FB, FA)
 
@@ -284,8 +284,8 @@ def step_compare(repo: Path, binp: str, out: Path, env: Dict[str, str], wasmtime
 
 
 def step_objects(repo: Path, out: Path) -> None:
-    say("== docs/OBJECTS.md: harness/gen_objects.py --check")
-    gen = repo / "harness" / "gen_objects.py"
+    say("== docs/OBJECTS.md: tests/tools/gen_objects.py --check")
+    gen = repo / "tests" / "tools" / "gen_objects.py"
     r = subprocess.run([sys.executable, str(gen), "--check"], cwd=str(repo), stdout=subprocess.PIPE,
                        stderr=subprocess.PIPE)
     text = (r.stdout + r.stderr).decode(errors="replace").strip()

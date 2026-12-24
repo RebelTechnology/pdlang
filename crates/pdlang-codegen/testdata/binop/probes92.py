@@ -4,9 +4,9 @@
 Batch 1's 20 + 20 forms (`+~` / `*~`) are re-run by sweep.py --patches
 (run_batch1_92.sh). This script adds shapes batch 1 did not have, each with an expected signal written from the quoted hvcc code
 (hvcc_quotes92.txt BNxx, forms19's f32 kernels, the var / message timing BN10 BN13 BN14) and checked against hvcc native (gcc) AND
-hvcc emcc BEFORE any pdlang run (phase A); then pdlang through harness/sweep.py --patches (phase B: native mul/ctx, wasm mul/ctx vs
-hvcc native + emcc, ARM link). A probe whose expected value is REJ predicts that hvcc rejects it (BN02: an argument plus a signal
-into the right inlet); phase B then shows pdlang refusing it.
+hvcc emcc BEFORE any pdlang run (phase A); then pdlang through tests/tools/sweep.py --patches (phase B: native mul/ctx,
+wasm mul/ctx vs hvcc native + emcc, ARM link). A probe whose expected value is REJ predicts that hvcc
+rejects it (BN02: an argument plus a signal into the right inlet); phase B then shows pdlang refusing it.
 
 It reuses run_forms19.py's phase A / phase B (not edited) with its own probe dir and output dir.
 

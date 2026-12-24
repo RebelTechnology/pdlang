@@ -216,7 +216,7 @@ The test code (160) is why `CompatMode::`'s count is high: 141 of its 163 lines 
 One family per step, smallest first, each behaviour-preserving: the family's sites ask its method in place of
 `follows_pd()` / `follows_hvcc()` / `deviates(...)`, a `let pd = ...` binding takes the method's answer under the
 same name, and a `pd: bool` parameter of a helper the family's sites call keeps its type in the first steps (it is the
-method's answer now). The check of every step: a release `harness/irdiff_mode.sh` with `differing=0` in all three
+method's answer now). The check of every step: a release `tests/tools/irdiff_mode.sh` with `differing=0` in all three
 modes (hvcc, libpd, pdlang), with the rest of `docs/ARCHITECTURE.md` 3.1's check (full gate, `cargo test` count
 unchanged); and the classifier's re-run finds no site of the family left.
 

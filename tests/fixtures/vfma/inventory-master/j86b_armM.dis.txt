@@ -1,0 +1,209 @@
+
+$SCRATCH_DIR/rows/j86b/armM.o:	file format elf32-littlearm
+
+Disassembly of section .text:
+
+00000000 <pdlang_render>:
+       0: e92d 4ff0    	push.w	{r4, r5, r6, r7, r8, r9, r10, r11, lr}
+       4: b081         	sub	sp, #0x4
+       6: ed2d 8b10    	vpush	{d8, d9, d10, d11, d12, d13, d14, d15}
+       a: b090         	sub	sp, #0x40
+       c: ed9f 1ba2    	vldr	d1, [pc, #648]          @ 0x298 <pdlang_render+0x298>
+      10: ec59 4b10    	vmov	r4, r9, d0
+      14: 9202         	str	r2, [sp, #0x8]
+      16: 460d         	mov	r5, r1
+      18: 4606         	mov	r6, r0
+      1a: ec51 0b11    	vmov	r0, r1, d1
+      1e: 4622         	mov	r2, r4
+      20: 464b         	mov	r3, r9
+      22: f7ff fffe    	bl	0x22 <pdlang_render+0x22> @ imm = #-0x4
+      26: ed9f 0b9e    	vldr	d0, [pc, #632]          @ 0x2a0 <pdlang_render+0x2a0>
+      2a: ec53 2b10    	vmov	r2, r3, d0
+      2e: f7ff fffe    	bl	0x2e <pdlang_render+0x2e> @ imm = #-0x4
+      32: f7ff fffe    	bl	0x32 <pdlang_render+0x32> @ imm = #-0x4
+      36: 9005         	str	r0, [sp, #0x14]
+      38: f04f 0800    	mov.w	r8, #0x0
+      3c: 4620         	mov	r0, r4
+      3e: 4649         	mov	r1, r9
+      40: f8cd 803c    	str.w	r8, [sp, #0x3c]
+      44: f7ff fffe    	bl	0x44 <pdlang_render+0x44> @ imm = #-0x4
+      48: ed9f 0a97    	vldr	s0, [pc, #604]          @ 0x2a8 <pdlang_render+0x2a8>
+      4c: ee01 0a10    	vmov	s2, r0
+      50: ee81 ba00    	vdiv.f32	s22, s2, s0
+      54: ed9f 0a95    	vldr	s0, [pc, #596]          @ 0x2ac <pdlang_render+0x2ac>
+      58: ee2b 0a00    	vmul.f32	s0, s22, s0
+      5c: f7ff fffe    	bl	0x5c <pdlang_render+0x5c> @ imm = #-0x4
+      60: eeb7 8a00    	vmov.f32	s16, #1.000000e+00
+      64: ed9f 2a92    	vldr	s4, [pc, #584]          @ 0x2b0 <pdlang_render+0x2b0>
+      68: eeb4 0a48    	vcmp.f32	s0, s16
+      6c: eeb0 1a48    	vmov.f32	s2, s16
+      70: f240 0400    	movw	r4, #0x0
+      74: eef1 fa10    	vmrs	APSR_nzcv, fpscr
+      78: bfa8         	it	ge
+      7a: eeb0 1a40    	vmovge.f32	s2, s0
+      7e: eeb4 1a42    	vcmp.f32	s2, s4
+      82: f2c0 0400    	movt	r4, #0x0
+      86: eef1 fa10    	vmrs	APSR_nzcv, fpscr
+      8a: bf98         	it	ls
+      8c: eeb0 2a41    	vmovls.f32	s4, s2
+      90: eebc 9ac2    	vcvt.u32.f32	s18, s4
+      94: 4620         	mov	r0, r4
+      96: f242 5184    	movw	r1, #0x2584
+      9a: ee19 7a10    	vmov	r7, s18
+      9e: f8cd 8038    	str.w	r8, [sp, #0x38]
+      a2: f7ff fffe    	bl	0xa2 <pdlang_render+0xa2> @ imm = #-0x4
+      a6: eeb8 da49    	vcvt.f32.u32	s26, s18
+      aa: ed9f 9a85    	vldr	s18, [pc, #532]         @ 0x2c0 <pdlang_render+0x2c0>
+      ae: eddf 9a81    	vldr	s19, [pc, #516]         @ 0x2b4 <pdlang_render+0x2b4>
+      b2: eddf aa81    	vldr	s21, [pc, #516]         @ 0x2b8 <pdlang_render+0x2b8>
+      b6: eddf ba81    	vldr	s23, [pc, #516]         @ 0x2bc <pdlang_render+0x2bc>
+      ba: eeb0 0a0c    	vmov.f32	s0, #3.500000e+00
+      be: ee3d 8a48    	vsub.f32	s16, s26, s16
+      c2: 0068         	lsls	r0, r5, #0x1
+      c4: eebf ea00    	vmov.f32	s28, #-1.000000e+00
+      c8: eebe fa00    	vmov.f32	s30, #-5.000000e-01
+      cc: eefd 8a00    	vmov.f32	s17, #-2.500000e-01
+      d0: ee2b aa00    	vmul.f32	s20, s22, s0
+      d4: ee2b ba09    	vmul.f32	s22, s22, s18
+      d8: 2100         	movs	r1, #0x0
+      da: f8cd 8034    	str.w	r8, [sp, #0x34]
+      de: e9cd 880b    	strd	r8, r8, [sp, #44]
+      e2: 9001         	str	r0, [sp, #0x4]
+      e4: e007         	b	0xf6 <pdlang_render+0xf6> @ imm = #0xe
+      e6: bf00         	nop
+      e8: f8dd 8010    	ldr.w	r8, [sp, #0x10]
+      ec: 9903         	ldr	r1, [sp, #0xc]
+      ee: f118 0801    	adds.w	r8, r8, #0x1
+      f2: f141 0100    	adc	r1, r1, #0x0
+      f6: 9802         	ldr	r0, [sp, #0x8]
+      f8: f8cd 8020    	str.w	r8, [sp, #0x20]
+      fc: ebb8 0000    	subs.w	r0, r8, r0
+     100: f171 0000    	sbcs	r0, r1, #0x0
+     104: 9109         	str	r1, [sp, #0x24]
+     106: f080 80c1    	bhs.w	0x28c <pdlang_render+0x28c> @ imm = #0x182
+     10a: 9801         	ldr	r0, [sp, #0x4]
+     10c: e9cd 1803    	strd	r1, r8, [sp, #12]
+     110: fba8 9000    	umull	r9, r0, r8, r0
+     114: f04f 0a00    	mov.w	r10, #0x0
+     118: f04f 0800    	mov.w	r8, #0x0
+     11c: ebba 0005    	subs.w	r0, r10, r5
+     120: f178 0000    	sbcs	r0, r8, #0x0
+     124: f8cd a018    	str.w	r10, [sp, #0x18]
+     128: f8cd 801c    	str.w	r8, [sp, #0x1c]
+     12c: d2dc         	bhs	0xe8 <pdlang_render+0xe8> @ imm = #-0x48
+     12e: 980f         	ldr	r0, [sp, #0x3c]
+     130: 9a0c         	ldr	r2, [sp, #0x30]
+     132: 0a41         	lsrs	r1, r0, #0x9
+     134: f101 517e    	add.w	r1, r1, #0x3f800000
+     138: ee00 1a10    	vmov	s0, r1
+     13c: ee30 0a0e    	vadd.f32	s0, s0, s28
+     140: ee30 0a0f    	vadd.f32	s0, s0, s30
+     144: eeb0 0ac0    	vabs.f32	s0, s0
+     148: ee30 0a28    	vadd.f32	s0, s0, s17
+     14c: ee20 0a29    	vmul.f32	s0, s0, s19
+     150: ee20 1a00    	vmul.f32	s2, s0, s0
+     154: ee20 2a01    	vmul.f32	s4, s0, s2
+     158: eea2 0a2a    	vfma.f32	s0, s4, s21
+     15c: 3201         	adds	r2, #0x1
+     15e: ee22 1a01    	vmul.f32	s2, s4, s2
+     162: 920c         	str	r2, [sp, #0x30]
+     164: 9a05         	ldr	r2, [sp, #0x14]
+     166: eea1 0a2b    	vfma.f32	s0, s2, s23
+     16a: 990e         	ldr	r1, [sp, #0x38]
+     16c: 4410         	add	r0, r2
+     16e: eb04 0381    	add.w	r3, r4, r1, lsl #2
+     172: 900f         	str	r0, [sp, #0x3c]
+     174: 980d         	ldr	r0, [sp, #0x34]
+     176: 1c4a         	adds	r2, r1, #0x1
+     178: ed83 0a00    	vstr	s0, [r3]
+     17c: fab1 f181    	clz	r1, r1
+     180: ee00 2a10    	vmov	s0, r2
+     184: 920d         	str	r2, [sp, #0x34]
+     186: 0949         	lsrs	r1, r1, #0x5
+     188: 2800         	cmp	r0, #0x0
+     18a: bf18         	it	ne
+     18c: 2001         	movne	r0, #0x1
+     18e: eeb8 0a40    	vcvt.f32.u32	s0, s0
+     192: ea01 0b00    	and.w	r11, r1, r0
+     196: 1bd0         	subs	r0, r2, r7
+     198: ee70 ca0e    	vadd.f32	s25, s0, s28
+     19c: eeb0 0a4a    	vmov.f32	s0, s20
+     1a0: eef0 0a48    	vmov.f32	s1, s16
+     1a4: bf18         	it	ne
+     1a6: 4610         	movne	r0, r2
+     1a8: 900e         	str	r0, [sp, #0x38]
+     1aa: f7ff fffe    	bl	0x1aa <pdlang_render+0x1aa> @ imm = #-0x4
+     1ae: eef0 0a49    	vmov.f32	s1, s18
+     1b2: f7ff fffe    	bl	0x1b2 <pdlang_render+0x1b2> @ imm = #-0x4
+     1b6: ee3c cac0    	vsub.f32	s24, s25, s0
+     1ba: eeb0 0a4c    	vmov.f32	s0, s24
+     1be: f7ff fffe    	bl	0x1be <pdlang_render+0x1be> @ imm = #-0x4
+     1c2: eeb5 0a40    	vcmp.f32	s0, #0
+     1c6: eeb0 1a49    	vmov.f32	s2, s18
+     1ca: eef1 fa10    	vmrs	APSR_nzcv, fpscr
+     1ce: bf48         	it	mi
+     1d0: eeb0 1a4d    	vmovmi.f32	s2, s26
+     1d4: ee30 1a01    	vadd.f32	s2, s0, s2
+     1d8: eebd 1ac1    	vcvt.s32.f32	s2, s2
+     1dc: ee11 0a10    	vmov	r0, s2
+     1e0: eb04 0080    	add.w	r0, r4, r0, lsl #2
+     1e4: edd0 da00    	vldr	s27, [r0]
+     1e8: ed90 1a01    	vldr	s2, [r0, #4]
+     1ec: ee3c 0a40    	vsub.f32	s0, s24, s0
+     1f0: ee31 1a6d    	vsub.f32	s2, s2, s27
+     1f4: eee1 da00    	vfma.f32	s27, s2, s0
+     1f8: eeb0 0a4b    	vmov.f32	s0, s22
+     1fc: eef0 0a48    	vmov.f32	s1, s16
+     200: f7ff fffe    	bl	0x200 <pdlang_render+0x200> @ imm = #-0x4
+     204: eef0 0a49    	vmov.f32	s1, s18
+     208: f7ff fffe    	bl	0x208 <pdlang_render+0x208> @ imm = #-0x4
+     20c: ee3c cac0    	vsub.f32	s24, s25, s0
+     210: eeb0 0a4c    	vmov.f32	s0, s24
+     214: f7ff fffe    	bl	0x214 <pdlang_render+0x214> @ imm = #-0x4
+     218: eeb5 0a40    	vcmp.f32	s0, #0
+     21c: eeb0 1a49    	vmov.f32	s2, s18
+     220: eef1 fa10    	vmrs	APSR_nzcv, fpscr
+     224: bf48         	it	mi
+     226: eeb0 1a4d    	vmovmi.f32	s2, s26
+     22a: ee30 1a01    	vadd.f32	s2, s0, s2
+     22e: eebd 1ac1    	vcvt.s32.f32	s2, s2
+     232: ee11 0a10    	vmov	r0, s2
+     236: eb04 0080    	add.w	r0, r4, r0, lsl #2
+     23a: ed90 1a00    	vldr	s2, [r0]
+     23e: ed90 2a01    	vldr	s4, [r0, #4]
+     242: ee3c 0a40    	vsub.f32	s0, s24, s0
+     246: ee32 2a41    	vsub.f32	s4, s4, s2
+     24a: eea2 1a00    	vfma.f32	s2, s4, s0
+     24e: eb09 000a    	add.w	r0, r9, r10
+     252: eb06 0180    	add.w	r1, r6, r0, lsl #2
+     256: ee31 0a6d    	vsub.f32	s0, s2, s27
+     25a: ee30 0a09    	vadd.f32	s0, s0, s18
+     25e: 4428         	add	r0, r5
+     260: ed81 0a00    	vstr	s0, [r1]
+     264: ee31 0a09    	vadd.f32	s0, s2, s18
+     268: eb06 0080    	add.w	r0, r6, r0, lsl #2
+     26c: ed80 0a00    	vstr	s0, [r0]
+     270: ea5f 70cb    	lsls.w	r0, r11, #0x1f
+     274: 4620         	mov	r0, r4
+     276: bf08         	it	eq
+     278: eb00 0087    	addeq.w	r0, r0, r7, lsl #2
+     27c: 6800         	ldr	r0, [r0]
+     27e: f11a 0a01    	adds.w	r10, r10, #0x1
+     282: f844 0027    	str.w	r0, [r4, r7, lsl #2]
+     286: f148 0800    	adc	r8, r8, #0x0
+     28a: e747         	b	0x11c <pdlang_render+0x11c> @ imm = #-0x172
+     28c: b010         	add	sp, #0x40
+     28e: ecbd 8b10    	vpop	{d8, d9, d10, d11, d12, d13, d14, d15}
+     292: b001         	add	sp, #0x4
+     294: e8bd 8ff0    	pop.w	{r4, r5, r6, r7, r8, r9, r10, r11, pc}
+     298: 00 00 00 00  	.word	0x00000000
+     29c: 00 00 f0 41  	.word	0x41f00000
+     2a0: 00 00 00 00  	.word	0x00000000
+     2a4: 00 a0 74 40  	.word	0x4074a000
+     2a8: 00 00 7a 44  	.word	0x447a0000
+     2ac: 00 00 48 42  	.word	0x42480000
+     2b0: 00 00 16 45  	.word	0x45160000
+     2b4: db 0f c9 40  	.word	0x40c90fdb
+     2b8: ab aa 2a be  	.word	0xbe2aaaab
+     2bc: 62 57 00 3c  	.word	0x3c005762
+     2c0: 00 00 00 00  	.word	0x00000000

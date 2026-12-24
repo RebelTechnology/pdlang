@@ -8,7 +8,7 @@ generator-processed set with committed descriptors is in scope. `docs/PROPOSAL-E
 document supersedes its sections 3 and 4 where they differ.
 
 **Sources and how every number was made.** pdlang files are cited as `path:line` of this tree; Pd files as `src/<file>.c` /
-`extra/<dir>/<file>.c` of Pd 0.56-5 (`f009fd8d`, `sh harness/pd_src.sh`); cyclone is `pd-cyclone` `9bc7fd1`
+`extra/<dir>/<file>.c` of Pd 0.56-5 (`f009fd8d`, `sh tests/tools/pd_src.sh`); cyclone is `pd-cyclone` `9bc7fd1`
 (cyclone's upstream checkout: `cyclone_objects/binaries/{audio,control}/*.c`, `shared/`); ELSE is
 `pd-else` `ea4610c`.
 Measured with the spike's scripts, kept outside this tree; each is cited by file name:
@@ -219,7 +219,7 @@ a `[metro] -> [set 1 2 3(` needs a cap whatever the compiler knows.
   static loadbang schedule, `$` arguments folded) and gives the box that heap; an `each` rule counts only when the number of
   sends is known (a loadbang path), else the box falls to O2 / O3. Exact where Pd is, with no deviation, for a patch that sizes
   its boxes with constants; nothing for a run-time value. Cost: `crates/pdlang-control/src/control/ext.rs` (the grammar,
-  `instance_heap`), `ext_q.rs` (the heap at the call site's box), `harness/ext_descgen.py` and its self-test, the six descriptors
+  `instance_heap`), `ext_q.rs` (the heap at the call site's box), `tests/tools/ext_descgen.py` and its self-test, the six descriptors
   and `manifest.txt` of pdlang-else (its pin moves once), about six unit tests; rows: one per class kind in pdlang-else, each
   with its `-extlib` rows.
 - **O2, a per-class cap in the descriptor.** `heap_msg` already exists: the manifest gives each of the six a number (say
@@ -274,7 +274,7 @@ net for one the descriptor does not describe (`externals/test_extrt_inert.c`).
 R2 and D2 are built (step 2). `externals/extrt/extrt.c` defines a second `getbytes` family, `pdlang_ext_hdr_getbytes`,
 `_getzbytes`, `_freebytes` and `_resizebytes`: `pdlang_ext_malloc`, `pdlang_ext_free` and `pdlang_ext_realloc` under Pd's
 names (the size `freebytes` and `resizebytes` are given is not read: the header holds the block's). A library's manifest
-names a class on a `getbytes-header <class>` header line (repeatable; `harness/ext_descgen.py` `read_manifest`), and the three
+names a class on a `getbytes-header <class>` header line (repeatable; `tests/tools/ext_descgen.py` `read_manifest`), and the three
 builds of a class compile that one with `-Dgetbytes=pdlang_ext_hdr_getbytes` (and the other three) beside the allocator's
 flags: the generator (`HDR_GETBYTES_FLAGS`), `externals/build.sh --classes` (it reads the `manifest.txt` of its `--src`
 folder, and takes the class by its name or its setup's, as the suite's `-extlib` libraries list it) and, D2, the suite's
@@ -296,8 +296,8 @@ run time gets the heap its host gives and one post per box past it. The steps, o
 | Step | Files | Rows | Check |
 |---|---|---|---|
 | 1. R1 and R3: in-place shrink, atomic method calls (built: above) | `externals/extrt/extrt.c`, a test of `externals/test_extrt_heap.c` (a shrink served in place; a failed second allocation restoring the struct and the first block) | pdlang-else: `mov.avg~`'s shrinking `size` with its `-extlib` rows (`exact`, `trace`): `pel_hp_avg_shrink` | `make -C tests extlib`; the `else-ext` and `cyclone-ext` legs; `tests` |
-| 2. R2: a `getbytes` with the header for a named class, and D2 (built: above) | `extrt.c`, `externals/build.sh`, `harness/ext_descgen.py`, `tests/tools/render.sh` (a named class built with the allocator's flags), pdlang-else's `manifest.txt` and `descriptors/limit.desc` | pdlang-else: an unconnected `limit` given a 40-atom list while closed (its native rows no longer abort; `-extlib` exact, no post) | the `else-ext` leg |
-| 3. O1's descriptor rules and the generator (built: 2.3, `msgheap`) | `ext.rs` (`msgheap` parsed, `ExtClass`), `ext_tests.rs`, `harness/ext_descgen.py`, `harness/test_ext_descgen.py`, section 2.3 here; pdlang-else's six descriptors regenerated, as measured: `mov.avg~` and `mov.rms~` `size arg0 * 8 + 64 peak`, `allpass.rev~` `size arg0 * 768 + 1136 peak sr`, `sequencer~` and `impseq~` `set const 4112 each`, `limit` `list count * 16 + 16 peak ; anything count * 16 + 16 peak` | none | `quick`; the `else-ext` leg's descriptor check |
+| 2. R2: a `getbytes` with the header for a named class, and D2 (built: above) | `extrt.c`, `externals/build.sh`, `tests/tools/ext_descgen.py`, `tests/tools/render.sh` (a named class built with the allocator's flags), pdlang-else's `manifest.txt` and `descriptors/limit.desc` | pdlang-else: an unconnected `limit` given a 40-atom list while closed (its native rows no longer abort; `-extlib` exact, no post) | the `else-ext` leg |
+| 3. O1's descriptor rules and the generator (built: 2.3, `msgheap`) | `ext.rs` (`msgheap` parsed, `ExtClass`), `ext_tests.rs`, `tests/tools/ext_descgen.py`, `tests/tools/test_ext_descgen.py`, section 2.3 here; pdlang-else's six descriptors regenerated, as measured: `mov.avg~` and `mov.rms~` `size arg0 * 8 + 64 peak`, `allpass.rev~` `size arg0 * 768 + 1136 peak sr`, `sequencer~` and `impseq~` `set const 4112 each`, `limit` `list count * 16 + 16 peak ; anything count * 16 + 16 peak` | none | `quick`; the `else-ext` leg's descriptor check |
 | 4. O1's per-box heap (built: below) | `ext.rs` (`ExtClass::box_heap`, `MsgHeap::eval`), `queue.rs` (`QueuePlan::ext_calls`), `ext_q.rs` (`box_heaps`), `crates/pdlang-codegen/src/lower/unit/ext.rs` (the carve), the driver's header counts, their tests | pdlang-else: `mov.avg~ size`, `allpass.rev~ size`, `sequencer~ set` from a loadbang, each with its `-extlib` rows `exact` and `trace` vs libpd: `pel_hp_avg_grow`, `pel_hp_apr_size`, `pel_hp_seq_set` | the `else-ext` leg; `tests`; an irdiff of both pd modes with `--base-tree`: `differing-outside-new=0` |
 
 The heap for run-time values and the deviation's text are the steps of docs/DESIGN-extrt-host.md section 5 ("ctx ABI 3:
@@ -437,7 +437,7 @@ descriptors are committed (`externals/descriptors/<class>.desc`, text).
    without its last methods.
 3. Optionally run a short audio probe (`dsp`, 16 ticks of zero, noise and ramp, `perform` each) with allocation tracing, for
    `alloc_in_perform` and for a perform-time outlet call (`outlet_*` in `perform` sets `emits_from_perform`).
-4. **Cross-check against vanilla Pd**: the same classes are created by real libpd (`harness/forms/pd_classes.c` extended with
+4. **Cross-check against vanilla Pd**: the same classes are created by real libpd (`tests/tools/forms/pd_classes.c` extended with
    the external's `*_setup`, `proto/oracle_lets.sh`) and the inlet and outlet kinds are compared (`obj_issignalinlet`,
    `obj_issignaloutlet`, `obj_ninlets`, `obj_noutlets`: `src/m_obj.c:879-921`). Any difference refuses the descriptor.
 
@@ -544,7 +544,7 @@ and listed once, every method must be listed, an outlet must be a control outlet
 a positive integer or `unbounded`; `ExtClass::messages_per_call` returns the bound (`None` for unbounded, and for a descriptor without
 the line, which a caller must also refuse). The externals census derived its "Messages per call" column from the
 same line. A `loadbang` probe goes to the object itself (the describe driver's `call N loadbang ...`,
-`harness/ext_descgen_driver.c`), as Pd's canvas sends the method to a box, not through an inlet: a class with no inlet of its own
+`tests/tools/ext_descgen_driver.c`), as Pd's canvas sends the method to a box, not through an inlet: a class with no inlet of its own
 (CLASS_NOINLET, ELSE's `closebang`) takes no message into an inlet 0.
 
 **`close_sends`** (optional, after `sends`; format 6; written only for a class whose close-time call sends). Pd calls a
@@ -669,7 +669,7 @@ compiled against the image's `m_pd.h` and its `*_setup` called after `libpd_init
 drops every post (a class's setup-time posts belong to loading the class, and pdlang runs no setup). The pdlang side of a
 row is linked by `tests/tools/render.sh` with `externals/extrt/extrt.c` and the same C for each `<class>_setup` the
 compiled object imports. The
-prototype did the same on `harness/forms/pd_classes.c` (`proto/oracle_lets.sh`): `avg~`, `peakamp~` created by libpd with the
+prototype did the same on `tests/tools/forms/pd_classes.c` (`proto/oracle_lets.sh`): `avg~`, `peakamp~` created by libpd with the
 cyclone objects linked, the lets read through `obj_issignalinlet`, identical to the runtime's (4.1).
 
 The expected margin: the external's C is the same in both sides; pdlang's build compiles it without fast-math, libpd's copy
@@ -798,14 +798,14 @@ to an object of no class`). Pd's API has no ctx
 argument (libpd without `PDINSTANCE` has the same global), so two threads must not run two ctxs of a patch with externals at
 once (section 3). A function `m_pd.h` declares that a class must not use here (GUI, files, threads, named state, stdio, the
 wall clock) is not defined, so a class that calls one fails to resolve it, and the descriptor generator names that
-symbol as its refusal cause: `harness/ext_descgen.py` reads `nm -u` of the class's object against the runtime's defined symbols
+symbol as its refusal cause: `tests/tools/ext_descgen.py` reads `nm -u` of the class's object against the runtime's defined symbols
 (libc's functions link natively, so a link error could not name them). One clock call is served: a class's `time` is
 compiled as `pdlang_ext_time` (with the allocator's `-D` flags), which reads 0. ELSE's `get_seed` (Source/Shared/random.c)
 seeds a generator with `time(NULL) * n` when it is given no seed, so under the runtime such a class draws the same numbers on
 every run, where Pd's differ from run to run (Pd's own run is no oracle then); with a seed (`-seed 1`) both draw the same.
 
 - **Shared sources.** A library's helpers that several classes call (ELSE's `Source/Shared/random.c`, `buffer.c`) are a
-  manifest's `shared` lines (`harness/ext_descgen.py` `read_manifest`). The generator compiles each once, with the classes'
+  manifest's `shared` lines (`tests/tools/ext_descgen.py` `read_manifest`). The generator compiles each once, with the classes'
   flags and `-ffunction-sections -fdata-sections`, links them into every class's driver with `-Wl,--gc-sections`, and links
   them into the libpd oracle of `--check`; `externals/build.sh --shared SOURCE` puts each into the library once (a patch's
   link with `-Wl,--gc-sections` keeps only the functions its classes reach). `refusal_symbol` follows a class's undefined
@@ -872,7 +872,7 @@ method, `tick skipped` in `perform`, `call abandoned` otherwise).
 ### 2.3 The descriptor
 
 1.4. The compiler reads descriptors through `crates/pdlang-control/src/control/ext.rs` (new: parse, validate, the class table;
-no LLVM, so `harness/check_layers.py` is unaffected), builds the patch's list of external boxes (`ext_boxes`, `control/ext_q.rs`:
+no LLVM, so `tests/tools/check_layers.py` is unaffected), builds the patch's list of external boxes (`ext_boxes`, `control/ext_q.rs`:
 instance, class, constant creation atoms, the size rule evaluated), makes the front end know the class (the driver leaves
 the descriptor classes out of its unknown-class diagnostics in libpd / pdlang mode, `driver/mod.rs` `class_diagnostics`),
 and gives each node its let shape. A descriptor class is consulted in `libpd` / `pdlang` mode only; in
@@ -1127,8 +1127,8 @@ ELSE's `xmod~` reads buffer.c's sine table (`read_sintab`), which `init_sine_tab
 `sine~` and others. Pd links a library's classes into one binary, so a box of one of those classes makes the table for
 every class; with none, `xmod~` reads a null table and crashes Pd. pdlang's module calls the setups of every class of the
 patch before any constructor, so a patch with a maker box runs as Pd does. The value is `<function> <class>...`, the
-classes whose code reaches the function. `ExtClass::needs_refusal` refuses, in `ext_boxes` (the compile, `dev queue-diag
---all` and `harness/blockers.py`), the first box of such a class in a patch with no box of one of them, naming the class,
+classes whose code reaches the function. `ExtClass::needs_refusal` refuses, in `ext_boxes` (the compile and `dev queue-diag
+--all`), the first box of such a class in a patch with no box of one of them, naming the class,
 the function, the number of makers and the first three: `` `xmod~` reads the table `init_sine_table` makes (its
 descriptor's `needs` line), which its own code never makes, and no box of the patch is of one of the 27 classes that make
 it (`balance~`, `fbsine~`, `fm~`, ...), so the C external would read a missing table; it is not lowered in libpd / pdlang
@@ -1365,7 +1365,7 @@ every class used, every constructor in box order (`ext_new`), the patch's `loadb
 instance order, then ticks, whose first fires the clocks the loadbangs set (a `[delay 0]`'s) before its `perform`s. Pd opens a
 patch with DSP suspended and starts it after the loadbangs (`glob_evalfile`, `src/g_canvas.c:2277-2289` at f009fd8d:
 `pd_doloadbang`, then `canvas_resume_dsp`), even when the host sent `pd dsp 1` before it opened the patch, as the oracle's does
-(`harness/pd_io_driver.c:147-152`); a clock set at load fires in the first `sched_tick`, after DSP started. In a patch on the
+(`tests/tools/pd_io_driver.c:147-152`); a clock set at load fires in the first `sched_tick`, after DSP started. In a patch on the
 run-time queue the loadbang messages are its target 0, the queue's first node, which runs at time 0 before any other: its last
 call is the module's internal `ext.dsp(ctx)`, holding the units' `pdlang_ext_dsp` calls (`lower/unit/ext.rs` `emit_init`,
 `lower/queue_gen.rs`), so a `dsp` method reads what a load-time message set (`fiddle~`'s `npoints`, its attack and vibrato
@@ -1574,7 +1574,7 @@ and `perform` (**perform context**, inside a unit call).
   crash.
   A list a signal class sends from `perform` has its length on the outlet token as a control class's has (`c:list2`, 2.3):
   the generator's `sends` measurement covers control classes alone, so for a class with signal lets and a list outlet
-  `measure_perform_lists` (`harness/ext_descgen.py`) makes an instance with a constant input of 1, sends it each of its
+  `measure_perform_lists` (`tests/tools/ext_descgen.py`) makes an instance with a constant input of 1, sends it each of its
   probe floats with 64 blocks after each, and takes the atom counts of what `perform` sent; a class that sends one is
   `emits_from_perform yes` whatever its probe with no message showed. ELSE's `xgate~` and `xselect~` send `<channel> 0`
   when a channel's fade-out ends (rows `pel_xg_gate`, `pel_xs_sel`, the lists exact in both pd modes); their channel
@@ -1594,7 +1594,7 @@ and `perform` (**perform context**, inside a unit call).
 (vendored unmodified with licence and a `PROVENANCE` line: upstream path, commit, sha256), `descriptors/<class>.desc`,
 `build.sh`. `pdlang -c -emit-header` lists the setup symbols and the ext ABI version in the header (`driver/header.rs`);
 `examples/host-c/build.sh` is unchanged (`tone.pd` has no external) and the harness builds the classes it links itself
-(`harness/plibpd.py` `ext_link_objects`: a class libpd.a also defines with libpd.a's own flags, `-O3 -ffast-math`, so both
+(`tests/tools/plibpd.py` `ext_link_objects`: a class libpd.a also defines with libpd.a's own flags, `-O3 -ffast-math`, so both
 sides run the same code; any other with `EXT_LINKED_FLAGS`, IEEE `-O2`, as the oracle driver builds it, since a fast-math
 build may fold a NaN away); a user's build is `externals/build.sh` (2.9).
 
@@ -1638,7 +1638,7 @@ that fails to compile is named with its first error in `classes.txt` and the scr
 ### 2.10 The descriptor path
 
 A user's own external reaches the compiler as a descriptor file, without a change to the compiler: `pdlang -c
---ext-path=<dir> patch.pd` (repeatable, also `--ext-path <dir>`; the render commands take it too, which `harness/plibpd.py
+--ext-path=<dir> patch.pd` (repeatable, also `--ext-path <dir>`; the render commands take it too, which `tests/tools/plibpd.py
 --pdlang-arg=--ext-path=<dir>` passes).
 
 - **Search order.** After the load, `compile::build` (`crates/pdlang-codegen/src/compile.rs`, `with_ext_path`) hands the
@@ -1716,7 +1716,7 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   with Pd's values; `LB_INIT` and `LB_CLOSE` are never sent to a C external, and a box of a class whose `LB_CLOSE`
   call sends (the descriptor's `close_sends` line, section 2.3) is refused by name in a sub-patch or an abstraction,
   where Pd makes that call when the patch closes. The descriptor generator probes the method with `loadbang 0`
-  (`harness/ext_descgen.py` `send_probes`) and `loadbang 2` (`measure_close_sends`), each to the object itself. The same desugar drops a connection from an
+  (`tests/tools/ext_descgen.py` `send_probes`) and `loadbang 2` (`measure_close_sends`), each to the object itself. The same desugar drops a connection from an
   outlet a C external's descriptor does not list, with a `dropped-connection` warning, as Pd's `canvas_connect` fails it.
 - **ELSE's `lb` / `loadbanger`, lowered to vanilla boxes.** Decided: the desugar lowers these two classes itself
   (`extload.rs` `lower_else_lb`; the form and the refusals in `control/ext_q.rs` `else_lb_form`,
@@ -1830,7 +1830,7 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   so the `&'static ExtClass` a lookup returns stays valid and compiling the same descriptors again takes no more memory.
   A load on a thread that has started no compile (a unit test calling `ExtClass::load_ext_path` itself) registers its
   classes process-wide, for every such thread: unit tests load
-  classes under names no other test uses: the fixture descriptors `harness/testdata/extpath/fixtures/pfx*.desc`
+  classes under names no other test uses: the fixture descriptors `crates/pdlang-control/testdata/extpath/fixtures/pfx*.desc`
   (one per shape the lowering builds: a signal unit with inlet scalars, a mixed unit with and without a clock, control
   classes with forwarding and float inlets, list outlets of one and two atoms; no C defines them, the tests read the IR,
   the queue plan and the header) or descriptors a test writes to a temp dir.
@@ -1851,7 +1851,7 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   byte for byte, and they derive `bob~` and `lrshift~` units and `choice` a control class (a unit test,
   `extpath_tests.rs`). No reader uses a class list: every one asks the descriptor (`ExtClass::is_unit`,
   `is_control`, `is_mixed`; `control/build_queue.rs` `pd_ctl_outlet`, `lower/delay.rs` `ctl_outlet`, `lower/resolve.rs`),
-  and the harness reads the kind a library manifest gives (`harness/ext_descgen.py` `MANIFEST` for the core's classes).
+  and the harness reads the kind a library manifest gives (`tests/tools/ext_descgen.py` `MANIFEST` for the core's classes).
 - **Errors.** A `<dir>` that is not a directory, in every mode (`the --ext-path directory '<dir>' does not exist or is not
   a directory`: a mistyped folder that silently loses a class is worse than for `-I`); a descriptor that fails validation
   (`<file>: ` and `parse_descriptor`'s text, which names the class and the key, or the format, 2.3); a file named for another class (key
@@ -1862,16 +1862,16 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   not in `libpdlang_ext.a` (which holds the built-in classes only) and that the user links its own C, and declares its
   setup function apart from the built-in classes'. For a class the library does not build, the user compiles the external's C
   with `-DPD` (as Pd's `extra/makefile.subdir` does; Pd's `loop~.c` defines its class only under it, and
-  `harness/ext_descgen.py` compiles with it too) and `-I externals/include`, and links it beside the object, which
+  `tests/tools/ext_descgen.py` compiles with it too) and `-I externals/include`, and links it beside the object, which
   carries the runtime the external calls (docs/USER-GUIDE.md, "Your own external").
-- **The test external.** `byogain~` (`harness/testdata/extpath/src/byogain~.c`, this project's own, GPL-3.0-or-later):
+- **The test external.** `byogain~` (`crates/pdlang-control/testdata/extpath/src/byogain~.c`, this project's own, GPL-3.0-or-later):
   one signal inlet and outlet, the signal times a gain, its float creation argument or its `gain` method's; no vanilla,
   cyclone or ELSE class has its name, and neither `externals/descriptors/`, `externals/build.sh` nor libpd holds it.
-  Its descriptor is `harness/testdata/extpath/descriptors/byogain~.desc`, written by `ext_descgen.py --class
-  'byogain~' --setup byogain_tilde_setup --src harness/testdata/extpath/src/byogain~.c` (`test_ext_descgen.py`
+  Its descriptor is `crates/pdlang-control/testdata/extpath/descriptors/byogain~.desc`, written by `ext_descgen.py --class
+  'byogain~' --setup byogain_tilde_setup --src crates/pdlang-control/testdata/extpath/src/byogain~.c` (`test_ext_descgen.py`
   checks it byte for byte). The 5 `p365` patches of the suite's `tests/cases/extpath.mk` (`tests/patches/extpath/`)
   render it bit for bit as libpd does with the same C linked in (`exact`) with a line-exact trace in both pd modes.
-  `harness/testdata/extpath/byo/loop~.desc` is the bring-your-own path's descriptor of Pd's `loop~` (its `library`
+  `crates/pdlang-control/testdata/extpath/byo/loop~.desc` is the bring-your-own path's descriptor of Pd's `loop~` (its `library`
   line `byo`, the built-in one's but for it), kept out of that folder: a folder holding it would replace the built-in
   descriptor, with the `ext-descriptor-override` warning.
 - **Its methods.** A message that calls a method of a loaded unit (`byogain~`'s `gain 0.3` from a `loadbang`, a host's
@@ -1886,7 +1886,7 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   flags and library name: everything library-specific), `descriptors/` (committed), `tests/signal`, `tests/pd` and `tests/lib`
   (patches that create a cyclone class), `tests/suite/` (those patches as a family of the compliance suite, written by its
   `scripts/gen_suite.py`) and a Makefile with no cyclone logic. Its targets run in this project's image with `PDLANG=<checkout>` and write only under `O=`: `descriptors`
-  (`harness/ext_descgen.py --manifest`, the bring-your-own path over a whole manifest: the 65 descriptors equal
+  (`tests/tools/ext_descgen.py --manifest`, the bring-your-own path over a whole manifest: the 65 descriptors equal
   `externals/descriptors/` byte for byte), `check-descriptors`, `check-lets` (`ext_descgen.py --check --manifest`), `lib
   TARGET=native|wasm32|arm` (`externals/build.sh --classes`: the classes alone, linked after the patch object, which
   carries the runtime), `check-provenance` and `check`. This tree pins the repo's git tree in `ci/cyclone.pin` and mounts it
@@ -2093,7 +2093,7 @@ copied. `box_outlets` is its outlets (with the `CREATION_RULES` and `words` case
   `sends_from_clock`; `lower/unit/ext.rs` `main_inlet_takes_no_float` (the first inlet); `resolve.rs` `fold_fanin`,
   `build.rs` `bgm_feedback_close`, `delay.rs` `signal_loop_check` and `pd_order_src` (whether a class is a unit, or
   has no signal outlet); `words_lets_refusal` and `check_table` (no row on such a class).
-- The generator: `harness/ext_descgen.py` `describe_class` (writes the line), `proxy_entries` (each row's proxies),
+- The generator: `tests/tools/ext_descgen.py` `describe_class` (writes the line), `proxy_entries` (each row's proxies),
   `survey_expect` / `survey_class` (`--survey` compares the instance's lets at a row's value with the row's, read by
   `letshape_rows`). Built.
 - The grep's other hits are not a class's lets: the expression boxes' `inlets` (`sigexpr.rs`, `sigexpr/inlets.rs`,
@@ -2144,8 +2144,8 @@ build.
 
 **Lists: the census.** The ELSE abstraction census (`docs/DESIGN-else-canvas.md` section 1) rerun on a release
 build of this tree, pdlang-else at its pin: the 126 targets (ELSE's `Abstractions/Audio` and
-`Abstractions/Merda/Modules`, each compiled as a top-level patch in pdlang mode, every refusal listed by
-`harness/blockers.py`, `--max 1000`, 60 s a compile) and the 72 other abstractions that
+`Abstractions/Merda/Modules`, each compiled as a top-level patch in pdlang mode, every refusal listed
+one after another, at most 1000 per patch, 60 s a compile) and the 72 other abstractions that
 hold a box of the 20 classes, compiled the same way; then every `#X obj` box of the 20 classes in ELSE's
 abstractions (porres/pd-else at `ea4610c`, help files left out: 414 boxes in 123 files, none of `ceil`, `floor`,
 `trunc`, `hz2rad`, `rad2hz` or `delace`) matched to the rows at its file and line, its inlets' feeders read from the
@@ -2259,8 +2259,8 @@ missing is the descriptor's word for what a list of L floats sends.
   rule is the class's C read (unmerge.c `unmerge_list`, delace.c `delace_list`, the one-outlet classes' `ALLOCA` of
   `ac` atoms) and then measured over its grid, as `letshapes`'s rows are; a class whose calls fit no rule gets no
   line.
-- *The generator's measurement* (built). `harness/ext_descgen.py` `measure_listsends`, run as `ci/container.sh run
-  python3 -I harness/ext_descgen.py ...` like every descriptor: for each creation vector of the class
+- *The generator's measurement* (built). `tests/tools/ext_descgen.py` `measure_listsends`, run as `ci/container.sh run
+  python3 -I tests/tools/ext_descgen.py ...` like every descriptor: for each creation vector of the class
   (`listsends_vectors`: its vectors, each grid point of its `letshapes` rows, and the first vector with each of its
   creation atoms 0..2 set to each of 0..4 and -1..-3 and +- 2^-8) and each value of `LISTSENDS_INLET_VALUES`
   (`SEND_INLET_VALUES`, 0..4 and -1..-3, written as a float into every inlet past the first before the lists, as
@@ -2281,7 +2281,7 @@ missing is the descriptor's word for what a list of L floats sends.
   and the key is format 13 (`KEYS`, `FORMAT_MAX`, `LATER_KEYS`), as `letshapes` was 12. Behind the same opt-in,
   `listsends_msgheap` adds a `msgheap` entry for the `float` and `list` methods the manifest's `msgheap` lines do not
   name: the lists from the start 1 that take heap on a fresh instance (`msgheap_calls`), fitted by `measure_msgheap`
-  as any entry. `harness/test_ext_descgen.py` `test_listsends` self-tests it on synthetic classes shaped as
+  as any entry. `tests/tools/test_ext_descgen.py` `test_listsends` self-tests it on synthetic classes shaped as
   `unmerge` (`groups:1:1`, after its `letshapes` row), `delace` (`deal`), `ceil` (`each:0`), `quantizer`
   (`each:0@0=0:0`), `op` (`float=widest:0 list=widest:0` and `msgheap list count * 16 + 16 peak`), `slice`
   (`split:0:1`) and `loop` (no line, the call printed). Behind the same opt-in, a list outlet (`outlet_new(..,
@@ -2374,11 +2374,11 @@ list of 2) past it, part 3 fixed `quantizer`'s deviation measured above and part
 1. *The `letshapes` line* (built). `crates/pdlang-control/src/control/ext.rs`: the key, format 12, the reader and its
    refusals, `LetShape`, `BoxLets`, `ExtClass::box_lets`, `box_outlets` through it; `check_shape` still refuses every
    value of a row, so no consumer reads a row yet. Its unit tests are `control/ext_letshapes_tests.rs` (each refusal's
-   text; the fixture `harness/testdata/extpath/fixtures/pfxshape~.desc`, shaped as `xfade~`, read and loaded; `box_lets`
-   at a value of a row, outside every row and at a `letvalues` value). `harness/ext_descgen.py`: `measure_letshapes`
+   text; the fixture `crates/pdlang-control/testdata/extpath/fixtures/pfxshape~.desc`, shaped as `xfade~`, read and loaded; `box_lets`
+   at a value of a row, outside every row and at a `letvalues` value). `tests/tools/ext_descgen.py`: `measure_letshapes`
    over `letvalue_pieces`, the two `measure_sends` changes for a row's measurement only, the `--letshapes` flag and
    the manifest key `letshapes` (the opt-in: a class not listed gets no line, so every committed descriptor of the
-   core and of both libraries is regenerated byte for byte), `--survey` reading rows; `harness/test_ext_descgen.py`
+   core and of both libraries is regenerated byte for byte), `--survey` reading rows; `tests/tools/test_ext_descgen.py`
    self-tests each on two synthetic classes (one shaped as `xfade~`, whose heap steps inside a piece, one as `router`
    and `delace`). It moves no suite row and no IR (an irdiff of the default rows in both pd modes shows no difference).
 2. *Control classes* (built). pdlang-else: its manifest lists `shift`, `robin`, `router`, `selector`, `listspread`,
@@ -2429,7 +2429,7 @@ list of 2) past it, part 3 fixed `quantizer`'s deviation measured above and part
    running ELSE's C in both pd modes unless named refused.
    1. *The `listsends` line* (built). `crates/pdlang-control/src/control/ext.rs`: the key, format 13
       (`FORMAT_MAX`), its reader and refusals, `ListRule`, `ListKind`, `ListAtom`, `ExtClass::list_sends`,
-      `ListRule::calls` (*The reader* above); no consumer reads it. `harness/ext_descgen.py`: `measure_listsends`,
+      `ListRule::calls` (*The reader* above); no consumer reads it. `tests/tools/ext_descgen.py`: `measure_listsends`,
       the rules tried in order, the `@0` suffix, the manifest key and the `--listsends` flag (the opt-in: no class
       listed, so every committed descriptor of the core and both libraries regenerates byte for byte), the `float`
       and `list` heap (`listsends_msgheap`) behind the same opt-in (*The generator's measurement* above). Unit tests
@@ -2438,8 +2438,8 @@ list of 2) past it, part 3 fixed `quantizer`'s deviation measured above and part
       bare, and `unmerge 3` given 2 and 2.5 into inlet 1) and `delace` (n 2..4, bare) over L 0..12 measured under
       libpd running ELSE's C, atom for atom (`crates/pdlang-control/testdata/listsends/calls.txt`), every one equal;
       `each:1,0`, `one:0|1|2` (and a box of fewer outlets), `widest` (k 1..3, L 1..6, and a list into inlet 1) and
-      `@0=0:0` / `@0=0:1`; the fixture descriptor `pfxgroups.desc` in `harness/testdata/extpath/fixtures/` (a
-      `groups:1:1` line) read and loaded. `harness/test_ext_descgen.py` `test_listsends` (above). No row and no IR
+      `@0=0:0` / `@0=0:1`; the fixture descriptor `pfxgroups.desc` in `crates/pdlang-control/testdata/extpath/fixtures/` (a
+      `groups:1:1` line) read and loaded. `tests/tools/test_ext_descgen.py` `test_listsends` (above). No row and no IR
       moves (an irdiff of the default rows in both pd modes shows no difference).
    2. *`unmerge`, `delace`, the one-outlet classes, `sort` and `routeall`* (built). pdlang-else: its manifest
       lists them under `listsends` (all of the 20 but `loop`, `op` and `quantizer`; the key documented in its
@@ -2516,7 +2516,7 @@ list of 2) past it, part 3 fixed `quantizer`'s deviation measured above and part
    5. *`slice`* (built). The rule `split:<a>:<i>` (*The form* above): `control/ext.rs` `ListKind::Split`, its parse
       and `ListRule::calls`; `control/ext_q.rs` `list_arm_shapes`, a list of two or more floats refused with
       `PD_EXT_LIST_RUNTIME_REFUSAL` when the count inlet is connected and a float given an arm of one float on each
-      of outlets 0 and 1 there; `harness/ext_descgen.py`: `listsends_predict`, `listsends_fits` and
+      of outlets 0 and 1 there; `tests/tools/ext_descgen.py`: `listsends_predict`, `listsends_fits` and
       `listsends_rule_text` for the rule, `fit_listsends` trying it after `groups`, the counts -1..-3 (and +- 2^-8)
       in `LISTSENDS_ATOM_VALUES` and `LISTSENDS_INLET_VALUES` (without them no call of a negative count is measured
       and the n < 0 half of the rule would stand unmeasured; every other ELSE descriptor regenerates byte for byte
@@ -2531,7 +2531,7 @@ list of 2) past it, part 3 fixed `quantizer`'s deviation measured above and part
       text). Unit tests: `control/ext_listsends_tests.rs` (the parse of `split:0:1` and its refusals; `calls` at
       the counts 2, -2, 0 and 5 for L 1..6, inlet 1's float truncated toward zero, a box of one outlet refused),
       `control/ext_listsends_q_tests.rs` (`slice 2`'s and `slice -2`'s arms and the reference machine running
-      them, the run-time refusal with inlet 1 connected and the float's two arms), `harness/test_ext_descgen.py`
+      them, the run-time refusal with inlet 1 connected and the float's two arms), `tests/tools/test_ext_descgen.py`
       `test_listsends` (a synthetic `slice`, `synsl`, fitted to `split:0:1`). No pdlang suite row holds `slice`, so
       the default rows' IR does not move.
 6. *Past the grid.* The grid's last integer raised (each row is one piece more per integer), when a census finds a
@@ -2595,7 +2595,7 @@ adds no count of the names (it adds none for creation symbols either).
 **Which atoms may be symbols: the descriptor's.** What a class does with a symbol is its own C, which the runtime runs
 as Pd does; what the compiler relies on is what the descriptor measured (the arms of `sends` / `listsends`, the
 `msgheap`, the outlets' floats). The generator probes a method with floats, but a typed `s` / `S` argument with the
-symbol `x` and the `symbol` slot with `symbol x` (`harness/ext_descgen.py` `method_probes`), and it records an emitted
+symbol `x` and the `symbol` slot with `symbol x` (`tests/tools/ext_descgen.py` `method_probes`), and it records an emitted
 message's atom count only, not whether its atoms were floats, while the outlet hook of a compiled call takes floats
 only (a symbol out is dropped with one post, `ext-outlet-shape`). So a symbol atom is admitted only where the
 descriptor says the method was measured with a name there and sent floats:
@@ -2606,7 +2606,7 @@ descriptor says the method was measured with a name there and sent floats:
 - *A `symatoms` line, format 15 (built for the `symbol` and `anything` slots).* `symatoms <selector>=<k>[,<k>...]
   ...`, one entry per method, the atoms (0 the first argument; for the `anything` slot 0 is the selector) a constant
   symbol may take. The generator writes it only for a class its library's manifest lists under `symatoms <class>`
-  (`harness/ext_descgen.py` `MANIFEST_CLASS_KEYS`, the BYO path's `--symatoms`), as `listsends` is opted into: the
+  (`tests/tools/ext_descgen.py` `MANIFEST_CLASS_KEYS`, the BYO path's `--symatoms`), as `listsends` is opted into: the
   probes run on the classes a library names, so no descriptor of this tree, ELSE's or cyclone's other classes moves
   (each library's `make check-descriptors` holds them byte for byte), and a class is admitted by its library's
   choice of rows to prove it. `measure_symatoms` probes each of the `symbol` and `anything` slots the class has with a
@@ -2725,7 +2725,7 @@ these lines show the rule lifts; the 92 gimme and 84 `list` classes are lifted a
    `DESCRIPTORS`), `build_queue.rs`, `bounds.rs`, `qsim.rs`, `bounds_slot_tests.rs`, `ext_q_tests.rs`,
    `crates/pdlang-codegen/src/lower/queue_gen.rs`, `queue_gen/ext.rs` (and its `ext_tests.rs`), `lower/unit/ext.rs`,
    `crates/pdlang-driver/src/driver/header.rs` (and `driver/tests.rs`'s header assertion), `docs/STATE-ABI.md`, and
-   P2's own files (`externals/build.sh` `CLASSES`, `harness/ext_descgen.py` `MANIFEST`, `externals/descriptors/
+   P2's own files (`externals/build.sh` `CLASSES`, `tests/tools/ext_descgen.py` `MANIFEST`, `externals/descriptors/
    pique.desc`, `crates/pdlang-front/src/pdtree.rs`, `tests/cases/extpique.mk` and its patches,
    `tests/cases/vanilla.mk` (the `pvan_pique*` refusals that move), `docs/STATUS.md`,
    `docs/OBJECTS.md`, `docs/VANILLA-SCOPE.md`). Rows: P2's (both pd modes, native `exact` and line-exact vs libpd;
@@ -2737,7 +2737,7 @@ these lines show the rule lifts; the 92 gimme and 84 `list` classes are lifted a
    --allow-lift`): libpd and pdlang mode each `new-rows=9 lifted=2 moved=2 differing-outside-new=0`, the lifted
    comparisons `pvan_pique_a` (drv, arm) and the moved ones `pvan_pique` (its refusal now the run-time table name);
    hvcc mode's default rows `differing=0` with `--drop-mode-help` (4,813 comparisons, the suite's 3,316).
-3. *The `symatoms` line* (built for the two slots, on cyclone's `onebang`). `harness/ext_descgen.py` (the manifest
+3. *The `symatoms` line* (built for the two slots, on cyclone's `onebang`). `tests/tools/ext_descgen.py` (the manifest
    key, `measure_symatoms`, the line, `LATER_KEYS` 15) and its self-test (`test_symatoms`: a class as onebang admitted
    at both slots, one that sends the name on as a symbol at neither, one admitted at `symbol` alone),
    `crates/pdlang-control/src/control/ext.rs` (the key, format 15, `parse_symatoms`, `symbol_atoms` the union),
@@ -2763,8 +2763,8 @@ refuses a connection from an outlet whose descriptor type is not `float`, `bang`
 `crates/pdlang-codegen/src/lower/queue_gen/ext.rs`) runs the arm whose outlet and float count match, any other message
 of a wired outlet dropped with `pdlang_ext_shape_drop`'s post. The generator types an outlet `c:anything`
 (`outlet_new(.., 0)` or `&s_anything`) unless every probe sent one atom from it (`c:list1`; `list_outlets`,
-`harness/ext_descgen.py`), and its driver prints each emitted message's selector and atoms without their types
-(`harness/ext_descgen_driver.c` `on_out`: a float `%.9g`, a symbol its name). This section decides the outlet end to
+`tests/tools/ext_descgen.py`), and its driver prints each emitted message's selector and atoms without their types
+(`tests/tools/ext_descgen_driver.c` `on_out`: a float `%.9g`, a symbol its name). This section decides the outlet end to
 end: what each blocked class sends, the hook, the descriptor line, what the queue builds and the steps; its first class
 is ELSE's `float2bits`, which sends constant selectors and floats and takes no symbol in.
 
@@ -2847,10 +2847,10 @@ search is byte compares over rodata, no soft-double).
 the class was given, `c<name>` one constant symbol of its C, `n<n>` symbols it made, `-` none (`0=list:f32,mantissa:f23,
 exponent:f8,sign:f1` for `float2bits`; `tag:s1+ck+f1` a symbol given, the constant `k`, a float: the `+` keeps a
 `c<name>` from running into the next entry). The generator writes it only for a class its library's manifest lists under
-`outshapes <class>` (`MANIFEST_CLASS_KEYS`, `harness/ext_descgen.py`), as `symatoms` and `listsends` are opted in, so no
+`outshapes <class>` (`MANIFEST_CLASS_KEYS`, `tests/tools/ext_descgen.py`), as `symatoms` and `listsends` are opted in, so no
 other descriptor of this tree, ELSE's or cyclone's moves (each library's `make check-descriptors`). `measure_outshapes`
 runs the class's method probes and its `sends` sequence with the driver printing each atom's type (a `-t` option of
-`harness/ext_descgen_driver.c`, `f:<v>` / `s:<name>`, passed only for a listed class), and records each connected
+`tests/tools/ext_descgen_driver.c`, `f:<v>` / `s:<name>`, passed only for a listed class), and records each connected
 outlet's distinct (selector, atom types) pairs; a symbol atom is `s` when its name is one the probes gave the instance
 (creation atoms included), `c` when it is the same name whatever the probes gave, else `n`. A selector holding `,`,
 `:` or `=`, a shape of more than 64 atoms or more than 32 shapes on an outlet is refused naming the class. The token
@@ -2896,8 +2896,8 @@ row, `EXTRT_ABI` 4.
 
 1. *The atom hook and constant selectors: `float2bits`.* Owns `externals/extrt/extrt.c` (`pdlang_ext_outa_fn`,
    `extrt_couta`, `emit`, `pdlang_ext_call_a`, the four entries' save and restore), a new `externals/test_extrt_callsel.c`
-   and its lines in `tests/tools/extlib.sh`, `harness/ext_descgen_driver.c` (`-t`), `harness/ext_descgen.py`
-   (`outshapes`, `measure_outshapes`, `LATER_KEYS`) and `harness/test_ext_descgen.py`,
+   and its lines in `tests/tools/extlib.sh`, `tests/tools/ext_descgen_driver.c` (`-t`), `tests/tools/ext_descgen.py`
+   (`outshapes`, `measure_outshapes`, `LATER_KEYS`) and `tests/tools/test_ext_descgen.py`,
    `crates/pdlang-control/src/control/ext.rs` (`KEYS`, `FORMAT_MAX`, `ExtClass::outshapes`) and `ext_tests.rs`,
    `control/queue.rs` (`QExtArm::sel`, `ExtHost::call_sel`, `walk_ext`), `control/ext_q.rs` (`ext_arms`) and
    `ext_q_tests.rs`, the other builders of `QExtArm` (`control/build_queue.rs`, `bounds.rs`, `qsim.rs`, which copy
@@ -2928,7 +2928,7 @@ row, `EXTRT_ABI` 4.
    own. `externals/test_extrt_callsel.c` (in `make -C tests extlib`) runs `float2bits`' four messages through the
    hook, a float call nested in it keeping its own hook, a symbol atom's name, a pointer atom dropped with one post
    and a message of 70 atoms clipped to 64.
-2. *Several float shapes on one outlet: `factor`, `listspread`.* `harness/ext_descgen.py` (a manifest line of extra
+2. *Several float shapes on one outlet: `factor`, `listspread`.* `tests/tools/ext_descgen.py` (a manifest line of extra
    float probes for `outshapes`, `factor`'s powers of two that reach each length 1 to 24; `outshapes` inside a
    `letshapes` entry), `control/ext.rs` (that entry's parse), pdlang-else's manifest, descriptors and rows. No runtime
    or codegen change.
@@ -2954,7 +2954,7 @@ row, `EXTRT_ABI` 4.
    `pel_lsp_d` (no argument, two outlets: a bang clipped to the last, an index 0 clipped to 1) and `pel_lsp_1`
    (`listspread 1`: atoms past its one outlet dropped) are exact and line-exact vs libpd running ELSE's C in both pd
    modes, the first and the fourth also linked with the library; no other descriptor of either library moved.
-3. *Symbol atoms that echo, and run-time selectors: `symbol2any`, then `break`, `listfunnel`.* `harness/ext_descgen.py`
+3. *Symbol atoms that echo, and run-time selectors: `symbol2any`, then `break`, `listfunnel`.* `tests/tools/ext_descgen.py`
    (`s` / `c` / `n`; `measure_symatoms` admitting a slot whose messages are its outlets' `outshapes`, so
    `symbol2any`'s `symbol` slot is admitted), `control/ext_q.rs` (`QAtom::Id` arms, the table entries of a box's
    constant symbols, `PD_EXT_OUTLET_MADE_REFUSAL`), `control/symvals.rs` (`SymTab` order), `lower/queue_gen.rs`
@@ -3025,9 +3025,9 @@ row, `EXTRT_ABI` 4.
    every class with an `(s)` shape (`0x10`, which `symbol2any` echoes, is refused); the generator's `symbol x` probe
    checks that a plain name echoes.
 
-   *Files* (each grepped at this tree): `harness/ext_descgen.py` (`measure_outshapes`: the selector's class;
+   *Files* (each grepped at this tree): `tests/tools/ext_descgen.py` (`measure_outshapes`: the selector's class;
    `symatoms_fits` / `measure_symatoms`: a slot admitted by its outlets' shapes; the format-17 `format` line) and
-   `harness/test_ext_descgen.py`; `crates/pdlang-control/src/control/ext.rs` (`parse_outshapes`, `OutShape::sel` a
+   `tests/tools/test_ext_descgen.py`; `crates/pdlang-control/src/control/ext.rs` (`parse_outshapes`, `OutShape::sel` a
    constant or the given selector, `FORMAT_MAX`, `KEYS`) and `ext_tests.rs`; `control/queue.rs` (`QExtArm::sel`,
    `walk_ext`, `ExtHost::call_sel`); `control/ext_q.rs` (`ext_arms`, `shape_message`, the plain-name check in
    `slot_symbol_call`) and `ext_q_tests.rs`; the builders that copy `sel` (`control/build_queue.rs`, `bounds.rs`,
@@ -3221,9 +3221,9 @@ row, `EXTRT_ABI` 4.
    *Build steps*, each one task, A before B (B's arms are A's):
 
    A. *`listfunnel`: names past atom 0 and `s` atoms as constants.* Files (each grepped at this tree):
-   `harness/ext_descgen.py` (`outshape_runs` and `measure_outshapes`' given names: the `anything` slot under `x`,
+   `tests/tools/ext_descgen.py` (`outshape_runs` and `measure_outshapes`' given names: the `anything` slot under `x`,
    renamed; `SYMATOMS_SLOTS`, `symatoms_probes`, `measure_symatoms`: `list` and the `*` probes; `outshape_fits`: a set of
-   names; `desc_text`: format 18 for `=*`) and `harness/test_ext_descgen.py` (a fixture as `listfunnel` measuring `list=*
+   names; `desc_text`: format 18 for `=*`) and `tests/tools/test_ext_descgen.py` (a fixture as `listfunnel` measuring `list=*
    anything=*` and `0=list:f2,list:f1+s1`; `synsb`'s and `synecho`'s lines as now); `crates/pdlang-control/src/control/
    ext.rs` (`parse_symatoms`: `*`; `FORMAT_MAX` 18) and `ext_tests.rs` (`a_newer_format_is_refused_before_any_key_check`
    at 19, "reads (18)"); `control/queue.rs` (`QExtArm::syms`, `takes`, `walk_ext`, `ExtHost::call_msg`);
@@ -3282,9 +3282,9 @@ row, `EXTRT_ABI` 4.
    `*` probes and format (`test_ext_descgen.py`). The release irdiffs vs the base, default rows, are `differing=0` in
    hvcc, libpd and pdlang mode (4,817, 6,345 and 6,305 comparisons).
 
-   B. *`break`: the `echoparts` line and Pd's defaults.* Files: `harness/ext_descgen.py` (`echoparts`,
+   B. *`break`: the `echoparts` line and Pd's defaults.* Files: `tests/tools/ext_descgen.py` (`echoparts`,
    `measure_echoparts`, `MANIFEST_CLASS_KEYS`, `outprobes` read for it, `symatoms_fits` taking a part, the default-form
-   probes, `LATER_KEYS` 19) and `harness/test_ext_descgen.py` (a fixture as `break` written `echoparts 0`, one sending a
+   probes, `LATER_KEYS` 19) and `tests/tools/test_ext_descgen.py` (a fixture as `break` written `echoparts 0`, one sending a
    part under another selector: no line); `control/ext.rs` (`KEYS`, `FORMAT_MAX` 19, `ExtClass::echoparts`) and
    `ext_tests.rs` (the newer-format test at 20); `control/ext_q.rs` (`resolve_floats` / `resolve_in`: a bang and a list
    into slot 4; `ext_arms`: the parts' arms) and `ext_q_tests.rs`; `driver/extpath_tests.rs` (at 20); docs/STATUS.md,

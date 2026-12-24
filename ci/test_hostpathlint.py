@@ -37,11 +37,11 @@ BINARY = ("tests/data.bin", f"\0{HOME}/someone/x".encode())
 PLANTED = [
     ("docs/a.md", f"see {HOME}/user/x\n", 3, f"{HOME}/user/"),
     ("ci/run.sh", f"W={LOCAL}/a/b\n", 3, f"{LOCAL}/a"),
-    ("harness/h.py", f"P = '{USERS}/someone/x'\n", 1, f"{USERS}/someone/"),
+    ("tests/tools/h.py", f"P = '{USERS}/someone/x'\n", 1, f"{USERS}/someone/"),
     # A name with no slash after it: at the line end, before a quote, a backquote or whitespace.
     ("ci/run.sh", f"cd {HOME}/somebody\n", 3, f"{HOME}/somebody"),
-    ("harness/h.py", f'P = "{HOME}/somebody"\n', 1, f"{HOME}/somebody"),
-    ("harness/h.py", f"P = '{USERS}/somebody'\n", 1, f"{USERS}/somebody"),
+    ("tests/tools/h.py", f'P = "{HOME}/somebody"\n', 1, f"{HOME}/somebody"),
+    ("tests/tools/h.py", f"P = '{USERS}/somebody'\n", 1, f"{USERS}/somebody"),
     ("docs/b.md", f"run `ls {HOME}/somebody`\n", 1, f"{HOME}/somebody"),
     ("docs/b.md", f"in {USERS}/somebody now\n", 1, f"{USERS}/somebody"),
     ("docs/b.md", f"in {HOME}/somebody\tnow\n", 1, f"{HOME}/somebody"),
