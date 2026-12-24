@@ -442,7 +442,7 @@ fakef () {
   } > "$f"
   chmod +x "$f"
 }
-# rowsdir DIR ROW...: a tree DIR whose tests/corpus/pats/probes/ holds the ROWs (osc~ -> dac~ patches).
+# rowsdir DIR ROW...: a tree DIR holding the ROWs as probes (osc~ -> dac~ patches).
 rowsdir () {
   d=$1; shift; mkdir -p "$d/tests/corpus/pats/probes"
   for r in "$@"; do
