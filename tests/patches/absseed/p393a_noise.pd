@@ -1,0 +1,6 @@
+#N canvas 0 0 450 300 12;
+#X obj 40 40 p393n_abs;
+#X obj 40 120 dac~;
+#X obj 140 40 noise~;
+#X connect 0 0 1 0;
+#X connect 2 0 1 1;

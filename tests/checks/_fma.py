@@ -124,7 +124,7 @@ def arm_fma_check(ll, dis, surviving):
 # buffer or references a live state object, and then makes its read buffers and state objects live.
 SIG_SECTION_RE = re.compile(r"// process all signal functions\n(.*?)\n[ \t]*// save output vars", re.S)
 SIG_STMT_RE = re.compile(r"^(__hv_\w+)\((.*)\);$")
-SIG_ARG_RE = re.compile(r"^(?:V([IO])([fi])\((\w+)\)|&(s\w+)|-?\d+(?:\.\d*)?(?:[eE][+-]?\d+)?f?)$")
+SIG_ARG_RE = re.compile(r"^(?:V([IO])([fi])\((\w+)\)|&(s\w+)|this|-?\d+(?:\.\d*)?(?:[eE][+-]?\d+)?f?)$")
 SIG_FREE_BUF_RE = re.compile(r"^(ZERO|[IO]\d+)$")
 # hvcc names every object with a fresh random 8-character id at each build; a fallback status names none.
 HVCC_ID_RE = re.compile(r"\b([sc][A-Z][A-Za-z0-9]*)_[A-Za-z0-9]{8}(?![A-Za-z0-9])")

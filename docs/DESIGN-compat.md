@@ -255,6 +255,10 @@ Under `-fcompat=libpd`:
 - Limit: pdlang models a fresh Pd process creating this patch's noise~s first; a Pd process that created noise~s
   before (another patch) continues the counter.
 
+hvcc mode keeps hvcc's generator and ranks the noise~s in the same file order, the order of the `cRandom_init` calls in
+hvcc's constructor (the contents of a sub-patch or an abstraction where it appears); rank k's seed, listed or
+`pd_noise_init_state(k)`, goes through `cRandom_init` (`tests/cases/absseed.mk`).
+
 `tests/tools/pdref.py` in libpd mode gives a noise~ row's pdlang render no `--noise-seed=` and bands the row by sample-wise SNR
 (its Pd renders are reproducible: one patch per driver process). Measured: the fresh probes are bit-identical to libpd
 (one and two noise~s, a sub-patch between two, noise~ unfiltered); of the 31 corpus noise~ renders 14 are inf, 13 are

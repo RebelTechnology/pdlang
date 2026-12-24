@@ -1,0 +1,16 @@
+#N canvas 0 0 450 300 12;
+#X obj 40 40 inlet;
+#N canvas 0 0 450 300 sub 0;
+#X obj 40 40 inlet;
+#X obj 40 70 random \$1;
+#X obj 40 100 outlet;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X restore 40 70 pd sub;
+#X obj 140 70 random \$2;
+#X obj 40 100 outlet;
+#X obj 140 100 outlet;
+#X connect 0 0 1 0;
+#X connect 0 0 2 0;
+#X connect 1 0 3 0;
+#X connect 2 0 4 0;
