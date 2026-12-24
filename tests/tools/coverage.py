@@ -243,7 +243,14 @@ def behaviour(argv):
     cells = cells_of(objs, pd_methods(opt(argv, "--pd-src")))
     path_of = patch_paths(opt(argv, "--patches"))
     rows, _ = cases.read(argv)
-    hit = covered_cells(cells, objs, [path_of[p + ".pd"] for p in sorted(behaviour_patches(rows))])
+    # A SOURCE patch is a file outside patches/ (cases.sources); one whose folder is not there is left out.
+    outside = {p + ".pd": path for p, (path, _) in cases.sources(argv).items()}
+    paths = [outside[p + ".pd"] if p + ".pd" in outside else path_of[p + ".pd"]
+             for p in sorted(behaviour_patches(rows))]
+    if None in paths:
+        print(f"coverage behaviour: {paths.count(None)} patches outside the repository left out (SOURCE: their folder "
+              "is not there)")
+    hit = covered_cells(cells, objs, [p for p in paths if p])
     pct = 100.0 * len(hit) / len(cells) if cells else 0.0
     nobj = len({c[0] for c in cells})
     print(f"coverage behaviour: {len(hit)} of {len(cells)} cells of {nobj} in-scope objects, {pct:.1f}% "

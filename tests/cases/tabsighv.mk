@@ -124,6 +124,9 @@ p165j_array-hvcc: golden/hvcc/p165j_array.out
 p165k_sr-hvcc: golden/hvcc-sr44100/p165k_sr.out
 	exact $@ $^
 	trace $@ $^
+p165k_sr-libpd p165k_sr-pdlang: golden/libpd-sr44100/p165k_sr.out
+	exact $@ $^
+	trace $@ $^
 
 # p165k_sr48: a copy of p165k_sr with no rate qualifier, the same patch at 48 kHz.
 p165k_sr48-hvcc: golden/hvcc/p165k_sr48.out
