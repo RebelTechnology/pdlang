@@ -1,5 +1,5 @@
 //! Tests of the `listsends` line (docs/DESIGN-externals.md 2.11, *Lists: the design*): the reader's refusals, each
-//! with its whole text; the fixture `pfxgroups` (`harness/testdata/extpath/fixtures/pfxgroups.desc`, shaped as ELSE's
+//! with its whole text; the fixture `pfxgroups` (`testdata/extpath/fixtures/pfxgroups.desc`, shaped as ELSE's
 //! `unmerge`) read and loaded; [`ListRule::calls`] of `groups` and `deal` against every call of `unmerge` and `delace`
 //! measured under libpd running ELSE's C (`testdata/listsends/calls.txt`), and of `each`, `one`, `widest`, `split`
 //! (as ELSE's `slice` cuts a list) and an `@0` suffix by their rules.
@@ -7,10 +7,7 @@
 use super::*;
 
 /// The fixture descriptors' directory.
-const FIXTURES: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../harness/testdata/extpath/fixtures"
-);
+const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/extpath/fixtures");
 
 /// The measured calls of `unmerge` and `delace`.
 const CALLS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/listsends/calls.txt");

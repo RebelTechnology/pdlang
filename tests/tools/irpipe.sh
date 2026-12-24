@@ -21,7 +21,7 @@
 #       and in each phi's `[ value, %block ]` pairs (a pass lists them in the in-memory use-list order, which the
 #       IR text does not keep, so opt on the parsed pre.ll can list a loop header's predecessors the other way;
 #       one block named twice, a switch's, keeps its order), then
-#       each function's local value names renumbered in order of first appearance (harness/irdiff_mode.sh's
+#       each function's local value names renumbered in order of first appearance (tests/tools/irdiff_mode.sh's
 #       ll_names: LLVM names a pass's new values from a counter of the names the module had, so a run on the
 #       parsed pre.ll numbers them differently), a block label's `; preds` comment one space after the label (its
 #       padding follows the label's length), and the `"target-cpu"` / `"target-features"` attributes dropped from
@@ -35,7 +35,7 @@
 # that CPU's `-mattr` (llc `-O2 -relocation-model=static` for both); llc adds `-asm-verbose=false`, as pdlang
 # writes assembly without comments. Exit 2 on a usage error or a failed step.
 set -u
-# norm FILE: FILE below its ModuleID line, read as the header says (the ll_names awk of harness/irdiff_mode.sh,
+# norm FILE: FILE below its ModuleID line, read as the header says (the ll_names awk of tests/tools/irdiff_mode.sh,
 # after the predecessor order). A function's body is held until its closing `}`, as a phi names blocks below it.
 norm () {
   tail -n +2 "$1" | awk '

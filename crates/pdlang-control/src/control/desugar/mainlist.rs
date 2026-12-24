@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::super::dollsym::{pd_dollsym, pd_dollsym_refs, pd_realize_dollsym};
 use super::super::ext::{ExtClass, Let, OutAtom, OutSel};
-use super::super::MAtom;
+use super::super::{warn, MAtom};
 use super::*;
 use pdlang_front::pdlex::{restore_raw, Restored};
 
@@ -235,6 +235,9 @@ struct Walk<'a> {
     sent: BTreeMap<(NodeId, OutletIdx), Sent>,
     /// Whether a receive also gets the host's floats and bangs.
     host: bool,
+    /// The names of the receives the host's lists enter, and the most atoms of one; empty where they are not counted.
+    host_lists: BTreeSet<String>,
+    host_atoms: usize,
     /// An outlet had more than [`MAX_NAMED`] messages (a list built in a loop): no atom keeps its name.
     coarse: bool,
 }
@@ -248,9 +251,42 @@ impl<'a> Walk<'a> {
         }
     }
 
+    /// The messages the patch and the host send, the host's lists into its receives too. `--host-atoms=float` counts
+    /// none: it asks for the smallest object, for a host that sends single floats.
+    fn with_host_lists(patch: &'a Patch) -> Walk<'a> {
+        let mut w = Walk::new(patch);
+        if super::super::host_atoms() == super::super::HostAtoms::All {
+            let plain = super::super::plain_host_recvs_all(patch);
+            let tagged = patch.nodes.iter().filter(|n| {
+                matches!(n.name.as_str(), "r" | "receive")
+                    && matches!(super::super::extern_decl(n), Ok(Some(_)))
+            });
+            let tagged = tagged.filter_map(|n| match n.args.first() {
+                Some(Arg::Sym(s)) => Some(s.clone()),
+                _ => None,
+            });
+            w.host_lists = plain.into_iter().map(|r| r.1).chain(tagged).collect();
+            w.host_atoms = super::super::host_opts().max_atoms as usize;
+        }
+        w
+    }
+
+    /// Whether the host may send a selector straight into inlet 0 of `n`: it takes those a receive's first box names.
+    fn host_feeds(&self, n: NodeId) -> bool {
+        let srcs = self.into.get(&(n, InletIdx::new(0)));
+        srcs.into_iter().flatten().any(|(s, _)| {
+            self.patch.node(*s).is_some_and(|r| {
+                matches!(r.name.as_str(), "r" | "receive")
+                    && matches!(r.args.first(), Some(Arg::Sym(s)) if self.host_lists.contains(s))
+            })
+        })
+    }
+
     fn new(patch: &'a Patch) -> Walk<'a> {
         let mut w = Walk {
             host: true,
+            host_lists: BTreeSet::new(),
+            host_atoms: 0,
             coarse: false,
             patch,
             into: HashMap::new(),
@@ -341,6 +377,9 @@ impl<'a> Walk<'a> {
         let mut all = Sent::of(host.into_iter().filter(|_| self.host));
         let mut feeds = self.feeds.get(name).cloned().unwrap_or_default();
         feeds.extend(&self.any_feeds);
+        if self.host_lists.contains(name) {
+            all.join(&Sent::of((2..=self.host_atoms).map(Shape::numbers)));
+        }
         for f in feeds {
             let s = self.arrive(f, 0);
             all.join(&s);
@@ -451,7 +490,13 @@ impl<'a> Walk<'a> {
             },
             "route" => {
                 let took = self.arrive(src, 0);
-                route_sends(n, o.index(), &took)
+                let mut all = route_sends(n, o.index(), &took);
+                let word = matches!(n.args.get(o.index()), Some(Arg::Sym(t))
+                    if !matches!(t.as_str(), "bang" | "float" | "list" | "symbol"));
+                if word && self.host_feeds(src) {
+                    all.join(&Sent::of((0..self.host_atoms).map(Shape::numbers)));
+                }
+                all
             }
             "list" => self.list_sends(n, o.index()),
             "array" if first == Some("get") => Sent::of([Shape::numbers(MAX_ATOMS)]),
@@ -1573,6 +1618,29 @@ fn post_unknown_messages(patch: &Patch) -> Patch {
     p
 }
 
+/// The method into the main inlet of `d` that its lowering refuses where a list from a source of `sent` is spread:
+/// `clear` into a `lop~` whose cutoff inlet the `unpack` would feed, from this source, another one, or already on its
+/// carrier ([`pd_sigmeth_inlets`], past the cutoff inlet), and a method of `fexpr~` from this source.
+fn beside_a_list(patch: &Patch, d: &Node, sent: &Sent, own: &mut Walk) -> Option<&'static str> {
+    let has = |s: &Sent, m: &str| s.words().contains(m);
+    match d.name.as_str() {
+        "lop~" => {
+            let nameless = sent.unknown || sent.has_nameless();
+            let clears = nameless
+                || has(sent, "clear")
+                || patch.edges.iter().any(|f| {
+                    f.dst_node == d.index
+                        && (f.dst_inlet > InletIdx::new(1)
+                            || f.dst_inlet == InletIdx::new(0)
+                                && has(&own.sent(f.src_node, f.src_outlet), "clear"))
+                });
+            clears.then_some("clear")
+        }
+        "fexpr~" => main_methods(d).iter().copied().find(|m| has(sent, m)),
+        _ => None,
+    }
+}
+
 /// [`spread_main_lists`] over the boxes to which `inlets` gives an inlet count.
 pub fn spread_lists(patch: &Patch, inlets: &dyn Fn(&Node) -> Option<usize>) -> Patch {
     if patch.compat.rules().signal_inlet_rule() == SignalInletRule::Hvcc {
@@ -1584,6 +1652,7 @@ pub fn spread_lists(patch: &Patch, inlets: &dyn Fn(&Node) -> Option<usize>) -> P
             .is_some_and(|s| is_signal_obj(s) && !ctl_outlet_class(patch, s))
     };
     let mut walk: Option<Walk> = None;
+    let mut own: Option<Walk> = None;
     // (edge, inlet count, what the source may send)
     let mut todo: Vec<(&Edge, usize, Sent)> = Vec::new();
     for e in &patch.edges {
@@ -1598,6 +1667,7 @@ pub fn spread_lists(patch: &Patch, inlets: &dyn Fn(&Node) -> Option<usize>) -> P
         };
         // An argument-less `log~` with a signal on its value inlet keeps its refusal by name.
         let log_sig = d.name == "log~"
+            && d.args.is_empty()
             && patch
                 .edges
                 .iter()
@@ -1605,9 +1675,27 @@ pub fn spread_lists(patch: &Patch, inlets: &dyn Fn(&Node) -> Option<usize>) -> P
         if log_sig || has_route(patch, e) {
             continue;
         }
-        let sent = walk
-            .get_or_insert_with(|| Walk::new(patch))
+        let mut sent = walk
+            .get_or_insert_with(|| Walk::with_host_lists(patch))
             .sent(e.src_node, e.src_outlet);
+        if sent.has_list() {
+            let own = own.get_or_insert_with(|| Walk::new(patch));
+            if let Some(method) = beside_a_list(patch, d, &sent, own) {
+                let without = own.sent(e.src_node, e.src_outlet);
+                if !without.has_list() {
+                    let text = format!(
+                        "a list the host sends to inlet 0 sets that inlet alone, its floats after the first are lost \
+                         (in Pd they set the inlets to its right): not built beside `{method}` into the same box; an \
+                         `[unpack]` in the patch sets each inlet"
+                    );
+                    warn::emit(Warning::of(
+                        warn::IGNORED_SIGNAL_MESSAGE,
+                        cerr::<Diag>(d, &text),
+                    ));
+                    sent = without;
+                }
+            }
+        }
         // At a signal object, a word's message from a plain message box is the schedule's own to post; from any other
         // box it takes the `route`. `int`'s lowering posts both.
         let made = ctl_class(d).is_none()

@@ -592,7 +592,7 @@ one of these three cases.
 `canvas_connect` (`src/g_editor.c`) does: the source and destination ordinal must name a box of the canvas, the outlet must be below the
 source's outlet count and the inlet below the destination's inlet count. Pd posts `"<canvas> <src> <out> <dst> <in> (<a>-><b>)
 connection failed"`, drops the connection and loads the patch. The counts:
-* a vanilla class: the no-argument counts of `harness/forms/vanilla-0.56-5.tsv` (measured in libpd; read with
+* a vanilla class: the no-argument counts of `crates/pdlang-front/data/vanilla-0.56-5.tsv` (measured in libpd; read with
   `include_str!`, two-word rows such as `list split` keyed by both words), with Pd's argument rules for `trigger` / `t`, `pack`,
   `unpack`, `select` / `sel`, `route`, `dac~`, `adc~`, `send` / `s`, `receive` / `r`, `value` / `v` (`vanilla_ports`), and
   for the MIDI input boxes `notein`, `ctlin`, `pgmin`, `bendin`, `touchin`, `polytouchin` (`midi_in_ports`, `src/x_midi.c`):
@@ -650,12 +650,12 @@ does: `PdGraph.add_parsed_connection` appends both, and hvcc's C sums the signal
 control message twice; pdlang's hvcc mode matches it.
 
 **Measured**: the census over
-`harness/corpus.txt`, the OWL library, FascinationMachine I-V and hvcc's `tests/pd` finds no bad connect (Pd's own "connection
+`tests/corpus/corpus.txt`, the OWL library, FascinationMachine I-V and hvcc's `tests/pd` finds no bad connect (Pd's own "connection
 failed" lines there are `@hv_obj` boxes) and one repeated pair (quadsine's `mmp_delaywavey.pd`, not gated, refused before and after);
 the probes render inf dB vs libpd in both pd modes; release irdiff vs the base is identical in hvcc mode and differs in the pd modes only
 on probes that hold such a connect (and in `render-emit-*`'s stderr, which prints the warnings).
 
-**Not done.** Pd's posts are not reproduced in pdlang's trace (`harness/plibpd.py`'s CONSOLE drops them in the by-value compare).
+**Not done.** Pd's posts are not reproduced in pdlang's trace (`tests/tools/plibpd.py`'s CONSOLE drops them in the by-value compare).
 
 ### 2.22 Box indices
 
@@ -739,7 +739,7 @@ files of the other corpora into scratch first. Measured (2026-12-01, the commit 
 | Corpus | Files | Connections | Invalid endpoints |
 |---|---|---|---|
 | this repository's `.pd` files | 8321 | 65410 | 8, in 7 files: the 6 deliberate bad-connection probes (`pbh_comment`, `pbcabs_half`, `pbc_box`, `pbc_boxsrc`, `pbc_j165c`, `pbc_sub`) and `crates/pdlang-control/testdata/pdpipe/probes/p1_bang_2slot.pd` (2: it connects its last box, box 7, as box 8; Pd drops both: "connection failed") |
-| Pd 0.56-5's tree (`sh harness/pd_src.sh`: 348 in `doc/`, 26 in `extra/`; 571 `#X scalar`, 140 `#X declare`, 49 `#N struct`, 2 `#X xlabel` / `ylabel`) | 377 | 15599 | 0 |
+| Pd 0.56-5's tree (`sh tests/tools/pd_src.sh`: 348 in `doc/`, 26 in `extra/`; 571 `#X scalar`, 140 `#X declare`, 49 `#N struct`, 2 `#X xlabel` / `ylabel`) | 377 | 15599 | 0 |
 | cyclone + ELSE (`pd-libs`; 588 `#X declare`, 75 `#X f`, 29 `#X scalar`) | 1793 | 94739 | 0 |
 | the OWL patch library (`$PDLANG_PLIB_SRC`) | 120 | 15586 | 0 |
 | FascinationMachine (`$PDLANG_FM_SRC`) | 30 | 1391 | 0 |
@@ -1262,7 +1262,7 @@ table.
 * **Measured**: the control `expr` rows (hvcc's vectors, the `p136` probes and the `n136` negative, the 8 `p138`
   probes: the `-hvcc` rows of `tests/cases/ctlexpr.mk`) and the `expr~` rows (the `-hvcc` rows of
   `tests/cases/sigexpr.mk`), each vs hvcc's own C, native, wasm32 and a thumbv7em link; no OWL library patch and no
-  `harness/corpus.txt` row holds an `expr`.
+  `tests/corpus/corpus.txt` row holds an `expr`.
 
 ### 3.7 Built (S8 step 4a): control `expr` with vanilla Pd's x_vexp semantics in libpd / pdlang mode
 

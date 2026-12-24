@@ -1839,16 +1839,13 @@ impl<'a> QSim<'a> {
         // A proxy inlet forwards every message to its proxy, whose class answers it by Pd's rules as the box's class
         // answers a message into its first inlet; a class whose outlet sends a list as long as the one it got keeps a
         // list the proxy stores for its next one (`op`'s right operand), so a long list is refused there too: with the
-        // run-time text when the class's `list` entry is `widest`, whose length that list sets.
+        // run-time text when the class's `list` entry is `widest`, whose length that list sets. A class with no `list`
+        // method (`pack2 5`) sends one atom from such an outlet whatever its proxy gets.
         if let Some(px) = cls.proxy(inlet, &n.args) {
             if BUSY.with(|b| b.borrow().contains(&node)) {
                 return Err(cerr(n, PD_EXT_REENTER_REFUSAL));
             }
-            let long = cls.stored.is_none()
-                && cls
-                    .box_outlets(&n.args)
-                    .iter()
-                    .any(|o| o.list_len() == Some(1));
+            let long = cls.stored.is_none() && cls.sends_the_list_it_got(&n.args);
             let widest = inlet == InletIdx::new(1)
                 && cls
                     .list_sends(&n.args, "list")
@@ -3378,7 +3375,7 @@ mod unit_call_tests {
         DONE.call_once(|| {
             let fx = concat!(
                 env!("CARGO_MANIFEST_DIR"),
-                "/../../harness/testdata/extpath/fixtures/pfxctor~.desc"
+                "/testdata/extpath/fixtures/pfxctor~.desc"
             );
             let text = std::fs::read_to_string(fx)
                 .expect("the fixture")

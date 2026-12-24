@@ -1,7 +1,7 @@
 //! A C external on the run-time queue (`ext_q.rs`): the method a message calls, the outlet arms that run its downstream
 //! depth first, the refusals, run on the reference machine with a scripted external (no C). The renders against libpd
 //! running the real `choice` are the `p259` rows of the compliance suite (`tests/cases/externals.mk`). The classes
-//! other than Pd's `extra/` ones are the fixture descriptors (`harness/testdata/extpath/fixtures/pfx*.desc`),
+//! other than Pd's `extra/` ones are the fixture descriptors (`crates/pdlang-control/testdata/extpath/fixtures/pfx*.desc`),
 //! each the shape of a class the lowering builds, loaded as `--ext-path` loads them: the registry is the process's, and
 //! no other test uses the names.
 use super::super::*;
@@ -21,10 +21,7 @@ use pdlang_front::ids::OutletIdx;
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 
 /// The fixture descriptors' directory.
-const FIXTURES: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../harness/testdata/extpath/fixtures"
-);
+const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/extpath/fixtures");
 
 /// Register every fixture descriptor (once per process).
 fn load_fixtures() {
@@ -2103,6 +2100,75 @@ fn a_variadic_table_instance_lowers_only_on_a_row_of_the_descriptors_lets() {
             mode,
         ));
         assert!(e.contains("give `pfxpak 1 2 3` the lets"), "{}", e);
+    }
+}
+
+/// `pfxrow`, a class of `pfxpak`'s shape whose boxes of one and of three creation atoms, floats or names, have the lets of
+/// a table row, registered from a directory of its own (once per process).
+fn row_class() {
+    static DONE: std::sync::Once = std::sync::Once::new();
+    DONE.call_once(|| {
+        let text = std::fs::read_to_string(format!("{}/pfxpak.desc", FIXTURES)).expect("pfxpak");
+        let row = |n: usize, heap: u32| {
+            let each = |f: &dyn Fn(usize) -> String| (0..n).map(f).collect::<Vec<_>>().join(" ");
+            format!(
+                "[{}] in {} out c:list{} heap {} proxies {} sends {}",
+                each(&|_| "*".to_string()),
+                each(&|_| "c".to_string()),
+                n,
+                heap,
+                each(&|k| format!("{}=pfxrow-inlet:float,list", k)),
+                each(&|k| format!("{}:float=0:1 {}:list=0:1", k, k)),
+            )
+        };
+        let t = text.replace("pfxpak", "pfxrow").replace(
+            "[1 2 3] in c c c out c:list\n",
+            &format!("{} ; {}\n", row(1, 80), row(3, 240)),
+        );
+        assert!(t.contains("heap 240"));
+        let d = std::env::temp_dir().join(format!("pdlang_ext_q_row_{}", std::process::id()));
+        std::fs::create_dir_all(&d).expect("temp dir");
+        std::fs::write(
+            d.join("pfxrow.desc"),
+            format!("format             24\n{}", t),
+        )
+        .expect("write");
+        ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], &["pfxrow"]).expect("loads");
+    });
+}
+
+/// A box on a table row with parts lowers in both pd modes with the row's inlets, numbers and names alike: a message
+/// into its third inlet calls that inlet's proxy, one past the row's last inlet is refused, and a box of one inlet,
+/// which sends one atom whatever its proxy gets, takes a long list.
+#[test]
+fn a_box_of_a_table_row_with_parts_lowers_with_the_rows_lets() {
+    row_class();
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        for obj in ["pfxrow 1 2 3", "pfxrow a b c", "pfxrow a 2 c"] {
+            let q = queue(&pt(&rig_of(obj, "pfxrow", "3", InletIdx::new(2)), mode))
+                .unwrap_or_else(|e| panic!("{}: {}", obj, e));
+            assert_eq!(
+                ext_calls_of(&q),
+                vec![(super::proxy_method(InletIdx::new(2), 1), vec![0])],
+                "{}",
+                obj
+            );
+        }
+        let q = queue(&pt(
+            &rig_of("pfxrow 5", "pfxrow", "7 8 9", InletIdx::new(0)),
+            mode,
+        ))
+        .expect("lowers");
+        assert_eq!(ext_calls_of(&q).len(), 1);
+        let e = refusal(&pt(
+            &rig_of("pfxrow a b c d", "pfxrow", "3", InletIdx::new(0)),
+            mode,
+        ));
+        assert!(
+            e.contains("creation arguments (4) are not covered by the descriptor of `pfxrow`"),
+            "{}",
+            e
+        );
     }
 }
 

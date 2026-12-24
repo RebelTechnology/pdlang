@@ -48,7 +48,7 @@ Per flavour (selection: `HvUtils.h:57-63`, `HV_SIMD_SSE` = SSE…SSE4.1, `HV_SIM
 
 | flavour | what it computes | libm? |
 |---|---|---|
-| **`HV_SIMD_NONE`** (scalar) — **what BOTH oracles build** (`harness/harness.py:177` and `harness/emcc_oracle.py:94` pass `-DHV_SIMD_NONE`) | `1.442695040888963f * logf(x)`: a libm **`logf`** (natural log, NOT `log2f`) call, then one binary32 multiply by `0x3FB8AA3B` (= 1.4426950216293335) | **yes, `logf`** |
+| **`HV_SIMD_NONE`** (scalar) — **what BOTH oracles build** (`tests/tools/harness.py:177` and `tests/tools/emcc_oracle.py:94` pass `-DHV_SIMD_NONE`) | `1.442695040888963f * logf(x)`: a libm **`logf`** (natural log, NOT `log2f`) call, then one binary32 multiply by `0x3FB8AA3B` (= 1.4426950216293335) | **yes, `logf`** |
 | `HV_SIMD_SSE` (also SSE + `HV_SIMD_FMA`: log2 has no FMA branch; `HV_SIMD_FMA` only changes `__hv_fma_f`) | bit trick: `(float)(exponent−127) + (1+mantissa) − 0.9569643f` (Mitchell's linear approx., σ-centred) | no |
 | `HV_SIMD_NEON` | the same bit trick, NEON intrinsics | no |
 | `HV_SIMD_AVX` | **nothing**: `hv_assert(0)` aborts in a debug build; with `NDEBUG` the output is never written (uninitialised) | — |
@@ -71,7 +71,7 @@ connects `1→3, 3→2, 2→5, 5→4, 4→6, 6→0`:  **in → `max~ 0` → `__l
 connects `1→4, 4→2, 2→3, 3→5, 5→6, 6→0`:  **in → `max~ 0` → `__log2~f` → `*~ 6.020599913279624` → `+~ 100` → `max~ 0` → out**
 
 What hvcc actually emits after its own fusion (`Heavy_heavy.cpp` `process()`, the two probes in
-`harness/testdata/log2/l1_ftom_ramp.pd` / `l2_powtodb_rmstodb.pd`):
+`tests/corpus/log2/l1_ftom_ramp.pd` / `l2_powtodb_rmstodb.pd`):
 
 ```c
 // ftom~                                         // powtodb~ (rmstodb~ identical with 6.020599913279624f)
@@ -170,7 +170,7 @@ gated targets (native, wasm) is measured to be zero (§4.1, §4.2). Concretely:
 3. Retire the three refusal rows `herr38_e03_ftom` / `herr38_e04_powtodb` / `herr38_e05_rmstodb`
    (the error corpus's rows `herr38_e0{3,4,5}_*`, patches `e0{3,4,5}_*.pd`, kept outside this repository), replacing them
    with a still-refused shape under a new diagnostic. Add sweep rows (the two probes,
-   `harness/testdata/log2/l1_ftom_ramp.pd` and `l2_powtodb_rmstodb.pd`, rows in `harness/corpus.txt`) × the 4 standard geometries, including inputs ≤ 0
+   `tests/corpus/log2/l1_ftom_ramp.pd` and `l2_powtodb_rmstodb.pd`, rows in `tests/corpus/corpus.txt`) × the 4 standard geometries, including inputs ≤ 0
    (−inf / 0 outputs; the non-finite rule scores matching −inf).
 4. Keep the question open for ARM only: record newlib's `__ieee754_logf` as the ARM `logf`. If an ARM run ever becomes
    possible, measure it against glibc with the §4.1 `logf` probe. Per the core-library rule, a ≤1-ulp ARM difference is

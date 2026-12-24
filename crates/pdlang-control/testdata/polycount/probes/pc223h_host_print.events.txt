@@ -1,0 +1,7 @@
+# pc223h: N = 8, then 3, then 0 from a host parameter, one process() call each.
+send cnt 0 8
+process 96
+send cnt 0 3
+process 96
+send cnt 0 0
+process 96

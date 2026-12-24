@@ -1,5 +1,5 @@
 #!/bin/sh
-# tests/tools/test_irlint.sh: tests/tools/irlint.sh's verdicts, on the committed modules of harness/testdata/irlint/
+# tests/tools/test_irlint.sh: tests/tools/irlint.sh's verdicts, on the committed modules of tests/fixtures/irlint/
 # and a fake pdlang that writes them (needs opt, $OPT or /opt/llvm/bin/opt: the CI image; ci/run.sh quick runs it):
 #   clean.ll       no report                                          -> clean
 #   null_store.ll  a store to null, valid IR                          -> lint, its report naming the null dereference
@@ -15,7 +15,7 @@ set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
 IRL="$HERE/irlint.sh"
-T="$ROOT/harness/testdata/irlint"
+T="$ROOT/tests/fixtures/irlint"
 W=$(mktemp -d) || exit 1
 trap 'rm -rf "$W"' EXIT
 fails=0
@@ -33,7 +33,7 @@ mkdir -p "$W/p"
 chmod +x "$W/pdlang"
 tab=$(printf '\t')
 {
-  printf '%s\t%s\t%s\t%s\t%s\n' "$W/p/clean.pd" libpd,pdlang libpd harness/testdata/irlint -
+  printf '%s\t%s\t%s\t%s\t%s\n' "$W/p/clean.pd" libpd,pdlang libpd tests/fixtures/irlint -
   printf '%s\t%s\t%s\t%s\t%s\n' "$W/p/null_store.pd" libpd - - -
   printf '%s\t%s\t%s\t%s\t%s\n' "$W/p/div_zero.pd" libpd - - -
   printf '%s\t%s\t%s\t%s\t%s\n' "$W/p/bad_verify.pd" libpd - - -
@@ -64,9 +64,9 @@ grep -q "^VERIFY: $W/p/bad_verify.pd libpd host " "$W/run1.log" || bad "bad_veri
 grep -q "nofixture" "$W/run1.log" && bad "the refused patch is listed"
 [ -f "$W/o1/mod/null_store.libpd.host.ll" ] || bad "a failing module's IR is not kept"
 [ -f "$W/o1/mod/clean.libpd.host.ll" ] && bad "a clean module's IR is kept"
-grep -q "clean.pd -fcompat=libpd --host-receive-all --ext-path=$ROOT/harness/testdata/irlint -S" "$W/argv.log" ||
+grep -q "clean.pd -fcompat=libpd --host-receive-all --ext-path=$ROOT/tests/fixtures/irlint -S" "$W/argv.log" ||
   bad "the libpd build lacks --host-receive-all / --ext-path"
-grep -q "clean.pd -fcompat=pdlang --ext-path=$ROOT/harness/testdata/irlint -S" "$W/argv.log" ||
+grep -q "clean.pd -fcompat=pdlang --ext-path=$ROOT/tests/fixtures/irlint -S" "$W/argv.log" ||
   bad "the pdlang build is not without --host-receive-all"
 for t in wasm32 thumbv7em-none-eabihf; do
   grep -q "clean_hv.pd -fcompat=hvcc --host-receive-all --target=$t -S" "$W/argv.log" || bad "no hvcc $t build"

@@ -6,7 +6,7 @@
 # pdlang drops it with a `dropped-connection` warning per wire. Each row checks the audio, the print trace without
 # Pd's posts (`trace-except`) and the warnings. hvcc refuses a wire into these boxes (hv2ir: "connects to
 # out-of-range let"; hvcc's library abstractions of them have no inlet): the queue patch's `-hvcc` row pins hvcc
-# mode's text for a box with a channel argument. Each patch is committed, harness/mkprobe.py's from a spec kept
+# mode's text for a box with a channel argument. Each patch is committed, tests/tools/mkprobe.py's from a spec kept
 # outside this repository.
 
 # A loadbang `[1(` into inlet 0 of each of the six boxes (no arguments) and into a `[print k]`; each box's outlet 0

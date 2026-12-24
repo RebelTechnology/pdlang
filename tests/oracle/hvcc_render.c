@@ -87,7 +87,7 @@ static void info_line(FILE *f, int i, const char *name, uint32_t hash, int type,
           (unsigned)hash, type, (unsigned)f32_bits(mn), (unsigned)f32_bits(mx), (unsigned)f32_bits(d), raw, vt);
 }
 
-/* --info <file>: the patch's host-parameter descriptor as harness/param_hv_main.c's `info` prints it, in the line
+/* --info <file>: the patch's host-parameter descriptor as tests/tools/param_hv_main.c's `info` prints it, in the line
  * format of pdlang's pdlang_param_info (`param <i> <name> hash= type= min= max= def= raw= vtype=`, floats as
  * IEEE-754 bits): a `# inputs <n>` line when the patch has input channels, entries 0..k-1 from hv_getParameterInfo
  * (the extern receivers) with their raw / type attributes from the IR json, then the out parameters and out events

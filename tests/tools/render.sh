@@ -251,7 +251,7 @@ if [ -n "$IR_FACTS" ]; then
   done
 fi
 # A patch that hosts a C external (Pd's `lrshift~`, ...) links, for each undefined `<class>_setup`, the external's own C,
-# as harness/plibpd.py's `ext_link_objects` does, and the externals runtime only when the object imports it: the source the
+# as tests/tools/plibpd.py's `ext_link_objects` does, and the externals runtime only when the object imports it: the source the
 # patch's ORACLE_C argument names for that setup (ORACLE_C, `<setup>=<absolute source>` words, built with the
 # ORACLE_INC folders first on the include path: the C the linked-C oracle runs, rules.mk), else the file of
 # externals/src/<library>/ that defines it. A class libpd.a defines is built with libpd.a's flags (-O3 -ffast-math),
@@ -375,7 +375,7 @@ elif [ -n "$embedded" ] || printf '%s\n' "$undef" | grep -q '^pdlang_ext_'; then
   fi
 fi
 # A patch with a load-time `soundfiler read` the object does not embed imports `pdlang_host_load`: link the reference
-# host's (examples/host-c/pdlang_soundfile.c), as harness/plibpd.py's `host_load_objects` does. It reads
+# host's (examples/host-c/pdlang_soundfile.c), as tests/tools/plibpd.py's `host_load_objects` does. It reads
 # `$PDLANG_FILE_DIR/<dir><name>`, so PDLANG_FILE_DIR is the patch's own folder: a relative name is found from there,
 # as Pd finds it from the soundfiler's canvas.
 if printf '%s\n' "$undef" | grep -qx 'pdlang_host_load'; then

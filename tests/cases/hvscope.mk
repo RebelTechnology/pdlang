@@ -1,5 +1,5 @@
 # hvcc mode's scope: one row per object or abstraction of mainline hvcc's docs/reference/objects/supported.md, each a
-# typical probe of it (patches/hvscope/phvs_*.pd), written by harness/hvcc_scope.py --write (its docstring: the
+# typical probe of it (patches/hvscope/phvs_*.pd), written by tests/tools/hvcc_scope.py --write (its docstring: the
 # probe shapes; docs/HVCC-SCOPE.md). A probe hvcc compiles is a -hvcc row against hvcc's own C (golden/hvcc/), the
 # audio `exact` and the print trace `trace` (every control outlet into a [print p145oN]); a probe hvcc refuses is a
 # `refused` row with pdlang's diagnostic today, or a `warned` row with its dropped-box warning when pdlang drops the

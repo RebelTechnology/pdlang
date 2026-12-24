@@ -3047,9 +3047,9 @@ pub const REGION_SWITCH_MARK: &str = "@switch~";
 /// The flag node of a `block~` box that a reblocking `switch~` became (the hidden `sig~` the switch~'s floats set: a
 /// region runs only on a due tick on which it is non-zero, a canvas below one tick's exits are gated by it); `None`
 /// for every other box.
-pub fn region_switch_flag(b: &Node) -> Option<usize> {
+pub fn region_switch_flag(b: &Node) -> Option<NodeId> {
     match b.body.as_slice() {
-        [m, f] if m == REGION_SWITCH_MARK => f.parse().ok(),
+        [m, f] if m == REGION_SWITCH_MARK => f.parse().ok().map(NodeId::new),
         _ => None,
     }
 }
@@ -3059,11 +3059,11 @@ pub fn region_switch_flag(b: &Node) -> Option<usize> {
 /// src/d_ugen.c:276-296 at f009fd8d), off the tick grid (below one tick, off the grid of the canvas's runs), which
 /// neither models; on the flag a bang would run nothing.
 fn bq_feeds_region_flag(sim: &QSim, rs: &[NodeId]) -> bool {
-    let flags: Vec<usize> = sim.p.nodes.iter().filter_map(region_switch_flag).collect();
+    let flags: Vec<NodeId> = sim.p.nodes.iter().filter_map(region_switch_flag).collect();
     sim.p
         .edges
         .iter()
-        .any(|e| rs.contains(&e.src_node) && flags.contains(&e.dst_node.untyped()))
+        .any(|e| rs.contains(&e.src_node) && flags.contains(&e.dst_node))
 }
 
 /// The bang of a receiver that has no `@hv_event` bang ([`HostOpt::Bang`]); none for a receiver that drives a region

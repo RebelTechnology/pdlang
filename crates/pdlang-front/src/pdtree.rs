@@ -2078,9 +2078,9 @@ fn hvcc_lib_lets(class: &str) -> Option<(usize, usize)> {
 }
 
 /// Vanilla Pd 0.56-5's inlet / outlet counts of every class it creates with no
-/// arguments, as measured in libpd by the inventory `harness/forms/vanilla-0.56-5.tsv` (
-/// its `inlets` / `outlets` columns; a two-word row such as `list split` is keyed by both words).
-const VANILLA_FORMS_TSV: &str = include_str!("../../../harness/forms/vanilla-0.56-5.tsv");
+/// arguments, as measured in libpd by the inventory `data/vanilla-0.56-5.tsv` (its `inlets` / `outlets`
+/// columns; a two-word row such as `list split` is keyed by both words).
+const VANILLA_FORMS_TSV: &str = include_str!("../data/vanilla-0.56-5.tsv");
 
 /// The inventory's `name -> (inlets, outlets)` map ([`VANILLA_FORMS_TSV`], rows Pd creates).
 fn vanilla_port_table() -> &'static std::collections::HashMap<String, (usize, usize)> {
@@ -6589,7 +6589,7 @@ mod tests {
     // It needs no manifest: hvcc `tests/pd/**` + `pd2hv/libs/**` under PDLANG_HVCC_SRC (required;
     // ci/container.sh always sets it), the 3 corpora resolved against the worktree root, and the
     // `@anchors` patches extracted from the working-tree `const TEST_*_PD` strings exactly as
-    // `harness/sweep.py` extract_anchors does. PDTREE_REPORT=<file> writes the full report.
+    // `tests/tools/sweep.py` extract_anchors does. PDTREE_REPORT=<file> writes the full report.
     // ------------------------------------------------------------------------------------------
 
     /// `path` with a leading `$NAME/` or `${NAME}/` (NAME `[A-Z_][A-Z0-9_]*`) taken from the environment, as
@@ -6946,14 +6946,14 @@ mod tests {
     /// hvcc's `tests/pd` (293), `libs/` (142) and the three corpora: one file. `test-02-fire.pd` is refused by the lowering
     /// both before and after (`moses`: value computation), so it cannot be run against hvcc (docs/DESIGN-parser.md §2.18).
     /// The three `polycount` probes (libs/pd/poly.pd's control-only `pd count` beside a root `sig~`) are swept
-    /// against hvcc as rows of `harness/corpus.txt`. hvcc's `libs/pd/metro.pd` is one only in Pd's reading, which
+    /// against hvcc as rows of `tests/corpus/corpus.txt`. hvcc's `libs/pd/metro.pd` is one only in Pd's reading, which
     /// this census takes: its `pd @hv_obj __switchcase` / `__delay` canvases hold boxes, so Pd's reading makes them
     /// sub-patches. No build reads it so (hvcc mode reads hvcc's libraries in hvcc's reading, where they are IR
     /// boxes; the pd modes build `metro` as Pd's class), so there is nothing to sweep against hvcc.
     const D3N_CARRIERS: &[&str] = &[
-        "harness/testdata/polycount/probes/pc223e_n8_sig.pd",
-        "harness/testdata/polycount/probes/pc223f_twice_sig.pd",
-        "harness/testdata/polycount/probes/pc223g_n8_both.pd",
+        "crates/pdlang-control/testdata/polycount/probes/pc223e_n8_sig.pd",
+        "crates/pdlang-control/testdata/polycount/probes/pc223f_twice_sig.pd",
+        "crates/pdlang-control/testdata/polycount/probes/pc223g_n8_both.pd",
         "hvcc/interpreters/pd2hv/libs/pd/metro.pd",
         "tests/pd/speed/test-02-fire.pd",
     ];
@@ -7053,7 +7053,7 @@ mod tests {
         let mut corpora: Vec<(&str, Vec<String>, bool)> = ["corpus"]
             .into_iter()
             .map(|c| {
-                let (paths, has_anchors) = corpus_paths(&root, &format!("harness/{}.txt", c));
+                let (paths, has_anchors) = corpus_paths(&root, &format!("tests/corpus/{}.txt", c));
                 (c, paths, has_anchors)
             })
             .collect();
@@ -8306,7 +8306,7 @@ mod cli97_tests {
         ] {
             assert!(is_known_class(c), "{} should be known", c);
         }
-        // 28 tsv rows (harness/forms/vanilla-0.56-5.tsv) vanilla Pd 0.56-5 creates, beyond hvcc's
+        // 28 tsv rows (crates/pdlang-front/data/vanilla-0.56-5.tsv) vanilla Pd 0.56-5 creates, beyond hvcc's
         // surface: 11 excluded, 17 in scope. A row's class is its
         // first word (`snake~ in` is class `snake~`).
         for row in [

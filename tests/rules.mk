@@ -5,7 +5,7 @@ PDLANG ?= pdlang
 LIBPD ?= /opt/libpd
 CC ?= cc
 SR ?= 48000
-# 1.003 s at 48 kHz, as harness/plibpd.py renders: 20 periods of a [metro 50], and silence after tests/input.h's
+# 1.003 s at 48 kHz, as tests/tools/plibpd.py renders: 20 periods of a [metro 50], and silence after tests/input.h's
 # 4096 input frames.
 FRAMES ?= 48128
 
@@ -31,7 +31,7 @@ endif
 export PDLANG_BIN CC SR FRAMES LIBPD
 # The other targets' toolchains (the CI image's; its environment sets WASI_SDK, WASMTIME and ARM_GNU_BIN): wasm32
 # linked by wasi-sdk's clang and run by wasmtime, thumbv7em linked by arm-none-eabi-gcc for the Cortex-M4 with its
-# FPU (harness/control_vectors.py's ARM_FLAGS), each with its own nm for tools/render.sh's import scan. ARM_M7_CC links
+# FPU (tests/tools/control_vectors.py's ARM_FLAGS), each with its own nm for tools/render.sh's import scan. ARM_M7_CC links
 # an ARM_CPU=cortex-m7 row (`<row>-thumbv7em-m7`) for the Cortex-M7 with its double-precision FPU, OwlProgram's
 # PLATFORM=OWL3 flags.
 WASI_SDK ?= /opt/wasi-sdk
@@ -77,14 +77,25 @@ ifneq ($(EXTLIB_ONLY),1)
 VPATH := $(patsubst %/,%,$(sort $(dir $(wildcard $(PATCHES_DIR)/*/*.pd))))
 
 CASES := $(sort $(wildcard $(CASES_DIR)/*.mk))
+# A SOURCE patch (`SOURCE.<patch> := <variable>/<file.pd>` in its row file: a file outside the repository, in the
+# folder an environment variable names) is linked, with every other entry of its folder, into src/<patch>/ of the
+# build folder (tools/cases.py link_sources), before anything looks for it. Its paths are thus relative, src/<patch>/...,
+# and a golden's key names them alike in every checkout and on every host. SOURCE_MISSING is the patches whose file is
+# missing, MISSING_ROWS their rows: `check` makes none of them and records each check as a FAIL naming the variable.
+SOURCE_MISSING := $(shell python3 $(TESTS)/tools/cases.py --link-sources src golden/source $(CASES))
+SOURCE_LINKS := $(wildcard src/*.links)
+SOURCE_PDS := $(wildcard src/*/*.pd src/*/*/*.pd)
 # The two files written from the row files, derived.mk and absdeps.mk (each described where it is included, below).
 # In a build folder that lacks one, make reads only these rules and the two includes, writes the files and reads
 # this file again (a restart): the rest is parsed once, with both files there.
-derived.mk: $(CASES) $(TESTS)/tools/cases.py
+derived.mk: $(CASES) $(TESTS)/tools/cases.py $(SOURCE_LINKS) $(SOURCE_PDS)
 	@python3 $(TESTS)/tools/cases.py --derived-mk $(CASES) > $@.tmp && mv $@.tmp $@
 absdeps.mk: $(CASES) $(TESTS)/tools/absdeps.py $(TESTS)/tools/cases.py $(wildcard $(PATCHES_DIR)/*/*.pd \
-    $(PATCHES_DIR)/*/*/*.pd)
+    $(PATCHES_DIR)/*/*/*.pd) $(SOURCE_LINKS) $(SOURCE_PDS)
 	@python3 $(TESTS)/tools/absdeps.py --mk $(CASES) > $@.tmp && mv $@.tmp $@
+# No file makes a linked patch: an empty recipe says so, and spares make a search of the pattern rules for each one
+# (about 40 ms a file).
+$(if $(SOURCE_PDS),$(eval $(SOURCE_LINKS) $(SOURCE_PDS): ;))
 ifneq ($(words $(wildcard derived.mk absdeps.mk)),2)
 include derived.mk absdeps.mk
 else
@@ -110,11 +121,14 @@ OUT_MODES := libpd pdlang hvcc hvcc-wasm32 hvcc-thumbv7em hvcc-thumbv7em-m7 $(fo
 GOLDENS := $(shell python3 $(TESTS)/tools/cases.py --goldens $(CASES))
 # An hvcc golden is golden/<base>[-sr<N>][-f<N>][-sends][-info]/<patch>.out (tools/cases.py golden_dir), base hvcc or
 # hvcc-wasm32: the qualifiers are the attributes its render takes, a rate other than SR, a length other than FRAMES,
-# each host send traced, the host-parameter descriptor written. $(call hvcc_goldens,<paths>) keeps the native hvcc
+# each host send traced, the host-parameter descriptor written. A libpd golden takes the first two,
+# golden/libpd[-sr<N>][-f<N>]/<patch>.out: $(call libpd_golden_of,<patch>) (derived.mk's LIBPD_GOLDEN.<patch> for a
+# qualified one). $(call hvcc_goldens,<paths>) keeps the native hvcc
 # goldens of <paths>; $(call hvcc_golden_of,<patch>) is the patch's native hvcc golden (derived.mk's HVCC_GOLDEN.<patch>
 # for a qualified one) and $(call wasm_golden_of,<patch>) its emcc golden's path.
 hvcc_goldens = $(filter-out golden/hvcc-wasm32%,$(filter golden/hvcc/% golden/hvcc-%,$(1)))
 hvcc_golden_of = $(or $(HVCC_GOLDEN.$(1)),golden/hvcc/$(1).out)
+libpd_golden_of = $(or $(LIBPD_GOLDEN.$(1)),golden/libpd/$(1).out)
 wasm_golden_of = $(patsubst golden/hvcc%,golden/hvcc-wasm32%,$(call hvcc_golden_of,$(1)))
 # The render attributes of a golden folder's name (`hvcc-f1024000-info`): $(call golden_sr,<folder>) and golden_frames
 # (SR and FRAMES without the qualifier), golden_sends and golden_info (1 or empty).
@@ -142,15 +156,18 @@ endif
 # The patches the rows name, and $(call family_patches,<family>): those whose file is in patches/<family>/.
 ROW_PATCHES := $(sort $(foreach m,libpd pdlang hvcc,$(patsubst %-$(m),%,$(filter %-$(m),$(ALL_ROWS)))))
 family_patches = $(filter $(ROW_PATCHES),$(basename $(notdir $(wildcard $(PATCHES_DIR)/$(1)/*.pd))))
-# $(call patch_family,<patch>): the family whose folder holds the patch.
-patch_family = $(notdir $(patsubst %/,%,$(dir $(firstword $(wildcard $(PATCHES_DIR)/*/$(1).pd)))))
+# $(call patch_family,<patch>): the family whose folder holds the patch, or whose row file names a SOURCE patch
+# (derived.mk's SOURCE_FAMILY.<patch>).
+patch_family = $(or $(SOURCE_FAMILY.$(1)),$(notdir $(patsubst %/,%,$(dir $(firstword $(wildcard $(PATCHES_DIR)/*/$(1).pd))))))
+MISSING_ROWS := $(if $(SOURCE_MISSING),$(shell python3 $(TESTS)/tools/cases.py --missing-rows $(CASES)))
 
 .PHONY: check golden golden-check golden-wasm-check golden-prune validate $(ALL_ROWS)
 .SILENT: $(ALL_ROWS)
 .DELETE_ON_ERROR:
 
-check: $(SEL_ROWS)
+check: $(filter-out $(MISSING_ROWS),$(SEL_ROWS))
 	$(gc_report)
+	$(if $(MISSING_ROWS),@python3 $(TESTS)/tools/cases.py --missing-results results $(if $(ROWS),--match '$(ROWS)') $(CASES))
 	@python3 $(TESTS)/tools/report.py results $(if $(ROWS),--match '$(ROWS)') $(CASES)
 
 golden: $(SEL_GOLDENS)
@@ -167,7 +184,7 @@ validate:
 PATCH = $(patsubst %-hvcc,%,$(patsubst %-libpd,%,$(patsubst %-pdlang,%,$(patsubst %-extlib,%,$(patsubst %-wasm32,%,$(patsubst \
     %-thumbv7em,%,$(patsubst %-thumbv7em-m7,%,$(patsubst %-fmathhost,%,$(patsubst %-fsingle,%,$(patsubst \
     %-fmathowl,%,$(patsubst %-fsingleowl,%,$(firstword $(subst -hb, ,$(ROW))))))))))))))
-REF ?= golden/libpd$(if $(ORACLE_C.$(PATCH)),-c)/$(PATCH).out
+REF ?= $(if $(ORACLE_C.$(PATCH)),golden/libpd-c/$(PATCH).out,$(call libpd_golden_of,$(PATCH)))
 .PHONY: try
 try: $(ROW).out $(REF)
 	@RESULTS=- $(firstword $(CHECK)) $(ROW) $^ $(wordlist 2,99,$(CHECK))
@@ -182,8 +199,8 @@ results:
 $(foreach r,$(ALL_ROWS),$(eval $(r): $(r).out))
 include $(CASES)
 # The derived rows' rules, written from cases/*.mk, and the patches' generated variables (tools/cases.py make_vars):
-# HVCC_GOLDEN.<patch>, SR.<patch>, FRAMES.<patch>, HOST_SENDS.<patch>, PARAM_INFO.<patch> from the qualifiers of a
-# patch's hvcc golden, and ARG_PATCHES; make remakes this file when a row file changes and restarts. Its rule is at
+# HVCC_GOLDEN.<patch>, LIBPD_GOLDEN.<patch>, SR.<patch>, FRAMES.<patch>, HOST_SENDS.<patch>, PARAM_INFO.<patch> from
+# the qualifiers of a patch's golden, SOURCE_FAMILY.<patch>, and ARG_PATCHES; make remakes this file when a row file changes and restarts. Its rule is at
 # the top, with absdeps.mk's.
 include derived.mk
 # $(call fma_of,<patch>): hvcc's fma facts of the patch, golden/hvcc/<patch>.fma, for a patch of FMA_PATCHES (the
@@ -196,6 +213,20 @@ FMA_FACTS := $(FMA_PATCHES:%=golden/hvcc/%.fma)
 # is a prerequisite of each of its rows' outputs.
 $(foreach p,$(ARG_PATCHES),$(eval $(foreach m,$(OUT_MODES),$(p)-$(m).out): \
     $(CASES_DIR)/$(call patch_family,$(p)).mk))
+
+# The SOURCE patches (at the top): make finds <patch>.pd in src/<patch>/ alone, so no other file linked there answers
+# to a row's name. A patch's outputs are made again when its links change (src/<patch>.links: another folder, a file
+# added to it), its goldens when the argument's value does (golden/source/<patch>.args, in the goldens' folder as
+# oracle_c_stamp is, and like it left out of the golden's key, gc_files). A patch whose file is missing has a rule that
+# fails with src/<patch>.links' text, for a goal other than `check` that needs it (`try`, `golden`, `golden-key`).
+SOURCE_PATCHES := $(patsubst SOURCE.%,%,$(filter SOURCE.%,$(.VARIABLES)))
+$(foreach p,$(filter-out $(SOURCE_MISSING),$(SOURCE_PATCHES)),$(eval vpath $(p).pd src/$(p)))
+$(foreach p,$(SOURCE_PATCHES),$(eval $(foreach m,$(OUT_MODES),$(p)-$(m).out): src/$(p).links))
+$(foreach p,$(SOURCE_PATCHES),$(eval $(call libpd_golden_of,$(p)) $(call hvcc_golden_of,$(p)) $(call wasm_golden_of,$(p)) \
+    $(call fma_of,$(p)) golden/libpd-gui/$(p).out golden/libpd-midi/$(p).out golden/libpd-c/$(p).out \
+    $(foreach b,$(HOST_BLOCKS),golden/libpd-hb$(b)/$(p).out golden/libpd-hb$(b)-in/$(p).out): golden/source/$(p).args))
+$(SOURCE_MISSING:%=%.pd):
+	@sed 's/^/$@: /' src/$(basename $@).links >&2; exit 1
 
 # Tapped patches: the rows of cases/sigexpr.mk (the patches in patches/sigexpr/) print snapshot~ samples and have no
 # dac~, so pdlang and the goldens (libpd's and hvcc's) all render a copy, tap/<patch>.pd, that tools/tap.py gives a dac~ on every
@@ -215,10 +246,10 @@ $(TAPPED:%=tap/%.pd): tap/%.pd: %.pd $(TESTS)/tools/tap.py $(TAP_ABS)
 $(foreach p,$(TAPPED),$(eval $(foreach m,$(OUT_MODES),$(p)-$(m).out): tap/$(p).pd))
 # A golden, libpd's or hvcc's, depends on the patch, tap.py and the abstractions, not on the copy (order-only), so it
 # survives make clean.
-$(foreach p,$(TAPPED),$(eval golden/libpd/$(p).out $(call hvcc_golden_of,$(p)) $(call wasm_golden_of,$(p)) \
+$(foreach p,$(TAPPED),$(eval $(call libpd_golden_of,$(p)) $(call hvcc_golden_of,$(p)) $(call wasm_golden_of,$(p)) \
     $(call fma_of,$(p)) $(foreach b,$(HOST_BLOCKS),golden/libpd-hb$(b)/$(p).out golden/libpd-hb$(b)-in/$(p).out): $(TESTS)/tools/tap.py \
     $(TAP_ABS:tap/%=%) | tap/$(p).pd))
-$(foreach p,$(TAPPED),$(eval golden/libpd/$(p).verify $(patsubst %.out,%.verify,$(call hvcc_golden_of,$(p))) \
+$(foreach p,$(TAPPED),$(eval $(patsubst %.out,%.verify,$(call libpd_golden_of,$(p)) $(call hvcc_golden_of,$(p))) \
     hvcc-wasm32/$(p).verify: | tap/$(p).pd))
 
 # Sound-file patches: the rows of cases/soundfiler.mk (the patches in patches/soundfiler/) read `../snd/<file>`,
@@ -236,17 +267,17 @@ $(SOUNDED:%=sf/%.pd): sf/%.pd: %.pd
 $(foreach p,$(SOUNDED),$(eval $(foreach m,$(OUT_MODES),$(p)-$(m).out): sf/$(p).pd snd/.made))
 # A golden depends on the patch, gen_sounds.py and the oracle, not on the copy or the sounds (order-only), so it
 # survives make clean.
-$(foreach p,$(SOUNDED),$(eval golden/libpd/$(p).out $(call hvcc_golden_of,$(p)) $(call wasm_golden_of,$(p)) \
+$(foreach p,$(SOUNDED),$(eval $(call libpd_golden_of,$(p)) $(call hvcc_golden_of,$(p)) $(call wasm_golden_of,$(p)) \
     $(call fma_of,$(p)) $(foreach b,$(HOST_BLOCKS),golden/libpd-hb$(b)/$(p).out golden/libpd-hb$(b)-in/$(p).out): \
     $(TESTS)/tools/gen_sounds.py | sf/$(p).pd snd/.made))
-$(foreach p,$(SOUNDED),$(eval golden/libpd/$(p).verify: | sf/$(p).pd snd/.made))
+$(foreach p,$(SOUNDED),$(eval $(patsubst %.out,%.verify,$(call libpd_golden_of,$(p))): | sf/$(p).pd snd/.made))
 
 # Host events: a patch's optional patches/<family>/<patch>.events (tests/events.h) is read by both renderers, so it
 # is a prerequisite of the patch's golden and of each of its rows' outputs. patch_events is the file a render passes
 # (empty for a patch without one).
 EVENTS := $(wildcard $(PATCHES_DIR)/*/*.events)
 patch_events = $(wildcard $(PATCHES_DIR)/*/$*.events)
-$(foreach e,$(EVENTS),$(eval golden/libpd/$(basename $(notdir $(e))).out $(call hvcc_golden_of,$(basename \
+$(foreach e,$(EVENTS),$(eval $(call libpd_golden_of,$(basename $(notdir $(e)))) $(call hvcc_golden_of,$(basename \
     $(notdir $(e)))) $(call wasm_golden_of,$(basename $(notdir $(e)))) \
     golden/libpd-gui/$(basename $(notdir $(e))).out golden/libpd-midi/$(basename $(notdir $(e))).out \
     golden/libpd-c/$(basename $(notdir $(e))).out $(foreach m,$(OUT_MODES),$(basename $(notdir $(e)))-$(m).out): $(e)))
@@ -386,9 +417,9 @@ $(foreach p,$(EXT_PATH_PATCHES),$(eval $(foreach m,$(OUT_MODES),$(p)-$(m).out): 
 $(foreach p,$(ORACLE_C_PATCHES),$(eval $(foreach m,$(OUT_MODES),$(p)-$(m).out): $(call oracle_c_files,$(p)) \
     $(call oracle_c_stamp,$(p))))
 
-# The attributes of an hvcc golden's render, its folder's qualifiers (hvcc_goldens above): every render of the patch,
-# its golden's and its rows' outputs alike, takes them, the golden's from its folder name (the hvcc golden rules
-# below) and the rows' from the generated variables derived.mk holds for the patch. patch_sr and patch_frames are the
+# The attributes of a golden's render, its folder's qualifiers (hvcc_goldens above): every render of the patch,
+# its golden's and its rows' outputs alike, takes them, the golden's from its folder name (the libpd and hvcc golden
+# rules below) and the rows' from the generated variables derived.mk holds for the patch. patch_sr and patch_frames are the
 # rate and the length a row of the patch renders, patch_host_sends and patch_param_info 1 or empty.
 # - -sr<N>: a patch whose checks need a sample rate other than SR (its timing is bound to the rate: p165k_sr's table
 #   of 441 points is 10 ms at 44.1 kHz), FRAMES frames at that rate.
@@ -401,7 +432,7 @@ $(foreach p,$(ORACLE_C_PATCHES),$(eval $(foreach m,$(OUT_MODES),$(p)-$(m).out): 
 #   renders (oracle/hvcc_render.sh) also write hvcc's descriptor, <golden>.info, and its rows' renders (render.sh)
 #   pdlang's, <row>.info (the module's pdlang_param_info, native and wasm32) and <row>.devinfo (`pdlang dev
 #   param-info`).
-# Only a -hvcc row's golden takes qualifiers (make validate), and a patch's goldens all take the same ones.
+# A libpd golden takes the first two (make validate), and a patch's goldens all take the same ones.
 patch_sr = $(or $(SR.$*),$(SR))
 patch_frames = $(or $(FRAMES.$*),$(FRAMES))
 patch_host_sends = $(HOST_SENDS.$*)
@@ -499,14 +530,14 @@ hostmath_libm.o: $(HOSTMATH_SRC)
 # A derived `<row>-fmathowl` row (an INEXACT argument's `fmath=host`: libpd, pdlang and hvcc rows) and `<row>-fsingleowl`
 # row (`fprecision=single+fmath=host`: libpd and pdlang rows): the row's build with -fmath=host (and
 # -fprecision=single) linked with the OWL map OWL_HOSTMATH, an absolute path to libowl_hostmath.a
-# (harness/inexact/build_owl_hostmath.sh: each pdlang_* import OwlProgram's kernel, with the firmware-size tables, as
+# (tests/tools/inexact/build_owl_hostmath.sh: each pdlang_* import OwlProgram's kernel, with the firmware-size tables, as
 # on the pedal), judged by `tol` against the row's own render. OWL_HOSTMATH unset: the render is empty and its .log
 # names the variable, so each such row's `tol` fails with that line (as an hvcc golden fails without
 # $PDLANG_HVCC_SRC). $(call owl_render,<mode>,<settings>) is the render, <settings> render.sh's further variables.
 OWL_HOSTMATH ?=
 owl_render = $(if $(OWL_HOSTMATH),$(render_env) $(2) FMATH_HOST=$(OWL_HOSTMATH) sh $(TESTS)/tools/render.sh $(1) \
     $(patch_pd) $@ $(patch_events),{ echo "OWL_HOSTMATH is unset: set it to the OWL map libowl_hostmath.a \
-    (harness/inexact/build_owl_hostmath.sh)" > $(@:.out=.log); rm -f $(@:.out=.undef); : > $(@:.out=.trace); : > $@; })
+    (tests/tools/inexact/build_owl_hostmath.sh)" > $(@:.out=.log); rm -f $(@:.out=.undef); : > $(@:.out=.trace); : > $@; })
 %-libpd-fmathowl.out: %.pd $(PDLANG_BIN) host.o $(OWL_HOSTMATH)
 	@$(call owl_render,libpd)
 %-pdlang-fmathowl.out: %.pd $(PDLANG_BIN) host.o $(OWL_HOSTMATH)
@@ -564,23 +595,35 @@ $(foreach p,$(EXT_LIB_C_PATCHES),$(eval $(p)-pdlang-extlib-thumbv7em.out: | extl
 	@$(render_env) EXT_LIB='$(call ext_lib,arm)' TARGET=thumbv7em sh $(TESTS)/tools/render.sh pdlang \
 	    $(patch_pd) $@ $(patch_events)
 
-# Goldens: vanilla Pd through libpd, at SR and FRAMES (a libpd golden's folder takes no qualifier).
+# Goldens: vanilla Pd through libpd, at SR and FRAMES or the rate and length its folder's qualifiers give.
 libpd_render: $(TESTS)/oracle/libpd_render.c $(TESTS)/input.h $(TESTS)/events.h $(LIBPD)/lib/libpd.a
 	$(CC) -O2 -Wall -I$(LIBPD)/include/libpd $< $(LIBPD)/lib/libpd.a -lm -lpthread -ldl -o $@
 
 # The oracle binary is rebuilt with the build directory, so it is order-only: a golden depends on what decides its
 # content (the patch, libpd and the oracle's source), and survives make clean. Each golden is rendered twice when it
 # is made and kept only if both renders are byte for byte equal (audio and trace); otherwise neither file is left.
-golden/libpd/%.out: %.pd $(LIBPD)/lib/libpd.a $(TESTS)/oracle/libpd_render.c $(TESTS)/input.h $(TESTS)/events.h | libpd_render
-	@mkdir -p $(dir $@)$(call gc_get,-)
-	@$(gc_skip)./libpd_render $(libpd_sends) $(patch_pd) $@ $(@:.out=.trace) $(SR) $(FRAMES) $(patch_events)
-	@$(gc_skip)./libpd_render $(libpd_sends) $(patch_pd) $(@:.out=.out2) $(@:.out=.trace2) $(SR) $(FRAMES) \
-	    $(patch_events)
-	@$(gc_skip)if ! cmp -s $@ $(@:.out=.out2); then echo "golden: $@: audio differs on a second render"; \
-	  rm -f $@ $(@:.out=.trace) $(@:.out=.out2) $(@:.out=.trace2); exit 1; fi
-	@$(gc_skip)if ! cmp -s $(@:.out=.trace) $(@:.out=.trace2); then echo "golden: $(@:.out=.trace): trace differs on a second render"; \
-	  rm -f $@ $(@:.out=.trace) $(@:.out=.out2) $(@:.out=.trace2); exit 1; fi
-	@$(gc_skip)rm -f $(@:.out=.out2) $(@:.out=.trace2)$(gc_put)
+# $(call libpd_golden_rules,<folder>,<sr>,<frames>): the rules of golden/<folder>/, for the plain folder and each
+# qualified one (LIBPD_DIRS), as the hvcc goldens'. Its .verify is a manual re-check of an existing golden (e.g. after a CI
+# image change): a second render, compared byte for byte (audio and trace), never a file, so always run.
+LIBPD_DIRS := $(sort libpd $(foreach v,$(filter LIBPD_GOLDEN.%,$(.VARIABLES)),$(patsubst golden/%/,%,$(dir $($(v))))))
+define libpd_golden_rules
+golden/$(1)/%.out: %.pd $$(LIBPD)/lib/libpd.a $$(TESTS)/oracle/libpd_render.c $$(TESTS)/input.h $$(TESTS)/events.h | libpd_render
+	@mkdir -p $$(dir $$@)$$(call gc_get,-)
+	@$$(gc_skip)./libpd_render $$(libpd_sends) $$(patch_pd) $$@ $$(@:.out=.trace) $(2) $(3) $$(patch_events)
+	@$$(gc_skip)./libpd_render $$(libpd_sends) $$(patch_pd) $$(@:.out=.out2) $$(@:.out=.trace2) $(2) $(3) \
+	    $$(patch_events)
+	@$$(gc_skip)if ! cmp -s $$@ $$(@:.out=.out2); then echo "golden: $$@: audio differs on a second render"; \
+	  rm -f $$@ $$(@:.out=.trace) $$(@:.out=.out2) $$(@:.out=.trace2); exit 1; fi
+	@$$(gc_skip)if ! cmp -s $$(@:.out=.trace) $$(@:.out=.trace2); then echo "golden: $$(@:.out=.trace): trace differs on a second render"; \
+	  rm -f $$@ $$(@:.out=.trace) $$(@:.out=.out2) $$(@:.out=.trace2); exit 1; fi
+	@$$(gc_skip)rm -f $$(@:.out=.out2) $$(@:.out=.trace2)$$(gc_put)
+
+golden/$(1)/%.verify: golden/$(1)/%.out %.pd | libpd_render
+	@./libpd_render $$(if $$(filter $$*,$$(TAPPED)),tap/$$*.pd,$$(if $$(filter $$*,$$(SOUNDED)),sf/$$*.pd,$$(word 2,$$^))) $$(@:.verify=.out2) $$(@:.verify=.trace2) $(2) $(3) $$(patch_events)
+	@cmp -s $$< $$(@:.verify=.out2) || { echo "golden-check: $$<: audio differs on a second render"; exit 1; }
+	@cmp -s $$(<:.out=.trace) $$(@:.verify=.trace2) || { echo "golden-check: $$(<:.out=.trace): trace differs on a second render"; exit 1; }
+endef
+$(foreach d,$(LIBPD_DIRS),$(eval $(call libpd_golden_rules,$(d),$(call golden_sr,$(d)),$(call golden_frames,$(d)))))
 
 # The goldens of a derived `<row>-hb<N>` row whose patch has host events or an adc~ (tools/cases.py host_block_rows):
 # Pd's buffered render at host block N (libpd_render --host-block N), computed ahead (golden/libpd-hb<N>/) or, for an
@@ -606,13 +649,6 @@ endef
 $(foreach b,$(HOST_BLOCKS),$(eval $(call host_block_goldens,$(b),,))$(eval $(call host_block_goldens,$(b),-in,--in)))
 $(foreach e,$(EVENTS),$(eval $(foreach b,$(HOST_BLOCKS),golden/libpd-hb$(b)/$(basename $(notdir $(e))).out \
     golden/libpd-hb$(b)-in/$(basename $(notdir $(e))).out): $(e)))
-
-# A manual re-check of every existing golden (e.g. after a CI image change): a second render, compared byte for byte
-# (audio and trace). Never a file, so always run.
-golden/libpd/%.verify: golden/libpd/%.out %.pd | libpd_render
-	@./libpd_render $(if $(filter $*,$(TAPPED)),tap/$*.pd,$(if $(filter $*,$(SOUNDED)),sf/$*.pd,$(word 2,$^))) $(@:.verify=.out2) $(@:.verify=.trace2) $(SR) $(FRAMES) $(patch_events)
-	@cmp -s $< $(@:.verify=.out2) || { echo "golden-check: $<: audio differs on a second render"; exit 1; }
-	@cmp -s $(<:.out=.trace) $(@:.verify=.trace2) || { echo "golden-check: $(<:.out=.trace): trace differs on a second render"; exit 1; }
 
 # The golden/libpd/ goldens of the HOST_SEND patches (above; a HOST_GUI one's rows are judged against its GUI golden):
 # the host-send oracle, oracle/libpd_hostsend.c, which includes libpd_render.c unchanged and also binds the --sends
@@ -731,7 +767,7 @@ golden/libpd-c/%.verify: golden/libpd-c/%.out %.pd | oracle-c/%/libpd_render_c
 # hvcc/<patch>/<n>/ and renders: the format, FRAMES, rate, input and host events of libpd_render. A golden depends
 # on the patch, the oracle's files and hvcc's own (the checkout at $PDLANG_HVCC_SRC). Each render is a separate hvcc
 # build (hvcc gives every object a fresh random id per build): the golden is rendered twice and kept only if both
-# renders are byte for byte equal, as a libpd golden. The hvcc reference store (harness/refcache.py) is not used.
+# renders are byte for byte equal, as a libpd golden. The hvcc reference store (tests/tools/refcache.py) is not used.
 # The rules are one template per base, hvcc_golden_rules and wasm_golden_rules (below), made for each golden folder
 # the rows name (HVCC_DIRS, WASM_DIRS) and the plain one: the folder's qualifiers give the render's rate, length,
 # host sends and descriptor (golden_sr ... golden_info).
@@ -759,9 +795,10 @@ GC_HVCC := $(or $(if $(HVCC_FILES),$(shell cd $(PDLANG_HVCC_SRC) && find hvcc -t
 # The folders a key names a prerequisite relative to (goldcache.sh get), the first holding it: tests/ itself (no
 # label), then the location variables' (a run's patches, row files and the arguments' root, when they are not in
 # tests/): a file is named alike in every checkout and session, and a patch of another repository's
-# PATCHES_DIR as `patches/<family>/<patch>.pd`, as the suite's own.
+# PATCHES_DIR as `patches/<family>/<patch>.pd`, as the suite's own. A SOURCE patch and its abstractions are relative
+# paths already, `src/<patch>/<file>`, so they need no root.
 GC_ROOTS := .=$(TESTS):patches=$(PATCHES_DIR):cases=$(CASES_DIR):root=$(ROOT_DIR)
-gc_files = $(filter-out $(HVCC_FILES) $(LIBPD)/lib/libpd.a gc-key-force $(call oracle_c_stamp,%),$^)
+gc_files = $(filter-out $(HVCC_FILES) $(LIBPD)/lib/libpd.a gc-key-force $(call oracle_c_stamp,%) golden/source/%,$^)
 ifneq ($(filter golden-key,$(MAKECMDGOALS)),)
 ifneq ($(filter-out golden-key,$(MAKECMDGOALS)),)
 $(error golden-key: run it alone, without other goals)
@@ -920,9 +957,9 @@ $(foreach d,$(WASM_DIRS),$(eval $(call wasm_golden_rules,$(d),$(call golden_sr,$
 # refuses the patch) is built again once the file comes: the new file is newer than the row's output. make validate
 # fails on such a missing abstraction (absdeps.problems). Its rule is at the top, with derived.mk's.
 include absdeps.mk
-ABS_GOLDENS := libpd libpd-gui libpd-midi libpd-c $(foreach b,$(HOST_BLOCKS),libpd-hb$(b) libpd-hb$(b)-in)
+ABS_GOLDENS := libpd-gui libpd-midi libpd-c $(foreach b,$(HOST_BLOCKS),libpd-hb$(b) libpd-hb$(b)-in)
 $(foreach p,$(ABS_PATCHES),$(eval $(foreach m,$(OUT_MODES),$(p)-$(m).out) \
-    $(foreach g,$(ABS_GOLDENS),golden/$(g)/$(p).out) $(call hvcc_golden_of,$(p)) $(call wasm_golden_of,$(p)) \
+    $(foreach g,$(ABS_GOLDENS),golden/$(g)/$(p).out) $(call libpd_golden_of,$(p)) $(call hvcc_golden_of,$(p)) $(call wasm_golden_of,$(p)) \
     $(call fma_of,$(p)): $(absdeps.$(p))))
 endif
 endif

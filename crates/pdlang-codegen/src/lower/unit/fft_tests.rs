@@ -76,7 +76,7 @@ fn naive(inverse: bool, re: &[f32], im: &[f32]) -> (Vec<f32>, Vec<f32>) {
     (ore, oim)
 }
 
-/// `harness/sweep.py`'s SNR over the packed result: `10 log10(sum ref^2 / sum err^2)`, infinite when equal.
+/// `tests/tools/sweep.py`'s SNR over the packed result: `10 log10(sum ref^2 / sum err^2)`, infinite when equal.
 fn snr(want: &(Vec<f32>, Vec<f32>), got: &(Vec<f32>, Vec<f32>)) -> f64 {
     let (mut sig, mut err) = (0f64, 0f64);
     for (w, g) in want.0.iter().chain(&want.1).zip(got.0.iter().chain(&got.1)) {

@@ -1,0 +1,269 @@
+# pdlang re-proof sweep corpus (tests/tools/sweep.py --corpus)
+#
+# One entry per line; '#' starts a comment. Paths are relative to the repo root
+# (or absolute). A path may start with `$NAME/` or `${NAME}/` (NAME [A-Z_][A-Z0-9_]*): the
+# reader expands NAME from the environment (`$PDLANG_HVCC_SRC/tests/pd/...`, the hvcc checkout,
+# always set in the container); an unset NAME makes that entry a failing row naming it. Forms:
+#   <path>                        a patch; row name = file stem
+#   <path> as <name>              explicit row name
+#   <entry> @geom A:B:C [...]     any form above, ALSO run at these geometries (row <name>@sr/bs/blocks)
+#   <path> expect=error[:/RX/]    pdlang must REFUSE it: all 6 emits rc 15 + diagnostic matching RX
+#                                 (a forms rows file's refused shape; never in this positive corpus. hvcc
+#                                 mode's expected refusals are the suite's rows, tests/cases/hvrefused.mk)
+#   @anchors                      every `const TEST_*_PD` in the WORKING-TREE crates/pdlang-codegen/src/lower.rs
+#                                 and crates/pdlang-front/src/pdparse.rs (rows slice0_TEST_X_PD / pdparse_TEST_X_PD)
+# Every entry becomes a row: a missing, unparseable or unsupported entry is a
+# FAILING row, never a silent skip.
+
+# --- 40 committed anchors (unit-test patches) ---------------------------------
+@anchors
+
+# --- hvcc VERBATIM signal tests that pdlang supports (7 of tests/pd/signal) ----
+$PDLANG_HVCC_SRC/tests/pd/signal/test-bp.pd as verbatim_test-bp
+$PDLANG_HVCC_SRC/tests/pd/signal/test-hip.pd as verbatim_test-hip
+$PDLANG_HVCC_SRC/tests/pd/signal/test-lop.pd as verbatim_test-lop
+$PDLANG_HVCC_SRC/tests/pd/signal/test-noise.pd as verbatim_test-noise
+$PDLANG_HVCC_SRC/tests/pd/signal/test-osc.pd as verbatim_test-osc
+$PDLANG_HVCC_SRC/tests/pd/signal/test-send_receive.pd as verbatim_test-send_receive
+$PDLANG_HVCC_SRC/tests/pd/signal/test-wrap.pd as verbatim_test-wrap
+
+# --- kernel and filter / delay probes ---------------------------------------------
+tests/corpus/kernel-probes-1/j1_exp.pd
+tests/corpus/kernel-probes-1/j2_cos_hip.pd
+tests/corpus/kernel-probes-1/j3_noise_rzero.pd
+tests/corpus/kernel-probes-1/j4_sqrt_bp.pd
+tests/corpus/kernel-probes-1/j5_wrap_minmax.pd
+tests/corpus/kernel-probes-2/j6_bp_hip_fanin.pd
+tests/corpus/kernel-probes-2/j7_noise_lop_rpole.pd
+tests/corpus/kernel-probes-2/j8_exp_abs_wrap.pd
+tests/corpus/filter-delay-probes/j9_bq_lowpass_phasor.pd
+tests/corpus/filter-delay-probes/j10_bq_noise_partial.pd
+tests/corpus/filter-delay-probes/j11_cpole_sigcoef.pd
+tests/corpus/filter-delay-probes/j12_cpole_czero_cascade.pd
+tests/corpus/filter-delay-probes/j13_czrev_noise_phasor.pd
+tests/corpus/filter-delay-probes/j14_all_four_mix.pd
+
+# --- biquad~ / cpole~ / czero~ / czero_rev~ probes --------------------------------
+tests/corpus/cfilt/q_bq1_resonant.pd
+tests/corpus/cfilt/q_bq2_noise_longargs.pd
+tests/corpus/cfilt/q_bq3_cascade_partial.pd
+tests/corpus/cfilt/q_cp1_all.pd
+tests/corpus/cfilt/q_cp2_sigcoef_noise_fanin.pd
+tests/corpus/cfilt/q_cp3_feedback_r099.pd
+tests/corpus/cfilt/q_cz1_all.pd
+tests/corpus/cfilt/q_cz2_sigcoef.pd
+tests/corpus/cfilt/q_cz3_noise_lop.pd
+tests/corpus/cfilt/q_zr1_all.pd
+tests/corpus/cfilt/q_zr2_sigcoef.pd
+tests/corpus/cfilt/q_zr3_cpole_chain.pd
+
+# --- delay probes (delwrite~/delread~, tests/corpus/delay) --
+# v_test-delwrite.pd is byte-identical to hvcc's verbatim tests/pd/signal/test-delwrite.pd.
+tests/corpus/delay/v_test-delwrite.pd @geom 44100:37:300
+tests/corpus/delay/p1_quirk10ms.pd
+tests/corpus/delay/p2_tiny.pd
+tests/corpus/delay/p3_readshort.pd
+tests/corpus/delay/p4_tworeaders.pd
+tests/corpus/delay/p5_readfirst_file.pd
+tests/corpus/delay/p6_feedback.pd @geom 48000:1:3000
+tests/corpus/delay/p7_lop.pd
+
+# --- clamp / line delay probes (NOT disc/*: those are negative variants) ---------
+tests/corpus/clamp-line-probes/j15_clamp.pd
+tests/corpus/clamp-line-probes/j16_fblop.pd
+tests/corpus/clamp-line-probes/j17_twolines.pd
+tests/corpus/clamp-line-probes/j18_quirk25.pd @geom 44100:37:300
+tests/corpus/clamp-line-probes/j19_bp.pd
+
+# --- vd~ probes (tests/corpus/vd) -------
+# v_test-vd.pd is byte-identical to hvcc's verbatim tests/pd/signal/test-vd.pd.
+tests/corpus/vd/v1_int.pd
+tests/corpus/vd/v2_frac.pd
+tests/corpus/vd/v3_mod.pd @geom 96000:64:500
+tests/corpus/vd/v4_zeroneg.pd
+tests/corpus/vd/v5_mix.pd
+tests/corpus/vd/v6_fb.pd @geom 48000:1:3000
+tests/corpus/vd/v7_lop.pd
+tests/corpus/vd/v8_first.pd
+tests/corpus/vd/v9_mulin.pd
+tests/corpus/vd/v_test-vd.pd @geom 96000:64:500 44100:37:300
+
+# --- clamp / control vd~ probes (NOT disc/*: those are negative variants) --------
+tests/corpus/clamp-ctl-probes/j20_clampboth.pd @geom 44100:37:300
+tests/corpus/clamp-ctl-probes/j21_modfb.pd @geom 48000:1:3000
+tests/corpus/clamp-ctl-probes/j22_twolines_edge.pd
+tests/corpus/clamp-ctl-probes/j23_sweep_filt.pd
+tests/corpus/clamp-ctl-probes/j24_vdfirst_mix.pd @geom 96000:64:500
+
+# --- signed-zero / dac~ fan-in probes ---------------------------------------------
+# tests/corpus/outfix: o5 is an all-constant fma the ARM backend folds (passes under
+# the folding-aware check).
+tests/corpus/outfix/o1_plain.pd
+tests/corpus/outfix/o2_fanin3.pd
+tests/corpus/outfix/o3_mul_dac.pd
+tests/corpus/outfix/o4_negzero.pd
+tests/corpus/outfix/o5_negzero_fanin.pd @geom 44100:37:300
+tests/corpus/outfix/o6_negzero_osc.pd
+# tests/corpus/negzero-probes (k4 is a REFUSED shape:
+# tests/cases/hvrefused.mk, never here)
+tests/corpus/negzero-probes/k1_cancel_order_a.pd
+tests/corpus/negzero-probes/k2_cancel_order_b.pd
+tests/corpus/negzero-probes/k3_right_only_negzero.pd @geom 96000:64:500
+tests/corpus/negzero-probes/k5_min_negzero_mix.pd
+
+# --- control layer ----------------------------------------------------------------
+# hvcc VERBATIM control tests, AS-IS: `dac~ 1` = ONE output channel in hvcc. sweep.py
+# scores pdlang's left channel and requires its right channel to be all +0.0 bits
+# (mono layout, see the sweep.py docstring; listed in the table's "# mono rows" block).
+$PDLANG_HVCC_SRC/tests/pd/signal/test-line.pd as verbatim_test-line @geom 44100:37:300
+$PDLANG_HVCC_SRC/tests/pd/signal/test-phasor-signal.pd as verbatim_test-phasor-signal
+$PDLANG_HVCC_SRC/tests/pd/signal/test-phasor-control.pd as verbatim_test-phasor-control
+# the 7 control-model probes (p1-p5, p7 are `dac~ 1` mono; p6 is `dac~ 1 2`)
+tests/corpus/control-model/p1-del-midblock.pd
+tests/corpus/control-model/p2-del-boundary-chain.pd @geom 96000:64:500
+tests/corpus/control-model/p3-retarget-stop-0ms.pd
+tests/corpus/control-model/p4-trigger-order.pd
+tests/corpus/control-model/p5-dollar-del-float.pd
+tests/corpus/control-model/p6-phasor-retarget-phase.pd
+tests/corpus/control-model/p7-del-retrigger.pd
+# line / phasor control probes (stereo `dac~`; qe1 was a REFUSED shape, since lowered)
+tests/corpus/line-phasor-probes/q1_two_lines.pd
+tests/corpus/line-phasor-probes/q2_env_osc_stop.pd
+tests/corpus/line-phasor-probes/q3_dollar_phasor.pd
+tests/corpus/line-phasor-probes/q4_chain_into_sigphasor.pd @geom 48000:1:3000
+
+# --- dac~ args + sig~/osc~ messages -----------------------------------------------
+# tests/corpus/dacargs: d* = dac~ channel-argument maps
+# (hvcc HLangDac.reduce: inlet i -> channel args[i]-1), s* = sig~/osc~ loadbang-schedule
+# messages, mono_m* = `dac~ 1` mono rows (sweep.py mono layout). Hand-proven 0 differing
+# x 4 geometries; here at the default geometry (+ one extra @geom on 4 rows).
+tests/corpus/dacargs/d1_dac2.pd
+tests/corpus/dacargs/d2_dac21.pd @geom 44100:37:300
+tests/corpus/dacargs/d3_dac12_ident.pd
+tests/corpus/dacargs/d4_dac21_fanin.pd
+tests/corpus/dacargs/d5_dac2_negzero.pd
+tests/corpus/dacargs/s1_sig_set_del.pd
+tests/corpus/dacargs/s2_osc_freq_del.pd @geom 48000:1:3000
+tests/corpus/dacargs/s3_osc_phase.pd
+tests/corpus/dacargs/s4_trigger_both.pd
+tests/corpus/dacargs/s5_filter.pd
+tests/corpus/dacargs/s6_osc_neg_list.pd
+tests/corpus/dacargs/s7_osc_freq_dac21.pd
+tests/corpus/dacargs/mono_m1_dac1_sig.pd
+tests/corpus/dacargs/mono_m2_dac1_osc.pd @geom 96000:64:500
+# f1: fractional creation args (`osc~ 440.1`, `osc~ 1000.3`) passed the bar at 90.85 dB
+# but were measured NOT exact (47 723 differing); a passing row that is not exact is listed
+# in the table's non-gating `# inexact rows` block.
+tests/corpus/dacargs/f1_osc_fracarg_finding.pd
+# tests/corpus/dac-probes ( r5 is a `dac~ 1` mono row)
+tests/corpus/dac-probes/r1_dac2_sigdel.pd
+tests/corpus/dac-probes/r2_dac21_freq0.pd
+tests/corpus/dac-probes/r3_osc_phase_wrap.pd
+tests/corpus/dac-probes/r4_sig_bp_step.pd
+tests/corpus/dac-probes/r5_dac1_mono_osc.pd
+tests/corpus/dac-probes/r6_dac21_fanin_negzero.pd @geom 44100:37:300
+# --- throw~/catch~, samphold~, mtof~/dbtopow~/dbtorms~ ------------------------------------
+# tests/corpus/sigbr: tc* = throw~/catch~ (hvcc thrwctch_sig_ send/receive; 1-4 throws,
+# catch~ before throws, feedback, chain, s~/throw~ same name, 2 catch~), sh* = samphold~, mt* = the
+# mtof~ family, x1 = all three. Proven 0 differing x 4 geometries; 6 extra @geom.
+tests/corpus/sigbr/tc1.pd
+tests/corpus/sigbr/tc2.pd
+tests/corpus/sigbr/tc3.pd
+tests/corpus/sigbr/tc4.pd
+tests/corpus/sigbr/tc5.pd @geom 44100:37:300
+tests/corpus/sigbr/tc6.pd
+tests/corpus/sigbr/tc7.pd
+tests/corpus/sigbr/tc8.pd
+tests/corpus/sigbr/tc12.pd
+tests/corpus/sigbr/tc13.pd
+tests/corpus/sigbr/tc14_order.pd @geom 48000:1:3000
+tests/corpus/sigbr/sh1.pd @geom 96000:64:500
+tests/corpus/sigbr/sh2.pd
+tests/corpus/sigbr/sh3.pd @geom 44100:37:300
+tests/corpus/sigbr/mt1.pd
+tests/corpus/sigbr/mt2.pd @geom 48000:1:3000
+tests/corpus/sigbr/mt3.pd
+tests/corpus/sigbr/mt4.pd
+tests/corpus/sigbr/x1_combo.pd @geom 96000:64:500
+# --- throw~/catch~ and mtof~ probes (bit-exact x 4 geometries), gated at the default
+# geometry. k4 is below, with the control binop rows.
+tests/corpus/catch-mtof-probes/k1_catchfirst_twobus.pd
+tests/corpus/catch-mtof-probes/k2_feedback_extthrows.pd
+tests/corpus/catch-mtof-probes/k3_samphold_noise_negphasor.pd
+tests/corpus/catch-mtof-probes/k5_mtof_mul_throw_samphold.pd
+# --- control binops: the k4 and m1 probes at the default geometry, and three signal rows for the control binop
+# lowering: a fan-out into the SAME line~ cell twice (file order decides the audio), control binops feeding
+# sig~ / osc~ through a fan-out, and an accepted overflow (`sig~ 1e39` overflow -> +inf).
+tests/corpus/catch-mtof-probes/k4_mtof_db_clamps.pd
+tests/corpus/list-label-probes/m1_overflow_nan.pd
+tests/corpus/ctlbinop/sig/s1_fanout_line_same_cell.pd
+tests/corpus/ctlbinop/sig/s2_binop_to_sig_osc.pd
+tests/corpus/ctlbinop/sig/s3_b34_overflow_ok.pd
+# --- hvcc's `__log2~f` (logf call + fmul 0x3FB8AA3B) and ftom~ / powtodb~ / rmstodb~ from their
+# libs/pd bodies. 8 probes at the default geometry (each passed x 4 geometries), two of
+# them also at the other three geometries; then print + signal probes (q1/q2/q3b/q4, p3) and a binop fan-out probe (k6).
+tests/corpus/log2/l1_ftom_ramp.pd @geom 44100:37:300 48000:1:3000 96000:64:500
+tests/corpus/log2/l2_powtodb_rmstodb.pd @geom 44100:37:300 48000:1:3000 96000:64:500
+tests/corpus/log2/l3_nonpos_osc.pd
+tests/corpus/log2/l4_nonfinite_in.pd
+tests/corpus/log2/l5_denormal.pd
+tests/corpus/log2/l6_large.pd
+tests/corpus/log2/l7_clamp_zero.pd
+tests/corpus/log2/l8_chain.pd
+tests/corpus/shimlog2/probes/q1_osc_loadbang_print.pd
+tests/corpus/shimlog2/probes/q2_line_env_print.pd
+tests/corpus/shimlog2/probes/q3b_print_only_unconnected_dac.pd
+tests/corpus/shimlog2/probes/q4_phasor_left_two_prints.pd
+tests/corpus/print/probes/p3_order_width_dac.pd
+tests/corpus/fanout-list-probes/k6_binop_fanout_sig.pd
+# internal s/r bus -> sig~ / osc~
+tests/corpus/ctlmsg/sig/s1_bus_to_sig_osc.pd as ctl41_s1_bus_to_sig_osc
+tests/corpus/ctlmsg/sig/s1_bus_to_sig_osc.pd as ctl41_s1_bus_to_sig_osc_g44 @geom 44100:37:300
+# signal-rate osc~ frequency inlet (hvcc __phasor~f + the osc~.pd cosine stage)
+tests/corpus/oscsig/o1_mtof.pd
+tests/corpus/oscsig/o2_fm.pd @geom 44100:37:300 48000:1:3000 96000:64:500
+tests/corpus/oscsig/o3_neg_hi.pd
+tests/corpus/oscsig/o4_phasor_drv.pd
+tests/corpus/oscsig/o5_phase_msg.pd @geom 44100:37:300 48000:1:3000 96000:64:500
+tests/corpus/oscsig/o6_sig0.pd
+tests/corpus/oscsig/o7_noise_fan.pd
+# a bus into a log2 chain
+tests/corpus/semi-bus-probes/j41s_bus_log2_chain.pd @geom 44100:37:300 48000:1:3000 96000:64:500
+# an osc~ cascade: 3 cascaded signal-rate osc~, fan-in into the freq, mtof~ -> clip~ -> osc~
+tests/corpus/binop-cascade-probes/j42s_osc_cascade_fanin.pd @geom 44100:37:300 48000:1:3000 96000:64:500
+# signal sub-patch rows: pd sub-canvases with inlet~ / outlet~, nested, fan-in
+tests/corpus/sigsub/sweep/s62a_sub_gain.pd
+tests/corpus/sigsub/sweep/s62b_nested_fanin.pd
+tests/corpus/sigsub/sweep/s62c_sub_sources.pd
+tests/corpus/sigsub/sweep/s62d_sub_filter.pd
+# a retired corpus-errors row (a signal edge into delread~ inlet 0, dropped as hvcc drops it)
+# + j72c (two delread~s fed by sig~ / phasor~ on inlet 0)
+tests/corpus/fm8/retired/herr32_e_edge.pd as herr32_e_edge
+tests/corpus/trigger-pack-probes/probes/j72c_sig_into_delread_default.pd
+# a retired corpus-errors row (metro -> a queue `tabread` of a `table`; a bang into
+# tabread prints nothing, so it is a sweep row)
+tests/corpus/fm9/retired/r50_07_tabread_in_queue.pd as r50_07_tabread_in_queue
+# poly.pd's counting loop fed at load into a `sig~` (crates/pdlang-control/testdata/polycount): its `spigot` reaches the
+# `sig~`, which the static loadbang schedule models
+crates/pdlang-control/testdata/polycount/probes/pc223e_n8_sig.pd
+crates/pdlang-control/testdata/polycount/probes/pc223f_twice_sig.pd
+crates/pdlang-control/testdata/polycount/probes/pc223g_n8_both.pd
+# hvcc mode only: a list from `pack` straight into `sig~`, an `osc~` frequency and a `*~` right inlet (hvcc reads
+# element 0; Pd spreads the list over the object's inlets, so the pd modes refuse it)
+tests/corpus/simvalue/hvprobes/p314s_hv_pack_list_sig/p314s_hv_pack_list_sig.pd
+tests/corpus/simvalue/hvprobes/p314t_hv_pack_list_osc/p314t_hv_pack_list_osc.pd
+tests/corpus/simvalue/hvprobes/p314u_hv_pack_list_mul_right/p314u_hv_pack_list_mul_right.pd
+# hvcc mode only: a list from `list append` straight into `sig~` (hvcc reads element 0; the pd modes refuse it)
+tests/corpus/simvalue/hvprobes/p316t_hv_append_list_sig/p316t_hv_append_list_sig.pd
+# a delay line inside a signal sub-patch beside throw~ / catch~ or s~ / r~ (fed by or feeding it, a loop through the
+# bus, or unconnected), and a root-file `$0` delay-line name at the root and in a sub-patch
+tests/corpus/hvorder/probes/p325a_tc_recv/p325a_tc_recv.pd
+tests/corpus/hvorder/probes/p325b_tc_send/p325b_tc_send.pd
+tests/corpus/hvorder/probes/p325c_sr_recv/p325c_sr_recv.pd
+tests/corpus/hvorder/probes/p325d_sr_send/p325d_sr_send.pd
+tests/corpus/hvorder/probes/p325e_tc_loop/p325e_tc_loop.pd
+tests/corpus/hvorder/probes/p325f_tc_free/p325f_tc_free.pd
+tests/corpus/hvorder/probes/p325g_dollar_root/p325g_dollar_root.pd
+tests/corpus/hvorder/probes/p325h_dollar_sub/p325h_dollar_sub.pd
+# a delay line inside a signal sub-patch and a root s~ / r~ fed by the same osc~, sharing no path with the line (inf dB vs hvcc)
+tests/corpus/delsr/probes/ds24_delay_sub_sr_root.pd

@@ -19,7 +19,7 @@ the shared audio input) and compares audio and the print / host-send trace. Resu
 | silent on both sides | 8, the `MATCH-SILENT` ones; traces: 6 line-exact, 2 differ |
 | trace differs (audio >= 90 or silent) | 7: _Lich_Dual_sample_and_hold, MagusCVTrigger, addi_seq, _Lich_tuplet_trigger_sequencer, _LICH_2LFO_GATER, FlynnsFrontier, Liches_Brew_v1 |
 
-With R1 fixed, the baselines of that time (`harness/baselines/plibpd-<mode>.json`); the same rows in both modes:
+With R1 fixed, the baselines of that time (`tests/baselines/plibpd-<mode>.json`); the same rows in both modes:
 
 | | patches |
 |---|---|

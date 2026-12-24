@@ -9,7 +9,7 @@ design follows these requirements (tolerant accept, strict warnings):
 - the object imports the host function only when the patch reads a file.
 
 hvcc mode keeps its refusal: hvcc rejects `soundfiler` (ERROR_UNKNOWN_OBJECT). `write` is out of scope here. Pd's source
-is cited as `src/<file>.c` at f009fd8d (`sh harness/pd_src.sh`). The probes are the `psf_*` rows of the compliance test
+is cited as `src/<file>.c` at f009fd8d (`sh tests/tools/pd_src.sh`). The probes are the `psf_*` rows of the compliance test
 suite, `tests/cases/soundfiler.mk` (what each pins is in its comments; the patches `tests/patches/soundfiler/psf_*.pd`,
 committed, their generator kept outside this repository; the sound files from `tests/tools/gen_sounds.py` at build
 time).
@@ -280,7 +280,7 @@ Refusals (errors), each naming the soundfiler and the reason:
   `post`) into a shim meant to stand for a device host. A host has to ship its own decoder anyway (the OWL in
   section 8, a user's C host), and this one is the reference. The probes pin it against libpd: their table values
   are printed exactly.
-- **The pdlang host.** `harness/pdlang_param_shim.c` (`harness/plibpd.py:494`) gets `pdlang_host_load`, built from
+- **The pdlang host.** `tests/tools/pdlang_param_shim.c` (`tests/tools/plibpd.py:494`) gets `pdlang_host_load`, built from
   that reader when the object imports it. plibpd adds a link object as it does for externals (`ext_link_objects`).
   The shim takes its base folder from the environment, `PDLANG_FILE_DIR`: plibpd sets it to the row's folder, the
   patch's own folder, because Pd resolves relative to the canvas (B15). On a failed status the shim prints Pd's line
@@ -331,7 +331,7 @@ classed by its `read` / `write` part.
 
 | Basis | .pd files | files with soundfiler (help files) | boxes | `read` messages | `read` forms |
 |---|---|---|---|---|---|
-| FFT corpus (`tests/fixtures/fft-corpus`) | 25 | 4 (0) | 5 | 5 | all `read -resize $1 $2`, 1 table each |
+| FFT corpus | 25 | 4 (0) | 5 | 5 | all `read -resize $1 $2`, 1 table each |
 | ELSE (`pd-libs/pd-else`) | 1592 | 10 (3) | 11 | 3 | `$` file name 3; `-resize` 1, `-skip` 1; tables 0: 1, 1: 2 (+2 `write`) |
 | cyclone (`pd-libs/pd-cyclone`) | 201 | 7 (6) | 8 | 1 | `$` file name, no table |
 | OWL PatchLibrary (`$PDLANG_PLIB_SRC`) | 120 | 0 | 0 | 0 | - |
@@ -376,7 +376,7 @@ read, `QueuePlan::host_loads`), and `pdlang_init` calls `pdlang_host_load` for e
 (`lower/queue_init.rs` `build_host_loads`). The read's tables are run-time tables (`pd_mtab_init`); a `-resize` one
 is a block of its own with a length cell, and a 0 return stores the host's pointer and length there. The reference
 host is `examples/host-c/pdlang_soundfile.c` (its decoder unit-tested against `driver/soundfile.rs`), linked by
-`harness/plibpd.py` when an object imports the hook, `PDLANG_FILE_DIR` the row's folder.
+`tests/tools/plibpd.py` when an object imports the hook, `PDLANG_FILE_DIR` the row's folder.
 
 **Step 3a: control readers of a host-sized table** (as built). `array get` with a creation onset `o` and
 count `c >= 0` over a table a host `-resize` read sizes is built in both pd modes (section 3, "The length"): the
@@ -428,7 +428,7 @@ run-time refusal naming it; Pd's split of `,` and `;`). New rows `psf_sigsub` (a
 sub-patch), `psf_sigsub_chain` (I04's shape: the name through `[pd insample]`'s inlet and `[route bang]`, its dead
 record inlet) and `psf_semi` (I07's shape), each audible through the signal sub-patch.
 
-On the host route the four FFT corpus patches I04-I07 compile in both pd modes. Through `harness/plibpd.py` without
+On the host route the four FFT corpus patches I04-I07 compile in both pd modes. Through `tests/tools/plibpd.py` without
 embedding I04L, I05L and I06L render above 117 dB against libpd and I07L above 104 dB under the default receive rule
 (plibpd's `<stem>.default-receive` marker), every trace line-exact; under `--host-receive-all` I07L is refused at
 `block~`, a region refusal (docs/DESIGN-region-control.md), not a read.

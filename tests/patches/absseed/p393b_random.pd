@@ -1,0 +1,14 @@
+#N canvas 0 0 450 300 12;
+#X obj 40 40 loadbang;
+#X obj 40 70 p393r_abs 10;
+#X obj 40 100 print a;
+#X obj 140 40 random 100;
+#X obj 140 100 print b;
+#X obj 240 40 p393r_abs 7;
+#X obj 240 100 print c;
+#X connect 0 0 1 0;
+#X connect 0 0 3 0;
+#X connect 0 0 5 0;
+#X connect 1 0 2 0;
+#X connect 3 0 4 0;
+#X connect 5 0 6 0;

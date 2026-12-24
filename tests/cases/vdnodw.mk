@@ -7,7 +7,7 @@
 # empty name); a named `delread~` with no delay time stays refused. Each row checks the audio (the reader into the
 # left `dac~` inlet, an `osc~ 440` into the right), the print trace without Pd's post and the warning. hvcc mode
 # refuses each reader (tests/cases/hvrefused.mk pins those texts), so no hvcc row. Each patch is committed,
-# harness/mkprobe.py's from a spec kept outside this repository.
+# tests/tools/mkprobe.py's from a spec kept outside this repository.
 
 # `[sig~ 1] -> [vd~ pvdna]`.
 pvdn_a_vd-libpd pvdn_a_vd-pdlang: golden/libpd/pvdn_a_vd.out

@@ -2,7 +2,7 @@ use super::*;
 use pdlang_front::ids::NodeId;
 
 fn load(rel: &str) -> Patch {
-    load_in("harness/testdata/fm8", rel)
+    load_in("crates/pdlang-codegen/testdata/fm8", rel)
 }
 
 /// The probe `rel` in `dir` (relative to the repository root), loaded in hvcc mode.

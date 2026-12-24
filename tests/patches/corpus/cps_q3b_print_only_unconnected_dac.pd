@@ -1,0 +1,13 @@
+#N canvas 0 0 400 300 10;
+#X obj 10 10 loadbang;
+#X obj 10 40 t b b;
+#X msg 10 70 bang;
+#X obj 10 100 print;
+#X msg 100 70 0.1 1e+06 symbol dog;
+#X obj 100 100 print q3;
+#X obj 250 100 dac~;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 2 0 3 0;
+#X connect 1 1 4 0;
+#X connect 4 0 5 0;

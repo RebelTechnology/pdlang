@@ -1,0 +1,15 @@
+class              pfxpeakamp~
+setup              pfxpeakamp_tilde_setup
+library            fixture  pdlang unit tests, no C source
+pd                 0.56-5 f009fd8d  extrt 1
+creation           A_DEFFLOAT
+inlets             s c:ft1
+outlets            c:float
+methods            bang signal dsp(!) ft1(f)
+size               88
+heap_ctor          const 0
+heap_msg           0
+clocks             1
+alloc_in_perform   no
+emits_from_perform no
+variadic           none

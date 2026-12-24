@@ -1,0 +1,19 @@
+format             12
+class              pfxshape~
+setup              pfxshape_tilde_setup
+library            fixture  pdlang unit tests, no C source
+pd                 0.56-5 f009fd8d  extrt 1
+creation           A_GIMME
+inlets             s s s
+outlets            s
+methods            signal dsp(!)
+size               96
+heap_ctor          const 48
+heap_msg           0
+clocks             0
+alloc_in_perform   no
+emits_from_perform no
+variadic           none
+inlet_scalars      2=ctor
+letvalues          arg0=<2
+letshapes          arg0=2..<3 in s s s s s out s s heap 80 scalars 4=ctor ; arg0=3..<4 in s s s s s s s out s s s heap 128 scalars 6=ctor ; arg0=4 in s s s s s s s s s out s s s s heap 160 scalars 8=ctor

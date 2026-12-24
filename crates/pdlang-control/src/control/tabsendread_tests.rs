@@ -38,7 +38,7 @@ fn queue(p: &Patch) -> Result<QueuePlan, Diag> {
 fn the_table_is_queue_cells_the_sender_stores_into() {
     for m in PD_MODES {
         let p = pt(&patch("", ""), m);
-        assert_eq!(pd_sendtab_sender(&p, "ts"), Some(1), "{m:?}");
+        assert_eq!(pd_sendtab_sender(&p, "ts"), Some(NodeId::new(1)), "{m:?}");
         let init = pd_sendtab_init(&p).unwrap_or_else(|e| panic!("{m:?}: {e}"));
         assert_eq!(
             init.get("ts").map(|v| v.as_slice()),
@@ -51,7 +51,7 @@ fn the_table_is_queue_cells_the_sender_stores_into() {
             .find(|(t, _, _)| t == "ts")
             .expect("the table's cells");
         assert_eq!(*len, 8, "{m:?}");
-        let key = pd_mtab_send_key(1);
+        let key = pd_mtab_send_key(NodeId::new(1));
         assert!(
             q.mtabs
                 .iter()

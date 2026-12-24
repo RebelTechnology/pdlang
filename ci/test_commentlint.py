@@ -32,7 +32,7 @@ TREE = {
     "tests/rules.mk": "# The suite's rules.\nall:\n",
     "tests/oracle/render.c": "/* The oracle. */\n",
     "tests/cases/osc.mk": "# The osc rows.\n",
-    "harness/keyed.py": (
+    "tests/tools/keyed.py": (
         '"""Keyed helpers."""\n'
         "import functools\n"
         "\n"
@@ -52,17 +52,17 @@ TREE = {
     ),
 }
 
-# The fake tree's FUNC_SKIP: `kept` and `Kept` of harness/keyed.py, never `free`.
-FUNC_SKIP = [("harness/keyed.py", ["kept", "Kept"], "keyed in the fake tree")]
+# The fake tree's FUNC_SKIP: `kept` and `Kept` of tests/tools/keyed.py, never `free`.
+FUNC_SKIP = [("tests/tools/keyed.py", ["kept", "Kept"], "keyed in the fake tree")]
 
 # (file, old text, new text, line of the finding or None): the old text replaced once; each must give exactly that
 # finding (None: no finding).
 EDITS = [
-    ("harness/keyed.py", "@functools.lru_cache\n", "@functools.lru_cache  # cycle 12\n", None),
-    ("harness/keyed.py", "    return x\n\n\ndef free", "    # Worker 3 wrote this\n    return x\n\n\ndef free", None),
-    ("harness/keyed.py", "    pass\n", "    # see PLAN.md\n    pass\n", None),
-    ("harness/keyed.py", "def free(x):\n", "def free(x):\n    # Worker 3 wrote this\n", 12),
-    ("harness/keyed.py", "import functools\n", "import functools  # Worker 3 wrote this\n", 2),
+    ("tests/tools/keyed.py", "@functools.lru_cache\n", "@functools.lru_cache  # cycle 12\n", None),
+    ("tests/tools/keyed.py", "    return x\n\n\ndef free", "    # Worker 3 wrote this\n    return x\n\n\ndef free", None),
+    ("tests/tools/keyed.py", "    pass\n", "    # see PLAN.md\n    pass\n", None),
+    ("tests/tools/keyed.py", "def free(x):\n", "def free(x):\n    # Worker 3 wrote this\n", 12),
+    ("tests/tools/keyed.py", "import functools\n", "import functools  # Worker 3 wrote this\n", 2),
 ]
 
 # (file, appended text, line of the finding, category): each must fail.
@@ -166,9 +166,9 @@ def main():
             else:
                 print(f"ok   {what}: {rel}: {new.strip()!r}")
         for what, gone in (("a listed name gone", False), ("a listed file gone", True)):
-            root = edited(work, "harness/keyed.py", "class Kept:", "class Renamed:")
+            root = edited(work, "tests/tools/keyed.py", "class Kept:", "class Renamed:")
             if gone:
-                os.remove(os.path.join(root, "harness/keyed.py"))
+                os.remove(os.path.join(root, "tests/tools/keyed.py"))
             rc = exit_code(root)
             if rc != 2:
                 print(f"FAIL {what}: want exit 2, got {rc}")

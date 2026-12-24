@@ -5751,7 +5751,7 @@ pub(crate) fn echo_start_value(n: &Node) -> Option<f32> {
 /// from. `skip`: value nodes left in place (their refusal fires later).
 pub(super) fn expand_values(
     patch: &Patch,
-    skip: &HashSet<usize>,
+    skip: &HashSet<NodeId>,
 ) -> Result<(Patch, SynOrigin), Diag> {
     let mut p = patch.clone();
     let mut origin: HashMap<NodeId, (NodeId, String)> = HashMap::new();
@@ -5759,7 +5759,7 @@ pub(super) fn expand_values(
     let mut rounds = 0;
     loop {
         let pick = p.nodes.iter().find_map(|n| {
-            if skip.contains(&n.index.untyped()) || n.kind != NodeKind::Object {
+            if skip.contains(&n.index) || n.kind != NodeKind::Object {
                 return None;
             }
             let has_input = p.edges.iter().any(|e| e.dst_node == n.index);

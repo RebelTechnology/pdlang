@@ -453,6 +453,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A list into the main inlet of a signal binop, `dac~`, `log~`, oscillator, filter, `fft~` or `tabread4~`, spread as Pd's `obj_list` (pd modes) | PASS |
 | A list into the main inlet of `expr~`, `fexpr~`, `swap`, `int`, `moses` or `metro`, a bang beside it included, as Pd's `obj_list` (pd modes) | PASS |
 | A list into the main inlet of a cyclone comparison (`>~` ...), spread over its two inlets (pd modes) | PASS |
+| A list the host sends into any of those main inlets, spread as Pd's `obj_list`, in a `block~` region too (pd modes) | PASS |
+| That host list into `lop~` beside a `clear`, `fexpr~` beside a method (warned), or at `--host-atoms=float`: its first float alone (pd modes) | FAIL |
 | A word, symbol, list or bang a control box's inlet has no method for: Pd's console line and nothing else (pd modes) | PASS |
 | That word made in the patch: out of `list trim`, `route`, `$1`, `symbol`, `makefilename`, a text's line; a list led by a symbol (pd modes) | PASS |
 | That word out of `list trim` after `pack s`, `list prepend`'s right inlet or a text the patch writes (pd modes) | refused |
@@ -537,7 +539,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | ELSE's `pluck~` with `-in` | refused |
 | A C external's output vector re-inhabits its own freed input's, as Pd's `ugen_doit` hands them out (ELSE's `mix~` `rotate.mc~` `xselect2.mc~`) | PASS |
 | A C external's output made multichannel by a creation or method atom's value (ELSE's `white~` `ch 2`, `group~ 2`, `repeat~ 4`) | refused |
-| A C external's lets set by a creation value or argument count to others, in no row (ELSE's `spread~ 3 2` `select~ 9` `chance~ 50 50`) | refused |
+| A C external's lets set by a creation value or argument count to others, in no row (ELSE's `spread~ 3 2` `select~ 9` `limit 100 1` `match~` of six values) | refused |
+| A C external's argument count in a measured `variadic table` row: the row's lets (ELSE's `chance~ 50 50` `match~ 1 2 3` `chance 1 2` `routeall a b` `pack2 5`), exact + trace vs libpd | PASS |
 | A C external's creation value its constructor clips or truncates to its descriptor's lets (ELSE's `xfade~ 0` `xfade~ 1.5` `rotate~ -1`) | PASS |
 | A C external's creation value in a measured `letshapes` row: the row's lets (ELSE's `shift 2` `unmerge 3` `xfade~ 2.5` `select~ 7`) | PASS |
 | A list or float into a C external of a `listsends` entry (ELSE's `unmerge` `sort` `quantizer` `op` `slice`): an arm per outlet and length (pd modes) | PASS |
@@ -545,8 +548,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A C external's messages under selectors of its own C, of an `outshapes` entry (ELSE's `float2bits`: `list` of 32 bits; `mantissa`, `exponent`, `sign` after `split`): an arm per shape matching its selector, through `pdlang_ext_call_a` (pd modes) | PASS |
 | ELSE's `factor` (float or list of 1 to 24) and `listspread` (bang / float per outlet, each `letshapes` row's own): shape arms (pd modes) | PASS |
 | A constant name in a list into ELSE's `delace`, `unmerge`, `slice` or `listspread`: it leaves from the outlet that sends its atom (pd modes) | PASS |
-| A message into ELSE's `routeall` with no creation argument or one (float or name), constant names in it: sent on whole from the outlet its C picks (pd modes) | PASS |
-| `routeall` with two or more creation arguments, or a name made at run time into any of the five | refused |
+| A message into ELSE's `routeall` with up to five creation arguments (floats or names), constant names in it: sent on whole from the outlet its C picks (pd modes) | PASS |
+| `routeall` with six or more creation arguments, or a name made at run time into any of the five | refused |
 | A word a C external has no method for, with constant names after it: Pd's `no method for` post (pd modes) | PASS |
 | ELSE's `symbol2any` of a plain constant name: the name sent on as its selector (`outshapes` `(s)`), found in the sorted symbol index (pd modes) | PASS |
 | A message a C external keeps and sends later (`stored`: ELSE's `hot`, `limit`): an arm per message the box can get (pd modes) | PASS |
@@ -1027,9 +1030,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 
 1. A change edits the rows whose status its measurement moved, and adds a row when an object is
    first touched, in the same commit, and regenerates `docs/OBJECTS.md`
-   (`python3 harness/gen_objects.py > docs/OBJECTS.md`); `ci/run.sh example` fails when they disagree.
+   (`python3 tests/tools/gen_objects.py > docs/OBJECTS.md`); `ci/run.sh example` fails when they disagree.
 2. Set the "Last updated:" line to the date of the change (`Last updated: YYYY-MM-DD`);
-   `harness/gen_objects.py` copies its value into `docs/OBJECTS.md`'s header and stops on a file
+   `tests/tools/gen_objects.py` copies its value into `docs/OBJECTS.md`'s header and stops on a file
    without the line. That one line is the only history in this file.
 3. Cells hold legend values or a short role, nothing else: no notes, numbers of patches,
    dates, explanations or retained old text. Keep every table row under

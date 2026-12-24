@@ -86,7 +86,7 @@ Suite rows: `phvs_pd-hvcc`, `phvs_inlet_s-hvcc` and `phvs_outlet_s-hvcc` (`tests
 `sig~ 1 -> [pd p145w: inlet~ -> *~ 1 -> outlet~] -> dac~`, beside a `*~ 0` carrier), judged against libpd's golden:
 bit-identical, the print trace line-exact.
 
-Measured (`harness/pdref.py --pdlang-arg=-fcompat=hvcc`: dB of pdlang's hvcc mode against libpd and against hvcc
+Measured (`tests/tools/pdref.py --pdlang-arg=-fcompat=hvcc`: dB of pdlang's hvcc mode against libpd and against hvcc
 native; `ci/probe.sh` gives the same against hvcc under emcc). Where hvcc's render is all zero the SER against it is not
 defined: the cell gives pdlang's RMS on the left channel (the right is silent in every render) instead.
 
@@ -255,7 +255,11 @@ Under `-fcompat=libpd`:
 - Limit: pdlang models a fresh Pd process creating this patch's noise~s first; a Pd process that created noise~s
   before (another patch) continues the counter.
 
-`harness/pdref.py` in libpd mode gives a noise~ row's pdlang render no `--noise-seed=` and bands the row by sample-wise SNR
+hvcc mode keeps hvcc's generator and ranks the noise~s in the same file order, the order of the `cRandom_init` calls in
+hvcc's constructor (the contents of a sub-patch or an abstraction where it appears); rank k's seed, listed or
+`pd_noise_init_state(k)`, goes through `cRandom_init` (`tests/cases/absseed.mk`).
+
+`tests/tools/pdref.py` in libpd mode gives a noise~ row's pdlang render no `--noise-seed=` and bands the row by sample-wise SNR
 (its Pd renders are reproducible: one patch per driver process). Measured: the fresh probes are bit-identical to libpd
 (one and two noise~s, a sub-patch between two, noise~ unfiltered); of the 31 corpus noise~ renders 14 are inf, 13 are
 >= 90 dB (filters that keep hvcc's arithmetic) and 4 are below 60 dB for causes outside noise~ (their noise-free
@@ -277,9 +281,9 @@ from it in `build.rs`), and leaves `hvcc` mode's IR unchanged (the same irdiff c
 
 `-fcompat=pdlang` is `libpd` except at the deviations listed here. Each is a
 faster kernel that stays virtually indistinguishable from libpd: >= 90 dB SNR against libpd on every row it touches, with
-spectrum and phase very close (`harness/pdref.py --spectrum`). Nothing else may differ between `pdlang` and `libpd`.
+spectrum and phase very close (`tests/tools/pdref.py --spectrum`). Nothing else may differ between `pdlang` and `libpd`.
 
-The phase is measured by `harness/pdref.py --phase` (report-only: no phase bar is set yet), per channel of pdlang's
+The phase is measured by `tests/tools/pdref.py --phase` (report-only: no phase bar is set yet), per channel of pdlang's
 render against libpd's. The cross-spectrum of the two renders (4096-point frames, 7-term Blackman-Harris window, 50%
 overlap; a render without a clear fundamental below 90 dB is first aligned by its best integer lag) gives three
 numbers: the phase difference of the fundamental and of harmonics 2-10 at least -60 dBc loud, in radians (the
@@ -316,7 +320,7 @@ Each row gives:
 
 | Column | Meaning |
 |---|---|
-| Deviation | the `Deviation::name`, also the deviation name in the pdref gate's deviations file (`<row> <deviation-name> <reason>`, read by `harness/pdref_baseline.py --deviations`) |
+| Deviation | the `Deviation::name`, also the deviation name in the pdref gate's deviations file (`<row> <deviation-name> <reason>`, read by `tests/tools/pdref_baseline.py --deviations`) |
 | Kernel | the object or kernel it changes, and how (e.g. `osc~`: 1-word phase) |
 | SNR vs libpd | the worst per-row SNR of `pdlang` mode against libpd over the rows it touches, and over which sample rates / block sizes |
 | Spectrum | the worst third-octave band difference and spur level (`pdref.py --spectrum`) |
@@ -458,6 +462,7 @@ Not a kernel deviation (`PDLANG_DEVIATIONS`) and not a capacity: a choice of the
 | `host-send` | a plain `s` / `send` (no extern attribute, no MIDI output send) or a `;` part to a name `--host-send=<name>,...` lists (control/host.rs `named_host_sends`) | hvcc has no such flag: only an extern send (`@hv_param`, ...) calls its send hook; libpd delivers a message to a name the host bound (`libpd_bind`) beside the patch's receives | pdlang calls `pdlang_host_send` with the name's type-5 entry for each message such a send makes, before the in-patch receives, as libpd's bound receiver (bound after the patch's, so first in Pd's bind list) gets it, and in hvcc mode as for an extern send; a message sent while the patch loads (a loadbang's) reaches the host too, as a receiver the host binds before the open gets it (in Pd that one is after the patch's receives in the bind list, so a load-time message to a name a receive of the patch also binds reaches that receive first; pdlang calls the host first then too). A bang or 1 to 4 floats; any other message is refused at compile time. Without the flag nothing changes. A name no send uses warns `unused-host-send` | rows `phab_hsend`, `phab_hsfed` and `phab_hsmsgf` (load-time sends) (libpd, pdlang; `tests/oracle/libpd_hostsend.c --sends` binds the names before the open and again after it); `lower/host_output_tests.rs` `host_send_flag_calls_the_hook_with_the_names_entry` (hvcc, pdlang); `driver/tests.rs` `host_send_names_a_plain_send_and_an_unused_name_warns` |
 | `host-kind-refused` (libpd and pdlang mode) | a host receiver's message kinds past floats: a bang today (docs/DESIGN-host-abi.md sections 2 and 5) | libpd's `libpd_bang` (and `libpd_symbol`, `libpd_message`) to a bound name always delivers: the receive passes the message on, and a box with no method for it posts "no method for ..." | a receiver takes a bang only where its bang arm compiles on the run-time queue; where it does not, the arm is left out and `pdlang_send` answers 0 at the call (the entry's kind mask) and nothing runs, where Pd would deliver the bang. In a census of 64 boxes behind an `@hv_param` receive in pdlang mode, every box whose float arms compiled took the bang (33 boxes in its second round), so no patch is known to hit it. A receiver that reaches a region `switch~`'s flag (a host-only `[r sw]` into a `switch~ N` that reblocks its canvas) is built no bang arm at all, its floats kept: Pd's bang runs the canvas once, off the tick grid (`block_bang`, src/d_ugen.c:276-296 at f009fd8d), which the region does not model (docs/DESIGN-block-unit.md 9.3 SW2) | `control/hostrecv_tests.rs` `a_bang_arm_that_fails_is_left_out` (a test fault), `pd_modes_give_every_host_receiver_a_bang`; pdlang-codegen `lower/abi/send_index_tests.rs` `pd_modes_take_a_bang_by_mask`, `a_region_switch_receive_takes_no_host_bang`; `tests/cases/hostabi.mk` `phab_h3bang`; `tests/cases/swreblock.mk` `psrb_bang24`, `psrb_bangon` |
 | `host-atom-cap` (every mode) | a host message of more atoms than `--max-host-atoms=N` (1..12, default 4) takes, or one with a symbol after its first atom (in hvcc mode: a typed element list with a bang or symbol element) past 4 atoms (docs/DESIGN-host-abi.md section 3) | libpd's `libpd_list` / `libpd_message` and hvcc's `hv_sendMessageToReceiver` deliver a message of any length | `pdlang_send` answers 0 and nothing runs; a receiver's dispatch has one arm per message shape it takes, so the cap bounds its code and each queue node's payload (N + 1 words). Within the cap every message is delivered as Pd and hvcc deliver it | `crates/pdlang-codegen/src/lower/abi/send_index_tests.rs` `max_host_atoms_takes_a_selector_past_4_atoms`; `tests/cases/hostabi.mk` `phab_list6` (N = 8, every mode) and `phab_list6d` (the default: its 6-atom events refused) |
+| `host-list-first-float` (libpd and pdlang mode) | a host list into the main inlet of a class without a list method, in a build with `--host-atoms=float`, or into a `lop~` that also gets `clear`, or an `fexpr~` that gets a method from the same source (docs/DESIGN-control-runtime.md section 27 item 9) | Pd's `obj_list` sends atoms 2.. to the inlets 1.., then atom 1 to the main inlet | the main inlet takes the list's first float and the others are lost: `lop~` and `fexpr~` with an `ignored-signal-message` warning that names the box, `--host-atoms=float` without one (it asks for the smallest object, for a host that sends single floats). An `[unpack f f]` in the patch sets each inlet. Every other host list is spread as in Pd | `control/desugar/mainlist_tests.rs` `a_host_list_beside_clear_into_lop_keeps_its_first_float_and_warns`, `a_host_list_beside_a_method_into_fexpr_keeps_its_first_float_and_warns`, `a_build_for_single_floats_spreads_no_host_list`; `tests/cases/hostlist.mk` `p392h_float` |
 
 ## Host GUI boxes (`-fhost-gui`, both pd modes)
 
@@ -574,15 +579,15 @@ mode's reference bit for bit, by design. The rule:
   mode itself (hvcc mode is single precision).
 * An exact build runs the exact gates of this document (the SNR cluster, the deviations above), unchanged. An inexact
   build never does: it runs only the tolerance leg, which compares its render with the default build of the same
-  mode by `harness/inexact/tolerance.py` (SER, max absolute / relative error, pitch error in cents, phase, spectrum)
-  against per-kernel limits (`harness/inexact/limits.tsv`). The default build never takes the tolerance path.
+  mode by `tests/tools/inexact/tolerance.py` (SER, max absolute / relative error, pitch error in cents, phase, spectrum)
+  against per-kernel limits (`tests/tools/inexact/limits.tsv`). The default build never takes the tolerance path.
 * An inexact build's kernels are not deviations: they are not listed in "pdlang-mode deviations" and need not meet
   90 dB against libpd; a pitch kernel is held to cents, an amplitude kernel to relative error.
 
 The design (the leg's rows and references, the limits and their margins, `-fprecision=single`'s sites, CLI and build
-steps) is [DESIGN-inexact.md](DESIGN-inexact.md). The measured kernels (`harness/inexact/kernel_err.c`, 2^22 inputs
+steps) is [DESIGN-inexact.md](DESIGN-inexact.md). The measured kernels (`tests/tools/inexact/kernel_err.c`, 2^22 inputs
 per domain, against Pd's double expression; `-fmath=host` with OwlProgram's kernels as the OWL host maps them,
-`harness/inexact/owl_hostmath.c`, on the firmware's table sizes and on OwlProgram's fallback tables):
+`tests/tools/inexact/owl_hostmath.c`, on the firmware's table sizes and on OwlProgram's fallback tables):
 
 | Object (domain) | `-fmath=host`, firmware tables (pow 2048, log 16384) | fallback tables (pow 64, log 256) | `-fprecision=single` |
 |---|---|---|---|

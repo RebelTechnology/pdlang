@@ -36,10 +36,10 @@ tests/rules.mk sets ...` line and one line per missing setting; run one row thro
 
 A scratch patch's print trace and audio against vanilla Pd, before it is a row (no row file, no golden): put each
 `.pd` in a folder of its own under `$SCRATCH_DIR` (plibpd names a row by its folder), list the paths
-(`<dir>/<row>/<row>.pd`, one per line) in a rows file and run `ci/container.sh run python3 harness/plibpd.py --rows
+(`<dir>/<row>/<row>.pd`, one per line) in a rows file and run `ci/container.sh run python3 tests/tools/plibpd.py --rows
 <file> --mode libpd --work $SCRATCH_DIR/<work> --bin <pdlang>` (or `--mode pdlang`). Pd's trace is
 `<work>/<mode>/<row>/pd.trace.txt` and pdlang's `<mode>.trace.txt` beside it, the report line says whether they are
-line-exact, and `python3 harness/plibpd.py --first-diff <row> --mode <mode> --work <work>` prints where the audio
+line-exact, and `python3 tests/tools/plibpd.py --first-diff <row> --mode <mode> --work <work>` prints where the audio
 first differs; Pd's trace is written even when pdlang refuses the row. Its limits are plibpd's (AGENTS.md section
 6): 94 host blocks of 512 frames at 48 kHz; host events from a `<stem>.events.txt` beside the patch (one `process
 512` line per block, 94; `send NAME 0 v`: a bang or one float, sent at its block's start whatever its delay), else
@@ -80,7 +80,7 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
   (`<row>.undef`, which `tools/render.sh` writes for every compiled object); a refused compile fails it. `tol
   ch<N>:<measure>=<value>...` (the `-fsingle`, `-fmathowl` and `-fsingleowl` rows, below) holds an inexact build's render within its tolerance of the
   row's own render, per channel and measure (`checks/_tol.py`: `ser_min_db`, `max_abs`, `max_rel`, `max_cents`,
-  `spec_max_db`, `mag_min_db`, `harness/inexact/tolerance.py`'s measures, copied); a measure it cannot take (no tonal
+  `spec_max_db`, `mag_min_db`, `tests/tools/inexact/tolerance.py`'s measures, copied); a measure it cannot take (no tonal
   window for `max_cents`) fails as `not measured`. `fma` holds
   hvcc mode's fused multiply-add and fast-math bars on a `-hvcc` row's build and on its derived wasm32 and thumbv7em
   builds (below, "The forms sig leg in the suite"). `param-info` compares the row's host-parameter descriptors with hvcc's (the `-info` golden qualifier,
@@ -262,7 +262,7 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
     `compiles` and `refused`.
   - `EXT_PATH.<patch> := <folder>`: a patch with a class pdlang has no built-in descriptor for (`byogain~`, the
     `cases/extpath.mk` `p365` rows), the descriptor folder relative to `ROOT_DIR`, the repository root by default
-    (`harness/testdata/extpath/descriptors`); `tools/render.sh` then builds it with `--ext-path=<that
+    (`crates/pdlang-control/testdata/extpath/descriptors`); `tools/render.sh` then builds it with `--ext-path=<that
     folder>` and links the class's C as for a built-in external (above). Only pdlang's side reads it: libpd carries
     the class itself, or an `ORACLE_C` argument links it into the oracle. Per patch, not per family, so a row of any
     family can load a descriptor. Each descriptor of the folder (`*.desc`) is a prerequisite of the patch's rows'
@@ -272,7 +272,7 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
   - `HOST_ATOMS.<patch> := float`: a libpd / pdlang patch whose receivers must take floats only, and a bang only as
     an `@hv_event` receiver (`phab_h3float`: its bang and `symbol` events are `!` events); `tools/render.sh` then
     builds it with `--host-atoms=float` (docs/CLI.md). `make validate` fails on another value and on a patch with no
-    libpd or pdlang row. `harness/irdiff_mode.sh` does not read it (`tools/irrows.py` lists the patch with
+    libpd or pdlang row. `tests/tools/irdiff_mode.sh` does not read it (`tools/irrows.py` lists the patch with
     `render.sh`'s receive rule and ext path only), so an irdiff compares such a patch at the default, `all`.
   - `HOST_PENDING.<patch> := <K>`: a patch whose rows bound the host messages pending at once (`phab_pend`: its
     events past the bound are `!` events); `tools/render.sh` then builds it with `--max-host-pending=<K>` (docs/CLI.md)
@@ -433,21 +433,40 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
     host", "Host blocks").
   - `INEXACT.<patch> := <spec> ch<N>:<measure>=<value>... [<spec> ...]`: the patch's `-fsingle`, `-fmathowl` and
     `-fsingleowl` rows and their `tol` limits (below, "Inexact builds").
-- Golden qualifiers: an attribute that decides how an hvcc golden renders is part of the golden's path,
-  `golden/<base>[-sr<N>][-f<N>][-sends][-info]/<patch>.out` (`tools/cases.py` `golden_dir`; base `hvcc`, or
-  `hvcc-wasm32` for an emcc golden, which takes its native golden's qualifiers), the qualifiers in that order. The
+  - `SOURCE.<patch> := <variable>/<file.pd>`: the patch is a file outside the repository, `<file.pd>` in the folder
+    the environment variable names (`tools/cases.py` `SOURCE_VARS`: `PDLANG_FM_SRC`, the FascinationMachine checkout,
+    and `PDLANG_PLIB_SRC`, the patch library; `ci/container.sh` mounts both), read where it is and never copied here.
+    `cases/fm.mk` has four: `SOURCE.fm_I := PDLANG_FM_SRC/FascinationMachineI.pd`. The rows are named after
+    `<patch>`, not the file, so one file may be several patches, each with its own golden qualifiers and `.events`
+    file (`fm_I_1s` against Pd without events, `fm_I` against hvcc with them). An `.events` or `.gui` file is the
+    suite's own and is in `patches/<family>/` as any patch's, with no `.pd` beside it. When make starts, `cases.py
+    --link-sources` fills `$BUILD/src/<patch>/` with a link `<patch>.pd` to the file and one to each other entry of
+    its folder, so the abstractions beside it are found; the rows and goldens depend on those files as on
+    `patches/`'s, on the list of links (`$BUILD/src/<patch>.links`) and on the argument's value. With the variable
+    unset, or no such file in its folder, `check` renders none of the patch's rows, derived ones included: each of
+    their checks is a `FAIL` whose text names the variable, the other rows run, and the total line ends the run
+    (`golden`, `golden-key` and `try` of such a row stop with the same text). `make validate` passes whether or not the
+    variable is set. It fails on another variable, a file that is absolute, leaves the folder (`..`) or is no `.pd`,
+    and on a file in `patches/` with the patch's name or the source file's (a copy). `tools/irrows.py` lists the
+    patches of `patches/` only, so an irdiff does not compile a `SOURCE` patch.
+- Golden qualifiers: an attribute that decides how a golden renders is part of the golden's path,
+  `golden/<base>[-sr<N>][-f<N>][-sends][-info]/<patch>.out` (`tools/cases.py` `golden_dir`; base `hvcc`,
+  `hvcc-wasm32` for an emcc golden, which takes its native golden's qualifiers, or `libpd`, which takes `-sr<N>` and
+  `-f<N>` only: `golden/libpd[-sr<N>][-f<N>]/<patch>.out`), the qualifiers in that order. The
   row line naming the golden is the one place it is written: every render of the patch takes the same values, the
-  golden's from its folder name (`rules.mk`'s hvcc golden templates, one per folder) and the rows' from the per-patch
+  golden's from its folder name (`rules.mk`'s golden templates, one per folder) and the rows' from the per-patch
   variables `derived.mk` holds (`SR.<patch>`, `FRAMES.<patch>`, `HOST_SENDS.<patch>`, `PARAM_INFO.<patch>`,
-  `HVCC_GOLDEN.<patch>`; never written by hand). `make validate` fails on a qualifier out of order or on a golden
-  other than an hvcc one, on goldens of one patch with different qualifiers (a qualified patch has no libpd golden),
-  and on `-sr` / `-f` values that are not positive or are the default.
+  `HVCC_GOLDEN.<patch>`, `LIBPD_GOLDEN.<patch>`; never written by hand). `make validate` fails on a qualifier out of
+  order or on a golden of another oracle, on goldens of one patch, libpd's and hvcc's, with different qualifiers, and
+  on `-sr` / `-f` values that are not positive or are the default. It also fails on a qualified libpd golden of a
+  patch whose rows another libpd oracle renders, which takes no qualifier (a `HOST_SEND` patch, a patch with a
+  host-block row against Pd's buffered render), and on a `-sr<N>` one of an `INEXACT` patch (`tol` measures at SR).
   - `-sr<N>`: a patch whose checks need a sample rate other than SR, 48000 (its timing is bound to the rate:
-    `p165k_sr`, a 441-point table written every 7 ms at 44.1 kHz): every render runs at N Hz, FRAMES frames as any
-    patch.
+    `p165k_sr`, a 441-point table written every 7 ms at 44.1 kHz; or its audio at another rate is what the row
+    judges: `fm_III_sr44100`): every render runs at N Hz, FRAMES frames as any patch.
   - `-f<N>`: a patch whose checks need a render longer than FRAMES (a print that comes later: `ctlvec-test-metro`,
-    `-pipe` and `-threshold`, which hvcc's own test runs for 100, 100 and 120 blocks of 1024 frames): every render
-    is N frames long.
+    `-pipe` and `-threshold`, which hvcc's own test runs for 100, 100 and 120 blocks of 1024 frames; a patch that
+    plays slowly: `fm_III_3s`): every render is N frames long.
   - `-sends`: a patch whose host sends its checks judge (MIDI output objects, `noteout` ... `polytouchout`, `midiout`
     and a user `s __hv_<x>out @hv_param`, whose messages leave the patch through the host hook, not a print:
     `cases/hvmidi.mk`, `cases/hvfmidi.mk`). Its hvcc golden's renders set hvcc's send hook and its rows' renders run
@@ -458,7 +477,7 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
   - `-info`: a patch whose host-parameter descriptor its checks judge (the `cases/hvparam.mk` rows). Its hvcc
     golden's renders also write hvcc's descriptor, `<golden>.info` (`oracle/hvcc_meta.py` writes `param_meta.h` from
     hvcc's IR json beside its C and `oracle/hvcc_render.c`, built with `-DHVCC_RENDER_INFO`, prints it with `--info`,
-    as `harness/param_hv_main.c`'s `info` does: `hv_getParameterInfo` for the extern receivers with the IR's raw /
+    as `tests/tools/param_hv_main.c`'s `info` does: `hv_getParameterInfo` for the extern receivers with the IR's raw /
     type strings, then the IR's out parameters and out events, floats as IEEE-754 bits, a `# inputs <n>` line first
     for a patch with input channels), kept only when both renders write the same one, and its rows' renders write
     pdlang's, `<row>.info` (the module's `pdlang_param_info`, `host.c --info`, native and wasm32) and `<row>.devinfo`
@@ -472,10 +491,11 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
   the folder. Each golden rule's recipe computes the golden's key (`tools/goldcache.sh`; the first 16 hex characters
   of a sha256) from its folder name (the qualifiers, the host block), the sha256 of each of its prerequisites (make's
   `$^`, named relative to `tests/`, or a file of a location variable's folder outside it as `patches/<path>`,
-  `cases/<path>` or `root/<path>` ("Running another repository's rows"): the patch, the abstractions it loads, its
-  `.events` file, the oracle's sources,
-  `tools/tap.py` or `tools/gen_sounds.py`, an emcc golden's native golden), the CI image tag `$PDLANG_IMAGE` in place
-  of `libpd.a` (libpd changes only with a new image), one hash of all hvcc's files for an hvcc golden, and SR and
+  `cases/<path>` or `root/<path>` ("Running another repository's rows"), and a `SOURCE` patch's files as
+  `src/<patch>/<file>`, the same in every checkout and wherever the variable's folder is: the patch, the abstractions
+  it loads, its `.events` file, the oracle's sources, `tools/tap.py` or
+  `tools/gen_sounds.py`, an emcc golden's native golden), the CI image tag `$PDLANG_IMAGE` in place of `libpd.a`
+  (libpd changes only with a new image), one hash of all hvcc's files for an hvcc golden, and SR and
   FRAMES. An entry is `<folder>/<key>/`: the golden's files (`.out`, `.trace`, `.info`), read-only, and a `MANIFEST`
   of those inputs. On a hit the run's golden folder gets symbolic links to the entry's files (the cache is mounted at
   its own path in the container, so the links resolve on both sides; a hard link cannot cross the container's bind
@@ -574,11 +594,11 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
   gives it, `hv_heavy_new_with_options(sr, 10, 11, 0)`: an input queue of 11 KB, which holds that test's 164 sends
   before the first call, where `hv_heavy_new`'s 2 KB holds a few dozen, and no output queue, so a send hook runs at the
   dispatch) and
-  `oracle/hvcc_render.sh` (builds them as `harness/harness.py` does: gcc -O2, `-DHV_SIMD_NONE`, C11 / C++11, linked
+  `oracle/hvcc_render.sh` (builds them as `tests/tools/harness.py` does: gcc -O2, `-DHV_SIMD_NONE`, C11 / C++11, linked
   with g++, in `$BUILD/hvcc/<patch>/`). hvcc gives every object a fresh random id per build, so each of a golden's two
   renders is its own hvcc build, and the golden is kept only when both are byte for byte identical (`golden-check`
   renders each a third time). An hvcc golden depends on the patch, the abstractions it loads, the oracle's files and hvcc's own files (the
-  checkout at `$PDLANG_HVCC_SRC`). The oracle does not use the hvcc reference store (`harness/refcache.py`). hvcc
+  checkout at `$PDLANG_HVCC_SRC`). The oracle does not use the hvcc reference store (`tests/tools/refcache.py`). hvcc
   takes a host event by name only for a receive it lists (`[r NAME @hv_param]` or `@hv_event`): an event to any
   other name fails the golden (a list to a hash goes unchecked, above). `make validate` fails on an hvcc golden named by a row that is not a `-hvcc` row or by a row of
   another patch, and its summary line counts the hvcc goldens.
@@ -644,17 +664,20 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
   into (31 and 16 samples differ, at most 6.0e-8); there pdlang's wasm32 render equals hvcc's emcc render byte for
   byte, and its native render is `snr` against the native golden (`deviations.tsv`). `make validate`
   fails on one whose value is not 1, or whose patch has no `-hvcc` row against its hvcc golden.
-- hvcc mode's expected refusals (`cases/hvrefused.mk`, `patches/hvrefused/`): 205 `-hvcc` rows, each a shape hvcc
+- hvcc mode's expected refusals (`cases/hvrefused.mk`, `patches/hvrefused/`): 204 `-hvcc` rows, each a shape hvcc
   mode refuses (hvcc rejects it too, or its hvcc behaviour is not verified), whose one check is `refused` with the
-  whole text pdlang prints today (no golden; nothing renders, so no derived wasm32 or thumbv7em row). A reworded
-  diagnostic fails its row: update the text, never the patch; a change that lifts a refusal on purpose moves the
-  patch to a row that checks its output. Each row's `deviations.tsv` line says what hvcc mode refuses and why. Two
-  patches refuse only with their plain receives exposed, as every hvcc parity build exposes them (their
-  `RECEIVE_ALL` arguments). `harness/pdcheck.py` also compiles these patches in the pd modes (a crash check).
+  whole text pdlang prints today, and the same 204 patches in libpd and pdlang mode, each row `compiles` (116 patches:
+  the compiler accepts the shape, no claim about its sound) or `refused` with that mode's text (88). The family is
+  `COMPILE_ONLY`: no golden, nothing renders, so no derived wasm32 or thumbv7em row. A reworded diagnostic fails its
+  row: update the text, never the patch; a change that lifts a refusal on purpose moves the patch to a row that checks
+  its output. Each `refused` row's `deviations.tsv` line says why: an `-hvcc` row's what hvcc mode refuses, a pd-mode
+  row's what Pd does with the patch and why pdlang refuses it. One patch refuses in hvcc mode only with its plain
+  receives exposed, as every hvcc parity build exposes them (its `RECEIVE_ALL` argument). `tests/tools/pdcheck.py` also
+  compiles these patches in the pd modes (a crash check).
 - Vanilla Pd's boxes (`cases/vanilla.mk`, `patches/vanilla/`): pdlang's per-mode result for every box vanilla Pd
-  0.56-5 creates, the inventory `harness/forms/vanilla-0.56-5.tsv` (docs/FORMS.md's section). The probes and the
-  rows are generated by `harness/forms/vanilla.py --rows` (a re-measurement that must equal the tsv, run in the
-  image: `ci/container.sh run python3 harness/forms/vanilla.py --rows --pdlang <pdlang> --scratch <dir>`) or
+  0.56-5 creates, the inventory `crates/pdlang-front/data/vanilla-0.56-5.tsv` (docs/FORMS.md's section). The probes and the
+  rows are generated by `tests/tools/forms/vanilla.py --rows` (a re-measurement that must equal the tsv, run in the
+  image: `ci/container.sh run python3 tests/tools/forms/vanilla.py --rows --pdlang <pdlang> --scratch <dir>`) or
   `--build` (which measures the tsv again first): one patch per probe of a box, named from the box
   (`pvan_<slug>`, its args probe `pvan_<slug>_a`, its queue probe `pvan_<slug>_q`; the slug the name with `~` as
   `_t`, a space as `_`, any other character outside `[A-Za-z0-9]` as `x<hex>`), and one row per probe and mode with
@@ -676,7 +699,7 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
   with `-j4`.
 - hvcc mode's scope (`cases/hvscope.mk`, `patches/hvscope/`, docs/HVCC-SCOPE.md): one row per object or abstraction
   of mainline hvcc's `docs/reference/objects/supported.md` (214), each a typical probe of it (`phvs_<name>.pd`,
-  written with the family's `.mk` by `harness/hvcc_scope.py --write`; Pd's extra abstractions the probes load are
+  written with the family's `.mk` by `tests/tools/hvcc_scope.py --write`; Pd's extra abstractions the probes load are
   verbatim copies beside them, `tests/PROVENANCE`). A probe hvcc compiles is a `-hvcc` row against hvcc's own C
   (`exact`, or the `snr` bar of `cosh~`, and `trace`), but for the `pd`, `inlet~` and `outlet~` probe, which hvcc's C
   renders silent, judged against libpd's golden; a probe hvcc refuses is a `refused` row (`pdnam~`) or a `warned` row
@@ -686,6 +709,11 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
   (`$PDLANG_HVCC_SRC`, which the CI image sets; unset, it fails) and fails when the mapped rows are not supported.md's
   rows in its order, a mapped row is no `-hvcc` row, or a rule of the family is not mapped: a new supported.md row
   fails the suite until the generator writes its probe.
+- Signal kernels in the three modes (`cases/corpus.mk`, `patches/corpus/`, `cps_` rows): small patches without host
+  events that both hvcc and Pd run, one operator or filter at a time and then their mixes, feedback, buses, delay lines
+  and load-time control, each `exact` against hvcc's own C and against libpd (`snr`, `trace-except` or `refused` where
+  `deviations.tsv` says why), some also at host blocks of 1 and 37 frames (`HOST_BLOCKS`) and, as a copy
+  `<patch>_sr<N>`, in hvcc mode at 44100 or 96000 Hz.
 - Host blocks (`cases/hostblock.mk`, which writes no row nor argument): a unit patch's `pdlang_process` takes any `n`
   (`docs/STATE-ABI.md` "Calls of any length"), and rows no row file writes render it with the host calling in blocks of
   `N` frames, `<row>-hb<N>` (`tools/cases.py` `host_block_rows`, their rules in `$BUILD/derived.mk` as above; the
@@ -713,7 +741,7 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
   check name that is no script of `tests/checks/`; its summary counts the `-fmathhost` rows, and `ROWS='%-fmathhost'`
   selects them.
 - Inexact builds (`cases/inexact.mk`, `patches/inexact/`, docs/DESIGN-inexact.md): the 7 inexact probes, each a
-  maths object measured on the OWL pedal on two channels (written by `harness/mkprobe.py`; `pinx_pow` and
+  maths object measured on the OWL pedal on two channels (written by `tests/tools/mkprobe.py`; `pinx_pow` and
   `pinx_sin` with their `expr~`'s `$v1` unescaped, which hvcc's parser needs and Pd reads either way), are libpd /
   pdlang rows vs libpd (`exact`, or the libmvec `snr` bar of `pinx_exp` and `pinx_sin`, and `trace`) and hvcc rows vs
   hvcc (`exact`, `trace`; `pinx_sin`'s wasm32 row against hvcc's emcc build, `WASM_GOLDEN`, wasi-libc's `sinf`
@@ -724,17 +752,17 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
   and hvcc: with `-fmath=host` linked with the OWL map, below); `fprecision=single+fmath=host`, `<row>-fsingleowl`
   (libpd and pdlang: both). Each cannot match Pd bit for bit and is judged by `tol` with the spec's limits against the
   row's own render, `<row>.out` (the default build), not a golden; a `-fmathowl` row also by `nolibm` (above). The
-  limits, `ch<N>:<measure>=<value>`, are the kernel limits of `harness/inexact/limits.tsv` (about twice each kernel's
+  limits, `ch<N>:<measure>=<value>`, are the kernel limits of `tests/tools/inexact/limits.tsv` (about twice each kernel's
   measured worst error; `single:<object>` for `-fsingle`, `host:<object>` for `-fmathowl`, the looser of both for
-  `-fsingleowl`, `harness/test_inexact.py` holds them equal) on the measures each channel is judged by (a pitch
+  `-fsingleowl`, `tests/tools/test_inexact.py` holds them equal) on the measures each channel is judged by (a pitch
   kernel's tone by cents only), and they are written in the row file only: a tolerance takes no `deviations.tsv`
   line. The OWL map is `OWL_HOSTMATH=<absolute path to libowl_hostmath.a>` on the make line, built by
-  `PDLANG_OWLPROG_SRC=<OwlProgram> ci/container.sh run sh harness/inexact/build_owl_hostmath.sh <dir>` (each
+  `PDLANG_OWLPROG_SRC=<OwlProgram> ci/container.sh run sh tests/tools/inexact/build_owl_hostmath.sh <dir>` (each
   `pdlang_*` import OwlProgram's kernel with the firmware-size tables, as on the pedal; `ci/run.sh tests` builds it
   and passes it). Unset, each `-fmathowl` / `-fsingleowl` row's render is empty and its `.log` names the variable, so
   its `tol` fails with `no render: OWL_HOSTMATH is unset ...` (as an hvcc golden fails without `$PDLANG_HVCC_SRC`);
   `make coverage-code` instead skips those rows, with one `coverage code: note:` line, and runs them when it is set.
-  The inexact leg (`harness/inexact/leg.py`) runs no probe; its library and FascinationMachine rows stay there.
+  The inexact leg (`tests/tools/inexact/leg.py`) runs no probe; its library and FascinationMachine rows stay there.
   `make validate` fails on a spec not in `INEXACT_SPECS`, a spec named twice or without a limit, a limit not in that
   form or of an unknown measure, or a patch with no libpd or pdlang row; its summary counts the inexact-build rows,
   and `ROWS='%-fsingle %-fmathowl %-fsingleowl'` selects them. The 7 probes render the leg's samples (48128 frames at
@@ -742,6 +770,22 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
 
 `ci/run.sh tests` (`bash ci/gate.sh tests`), a leg of the full gate, runs `validate check` with the gate's pdlang,
 building in `$SCRATCH_DIR`.
+
+## Beside the suite: `tools/`, `corpus/`, `fixtures/`, `baselines/`
+
+The full gate also runs end-to-end legs that are no suite rows (the corpus, the OWL Patch Library and FascinationMachine
+against hvcc and vanilla Pd). Their code and inputs are in this folder too; `docs/DESIGN-suite-legs.md` lists the legs
+and what each folder holds.
+
+- `tools/`: the suite's own tools (named above) and the parity harness: the legs' runners, their C shims and
+  self-tests, the generators and the hand-run tools (`tools/README.md`).
+- `corpus/`: `corpus.txt`, the row list of the corpus legs, and the probes it names, a folder per entry. No suite row
+  reads it, and a new probe goes in `patches/` with a suite row instead, unless only the corpus sweep can judge it.
+- `fixtures/`: what a leg's runner or a tool's self-test reads, a folder per topic.
+- `baselines/`: the pd-mode legs' baselines and their deviation lists (`baselines/README.md`). A suite row has no
+  baseline: its bar is in `cases/`.
+
+A unit test's fixtures are not here but in its crate's `testdata/`.
 
 ## Timing the suite
 
@@ -821,7 +865,7 @@ cyclone ones.
 
 ## The forms sig leg in the suite
 
-The forms gate's last leg, `sig` (`harness/sweep.py --quick` over the per-object form probes' passing signal rows), is
+The forms gate's last leg, `sig` (`tests/tools/sweep.py --quick` over the per-object form probes' passing signal rows), is
 `cases/hvfsig.mk`'s `-hvcc` rows (batches 1, 3, 4 and 10-19 and their follow-up lists, 1181 rows); the leg and its
 row lists are gone. Each bar sweep.py held on a row, and what holds it here:
 
@@ -875,13 +919,13 @@ abstractions it loads, `tools/tap.py` for a tapped copy, hvcc's files) and on `o
 `checks/_fma.py`, and with `GOLDEN_CACHE` set it is kept in the golden cache keyed on those (and the image), so a
 warm cache runs no hvcc for it ("Golden cache"). `make validate` fails on an
 `fma` check on any other row than a `-hvcc` row against its patch's hvcc golden. The rules are copies of
-`harness/sweep.py`'s, so the suite reads nothing of `harness/`; `python3 tests/checks/_fma.py --self-test` holds their
+`tests/tools/sweep.py`'s, so the suite imports none of the end-to-end runners; `python3 tests/checks/_fma.py --self-test` holds their
 cases (sweep.py's self-tests' cases, the ARM ones through the real backend, `llc`; the `tests` leg runs it).
 
 ## Coverage, and moving a gate leg into the suite
 
 `make coverage-behaviour` needs Pd's source: `PD_SRC=<dir>`, or `$SCRATCH_DIR/pdsrc` filled on the host with
-`PDLANG_PD_SRC=$SCRATCH_DIR/pdsrc sh harness/pd_src.sh` (the container sees the scratch dir), or `harness/pd_src.sh`'s
+`PDLANG_PD_SRC=$SCRATCH_DIR/pdsrc sh tests/tools/pd_src.sh` (the container sees the scratch dir), or `tests/tools/pd_src.sh`'s
 cache. `make coverage-code` also writes the per-line export `$BUILD/cov/pdlang.lcov` of its instrumented pdlang
 (`$BUILD/cov/target/release/pdlang`).
 
@@ -894,8 +938,8 @@ with a check other than `refused` or `compiles` counts.
 
 A probe leg of `ci/run.sh` moves here as rows (`cases/<family>.mk`, `patches/<family>/`), and the leg is deleted in the same
 change. What `ci/run.sh full` runs beside the suite, the checks that are suite rows and as which families, and the
-generators kept outside `tests/`: `docs/DESIGN-suite-legs.md` sections 1-3. `tools/mkrows.py` writes the rows from the leg's rows file (`exact` and `trace`, or with `--held` an `snr` bar
-per pd mode from a list of each row's dB, and with `--reasons` the `deviations.tsv` lines of those bars). The
+generators: `docs/DESIGN-suite-legs.md` sections 1-3. `tools/mkrows.py` writes the rows from the leg's rows file
+(`exact` and `trace`, or with `--held` an `snr` bar per pd mode from a list of each row's dB, and with `--reasons` the `deviations.tsv` lines of those bars). The
 block units and reblocked canvases (`fft~`, `ifft~`, `rfft~`, `rifft~`, `framp~`, `block~ N [overlap]` and what runs
 inside it) are `cases/blockunit.mk`: a row matching Pd bit for bit is `exact`, one below it an `snr` bar of at least
 120 dB (pdlang mode's binary32 transforms, `fft-float`; a binary64 transform's results that cancel to near zero), every
@@ -904,7 +948,7 @@ row's trace line-exact. The check that the rows lose nothing of the leg's code c
     python3 tests/tools/coverage.py covdiff <leg>.lcov <suite>.lcov --only '^crates/pdlang-(front|control|codegen)/'
 
 lists every line the leg's run covers and the suite's does not (exit 1 when there is one); `<leg>.lcov` comes from the
-base's leg run with the instrumented pdlang above. For a plibpd leg (`harness/plibpd.py`; each ARG is passed to every compile as plibpd's
+base's leg run with the instrumented pdlang above. For a plibpd leg (`tests/tools/plibpd.py`; each ARG is passed to every compile as plibpd's
 `--pdlang-arg`, e.g. the `extpath` rows' `--ext-path=<dir>`)
 
     ci/container.sh run sh tests/tools/legcov.sh ROWS OUT BIN [ARG...]

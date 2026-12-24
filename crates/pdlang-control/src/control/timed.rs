@@ -715,7 +715,7 @@ pub struct TimedPlan {
     /// hvcc mode: each box (the user's box, its class) whose `__delay` had all 8 slots taken on some ordering and
     /// dropped a schedule there, in box order. Empty in the pd modes, which keep every pending message. Only the
     /// `delay-pool-cap` warning reads it (no IR).
-    pub(crate) capped: Vec<(usize, String)>,
+    pub(crate) capped: Vec<(NodeId, String)>,
 }
 
 /// A value of the reference trace (`TimedPlan::trace_at`).
@@ -822,7 +822,7 @@ impl TimedPlan {
             .map(|(node, cls)| {
                 super::Warning::new(
                     super::warn::DELAY_POOL_CAP,
-                    Some(NodeId::from_untyped(*node)),
+                    Some(*node),
                     format!(
                         "control: `{}` (node {}): more than {} of its messages can be pending at once (at some \
                          sample rate), so it keeps at most {} as hvcc's `__delay` does (a schedule into a full \
@@ -943,7 +943,7 @@ pub(super) struct TState {
     /// per `snapshot~` node (its own sSample slot).
     snap_pending: HashMap<NodeId, usize>,
     /// hvcc mode: the boxes (user box -> class) whose `__delay` dropped a schedule on this path.
-    capped: std::collections::BTreeMap<usize, String>,
+    capped: std::collections::BTreeMap<NodeId, String>,
 }
 
 impl<'a> Sim<'a> {
@@ -1181,7 +1181,7 @@ impl<'a> Sim<'a> {
                     .get(&n.index)
                     .cloned()
                     .unwrap_or_else(|| (n.index, n.name.clone()));
-                self.tq().capped.insert(org.untyped(), cls);
+                self.tq().capped.insert(org, cls);
                 return Ok(());
             }
         };
@@ -1741,7 +1741,7 @@ struct TAcc {
     /// The union over every leaf of the names `list store` `send` used.
     ls_sent: std::collections::BTreeSet<String>,
     /// The union over every leaf of the boxes whose `__delay` dropped a schedule (hvcc mode).
-    capped: std::collections::BTreeMap<usize, String>,
+    capped: std::collections::BTreeMap<NodeId, String>,
 }
 
 fn explore(mut sim: Sim, asm: Vec<(TsExpr, TsExpr, bool)>, acc: &mut TAcc) -> Result<TTree, Diag> {

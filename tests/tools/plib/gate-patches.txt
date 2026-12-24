@@ -1,0 +1,103 @@
+# gate-patches.txt -- the OWL library patches `ci/run.sh plib-gate` keeps matching hvcc.
+# Format: <seoName> <verdict it must keep>, one patch per line; `#` starts a comment; blank lines are ignored.
+#   MATCH         the patch must stay MATCH (hvcc's render is audible and pdlang's audio, trace and descriptor equal it).
+#                 MATCH-SILENT is a failure for it: the audio check has been lost.
+#   MATCH-SILENT  the patch must stay MATCH or MATCH-SILENT (hvcc's own render is all zero under the plib events, so
+#                 the audio check is weak; the hook trace and descriptor are still compared line by line).
+# Anything else (REFUSED, MISMATCH, LIMIT, HVCC-FAIL) for a listed patch fails the gate. A patch that is not listed and
+# newly matches is only reported (`ci/run.sh plib-gate --gate-all` runs all 70 patches to find them), never a failure.
+# The first 11 patches are the first baseline's MATCH / MATCH-SILENT rows (MATCH 4, MATCH-SILENT 7). The next 11
+# match through the plain host receiver: 22 in all. The next 6 match through the adc~ host-parameter flow: 28 in all
+# (20 MATCH, 8 MATCH-SILENT).
+# To add a patch: append a line after `ci/run.sh plib` shows it matching. To remove one, record why with the change.
+# Order is the library's own order (tests/tools/plib/main-files.txt).
+5_oscillator MATCH
+4_saw MATCH
+Fascination_I MATCH
+Fascination_III MATCH
+Fascination_IV MATCH
+Wavefolder MATCH
+Fascination_V MATCH
+_Lich_Dual_sample_and_hold MATCH-SILENT
+Liches_Brew_v1 MATCH
+PD_Sine_Wave_Tutorial MATCH
+grstlzr MATCH
+addi_seq MATCH
+PdSineOscTest MATCH
+Jet_Engine MATCH
+improved_PD_template MATCH
+_Lich_tuplet_trigger_sequencer MATCH
+Lich_DMTF MATCH
+Roto MATCH
+Flanjoe MATCH
+Gate_Logic_NOR_Lich_ MATCH-SILENT
+Gate_Logic_XOR_Lich_ MATCH-SILENT
+Gate_Logic_AND_Lich_ MATCH-SILENT
+Gate_Logic_OR_Lich_ MATCH-SILENT
+_LICH_ADSR_envelope MATCH
+Gate_Logic_NAND_Lich_ MATCH-SILENT
+Gate_Logic_XNOR_Lich_ MATCH-SILENT
+_LICH_VCA_and_LFO_vibratto MATCH
+MagusCVTrigger MATCH-SILENT
+# ACID_Groovebox and PhaseClocks (phasor~ phase / frequency on the run-time queue) and messydelay (delwrite~ fan-in +
+# cascaded lines).
+ACID_Groovebox MATCH
+PhaseClocks MATCH
+messydelay MATCH
+# Cloud_Delay and PD_Phaser (s~ / r~ beside delay lines, cascaded lines).
+Cloud_Delay MATCH
+PD_Phaser MATCH
+# hvcc's reduce before fma_replacement.
+_LICH_2LFO_GATER MATCH
+_LICH_Margot_Chorus MATCH
+FlynnsFrontier MATCH
+Granular_Delay MATCH
+# `pow~` lowered.
+sawcv8stamp MATCH
+sawcvstnoamp MATCH
+Filtremolo MATCH
+# A flat table read, and adc~ / delay args on the run-time queue.
+FmPerc MATCH
+Kick_Drum MATCH
+FmDroneDelay MATCH
+Encrypter MATCH
+Harmonic_Sweep MATCH
+# The 4 `tabwrite~` loopers hvcc-mode `tabwrite~` made match (refused before it was lowered).
+Desktop_Sampler MATCH
+PD_Sampler_Looper_tutorial MATCH
+MonoLooper MATCH
+GlitchyMonoLooper MATCH
+# The 2 hvcc mode compiles in an assumed signal order with the `unproven-signal-order` warning (two `snapshot~`s in a
+# sub-patch; connected `s~` of two names in one sub-patch), both MATCH (aN=inf).
+Quad_LFO MATCH
+EggBeater MATCH
+# hvcc mode: a delay line inside a signal sub-patch beside a throw~ / catch~ (sharing no signal path with it) and a
+# root `$0` delay-line name resolved to hvcc's root $0; MATCH (aN=inf, aW=inf). Its inexact patch-level limits:
+# tests/fixtures/inexact/patch-limits.tsv.
+quadsine MATCH
+# hvcc mode: a `pipe` no rule bounds by 8 keeps hvcc's own 8-slot `__delay` pool, which drops a schedule into a full
+# pool (`delay-pool-cap`); both MATCH (aN=inf, aW=inf).
+Fascination_II MATCH
+TralfamadorianDelay MATCH
+# hvcc mode: a run-time phase into `phasor~` inlet 1 (modulAtron) and a constant phase whose hvcc wrap ends at 1.0 into
+# `osc~` inlet 1 on the run-time queue (gamAray), lowered as hvcc's native build converts them (docs/HVCC-SCOPE.md,
+# "Phase messages"); both MATCH (aN=inf).
+gamAray MATCH
+modulAtron MATCH
+# hvcc mode: a host parameter into `delread~`'s delay-time inlet (Pluck's `s` -> `* 1000`), re-seeked at the message's
+# sample from the table's write head as hvcc's libs/pd/delread~.pd does (docs/HVCC-SCOPE.md, "Delay time messages");
+# MATCH (aN=inf).
+Pluck MATCH
+# hvcc mode: hvcc's `poly` voice search (a run-time queue loop) whose body sets the voices' `line~`, accepted by the
+# pending-slot bound's one-slot rule (docs/DESIGN-control-runtime.md section 100.3 "F"); MATCH (aN=inf, aW=inf).
+FmDronePoly MATCH
+# hvcc mode: synchronous message loops through hvcc's own abstractions (docs/DESIGN-control-runtime.md section 100):
+# Karl's `[pd lark]` counter re-entered from its own output (a re-entrant procedure through hvcc's `metro.pd`), MATCH
+# (aN=inf, aW=inf), and PolySequer's counted `until` (hvcc's `until.pd`, a loop), MATCH-SILENT (hvcc's render is
+# silent under the plib events; descriptor, native and wasm traces equal).
+_Lich_Polysequencer MATCH-SILENT
+Karl_bird_generator MATCH
+# hvcc mode: a `tabread~` over a table a metro-driven control `tabwrite` writes (a `snapshot~` of a slow `osc~` stored
+# at point 0 inside a signal sub-patch), read from the run-time queue's cells of the table as hvcc's `__tabread~if`
+# reads the HvTable its `cTabwrite` writes; MATCH (aN=inf, aW=inf).
+_Lich_Randelope MATCH

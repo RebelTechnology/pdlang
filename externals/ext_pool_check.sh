@@ -89,7 +89,7 @@ if [ -n "$lib_classes$lib_src$lib_desc" ]; then
   [ -f "$lib_classes" ] && [ -d "$lib_src" ] && [ -d "$lib_desc" ] \
     || { echo "ext_pool_check: --classes FILE, --src DIR and --desc-dir DIR go together ($usage)" >&2; exit 2; }
   desc_dir=$lib_desc
-  # without --shared, the `shared` lines of the library's manifest (DIR/manifest.txt, harness/ext_descgen.py read_manifest)
+  # without --shared, the `shared` lines of the library's manifest (DIR/manifest.txt, tests/tools/ext_descgen.py read_manifest)
   if [ -z "$lib_shared" ] && [ -f "$lib_src/manifest.txt" ]; then
     lib_shared=$(awk '$1 == "shared" && !/\|/ { printf " --shared %s", $2 }' "$lib_src/manifest.txt")
   fi

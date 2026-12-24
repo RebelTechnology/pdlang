@@ -42,7 +42,7 @@ static inline int32_t pdlang_send_message(void *ctx, int32_t receiver, double de
 *s; }`), so `pdlang_host_print`'s atoms and these are one type. A bang atom inside a message is Pd's `A_NULL`-free
 encoding of nothing: it is accepted only as `n == 0` (a host that passes a type-0 atom at index `i` of a longer
 message gets 0). The wrapper keeps a float host compiling; it takes the INDEX, not the hash, so such a host changes the
-one line that computed a hash (`harness/pdlang_param_shim.c`, `PdlangPatch.cpp`, `tests/host.c` already look the name
+one line that computed a hash (`tests/tools/pdlang_param_shim.c`, `PdlangPatch.cpp`, `tests/host.c` already look the name
 up in `pdlang_param_info`). `pdlang_send_message` and the old `pdlang_host_send` are removed from the ABI (a clean
 break, as `pdlang_process` was): an ABI-1 host fails at the link or at the `PDLANG_CTX_ABI` check, never at run time.
 
@@ -210,7 +210,7 @@ and button per block (PdlangPatch.cpp, `ab2fbcc2`), so `--max-host-pending=16` w
   parameters"), and two lists join pdlang's own: the MIDI input names a patch receives on (`__hv_notein`, ...; today
   host receivers with no entry) become type-4 entries, and the MIDI output sends (`__hv_noteout`, `__hv_midiout`, ...;
   today hash-addressed with no entry) and the `--host-send` names (section 6) type-5 entries. hvcc's own entries keep
-  their indices, so `hv_getParameterInfo`'s comparison in `harness/param_vectors.py` is unchanged. A MIDI output
+  their indices, so `hv_getParameterInfo`'s comparison in `tests/tools/param_vectors.py` is unchanged. A MIDI output
   send's values are hvcc's (each value as it arrives) in hvcc mode and, in the pd modes, Pd's: truncated toward zero
   and clamped as libpd's MIDI hooks receive them, `midiout` one byte per float atom (docs/DESIGN-compat.md "MIDI output
   values").
@@ -376,7 +376,7 @@ is the selector in the pd modes; `tests/README.md` "Host events"); `tests/host.c
 through `pdlang_send_message` and fails any other with "needs host ABI 2" (exit 3); `tests/oracle` sends them with
 libpd's `libpd_message` / `libpd_finish_list` / `libpd_symbol` and hvcc's typed `HvMessage`. The probes are
 `tests/patches/hostabi/`, their pdlang rows in `tests/cases/hostabi.mk` not yet enabled (an `#off` prefix per line):
-the `$0` instance names step enabled `phab_dollar0`, H3 enables the rest. `harness/param_vectors.py` is not part of it (the suite is the oracle).
+the `$0` instance names step enabled `phab_dollar0`, H3 enables the rest. `tests/tools/param_vectors.py` is not part of it (the suite is the oracle).
 
 **H1 (after the seam's queue codegen: both change the queue files).** One dispatch target per receiver, ABI 1
 unchanged: the header word and payload of section 3 with floats and bang only, the run-time branch, the class list
@@ -402,14 +402,14 @@ before. Summed `.text` -0.6% to -1.4% on the 54 patches; ctx +1 KB median.
 index, `PDLANG_CTX_ABI 2`, the type-4 MIDI input and type-5 entries, the O(1) index table, the kind mask, the static
 inline wrapper. Files: `lower/abi.rs` (the entry point, section 5), `lower/build.rs`, `compile.rs`, `lower.rs`,
 `crates/pdlang-control/src/control/params.rs` / `libs.rs` / `desugar.rs`, `crates/pdlang-driver/src/driver/header.rs`
-(and `include/pdlang.h` regenerated), `opts.rs`, `driver/tests.rs`, `lib.rs`; the shims `harness/pdlang_param_shim.c`,
-`pdlang_midi_shim.c`, `pdlang_render_shim.c`, `harness/owl/pdlang_owl_shim.c`, the bench driver
+(and `include/pdlang.h` regenerated), `opts.rs`, `driver/tests.rs`, `lib.rs`; the shims `tests/tools/pdlang_param_shim.c`,
+`pdlang_midi_shim.c`, `pdlang_render_shim.c`, `tests/tools/owl/pdlang_owl_shim.c`, the bench driver
 (the bench scripts' `bench_pd_driver.c`); `tests/host.c`; `examples/host-c/`. Rows: the existing host-event rows unchanged through the new call; new rows float,
 bang, index out of range (0), a `$0` receive in two instances. The historical corpus error lists
 and probes that only mention the old names in comments or quotes stay as they
 are (they record what was measured then). Probably two steps: H2a the compiler and header, H2b the shims, examples and
-the harness's Python drivers (`harness/midi_vectors.py`, the bench scripts' `bench_pd.py`, `test_plib.py`, the soft-double census,
-`harness/forms/*`).
+the harness's Python drivers (`tests/tools/midi_vectors.py`, the bench scripts' `bench_pd.py`, `test_plib.py`, the soft-double census,
+the forms probe runners).
 
 H2 is split into two steps. **H2a (built)** is additive: every module that exports `pdlang_send_message` also exports
 `pdlang_send(ctx, receiver, delay_ms, atoms, n)` by descriptor index (floats, and a bang as `n == 0` only where
@@ -461,12 +461,12 @@ that had them), and `hr_target` finds a host receiver by its descriptor entry's 
 Decisions: a MIDI output send keeps its type-5 entry in every mode, since hvcc's own extern metadata
 drops the MIDI output sends from its out parameters (hvcc/compiler.py `filter_midi_from_out_parameters`): the suite's hvcc oracle (`tests/oracle/hvcc_meta.py`)
 applies that filter too, and `cases/hostabi.mk`'s `phab_midiout` row checks the descriptor of a patch with MIDI output
-and parameters against hvcc's (`harness/param_vectors.py` `write_meta`, part of the hvcc reference store's code key,
+and parameters against hvcc's (`tests/tools/param_vectors.py` `write_meta`, part of the hvcc reference store's code key,
 keeps listing them); `PDLANG_CTX_ABI` stays 2 (ABI 2 has not been released); the descriptor's `hash` field stays,
 informational; the Python drivers (the bench scripts' `bench_pd.py`, the soft-double census, the OWL device test kit's `devtest.py`, all kept outside this repository)
 keep writing hashes, which their C hosts map to an index through `pdlang_param_info`. Measured: OWL-PROFILING section 26,
 "H2b2-rm". The OwlProgram wrapper (`PdlangPatch.cpp`) is outside this tree and moves to `pdlang_send` by index
-(`harness/owl/README.md`).
+(`tests/tools/owl/README.md`).
 
 **The `$0` instance names (built).** libpd and pdlang mode count `$0` as Pd does (section 4): the root 1001, each
 user-abstraction instance the next number, no hvcc library cost (`crates/pdlang-front/src/pdtree.rs`
@@ -504,7 +504,7 @@ flag, no per-receiver attribute; the default `all`, because a Pd receive accepts
 compatibility expect. `all` is part (1) plus parts (2) and (3) (sections 2, 3 and 5; rows `phab_h3sym`,
 `phab_h3route`, `phab_h3notab`); `float` builds a receiver what it was before H3a, its floats, and a bang only as an
 `@hv_event` receiver, with part (1)'s kind mask in the index table (row `phab_h3float`). An OWL build passes
-`--host-atoms=float`; OwlProgram's build is outside this tree (`harness/owl/README.md`).
+`--host-atoms=float`; OwlProgram's build is outside this tree (`tests/tools/owl/README.md`).
 Measured (OWL-PROFILING section 26, "H3a"): the 54 gated patches' pdlang-mode M4 `.text` at `float` against the build
 before H3a, and at `all`. **Next:** H3b (hvcc mode's typed elements, and a symbol after the first atom in every mode).
 

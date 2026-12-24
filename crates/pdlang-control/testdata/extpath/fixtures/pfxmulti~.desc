@@ -1,0 +1,17 @@
+class              pfxmulti~
+setup              pfxmulti_tilde_setup
+library            fixture  pdlang unit tests, no C source
+pd                 0.56-5 f009fd8d  extrt 1
+creation           A_GIMME
+inlets             s s
+outlets            s
+methods            signal dsp(!) clear() size(F) freeze(F) set(g) time(g)
+size               152
+heap_ctor          const 196144
+heap_msg           0
+clocks             1
+alloc_in_perform   no
+emits_from_perform no
+variadic           none
+inlet_scalars      0=ctor 1=ctor
+multiout           unconnected=1 args=1 m:time=1

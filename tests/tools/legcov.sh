@@ -1,6 +1,6 @@
 #!/bin/sh
 # legcov.sh ROWS OUT BIN [ARG...]: a probe leg's code coverage, for `coverage.py covdiff` against the suite's lcov when
-# the leg's rows move into the suite. Runs harness/plibpd.py (the pd legs' runner) on the rows file ROWS (one
+# the leg's rows move into the suite. Runs tests/tools/plibpd.py (the pd legs' runner) on the rows file ROWS (one
 # <row>/<row>.pd per line, as the leg lists them) in libpd and pdlang mode with BIN, a pdlang built with
 # `-C instrument-coverage` (`make -C tests coverage-code` builds one: $BUILD/cov/target/release/pdlang), every
 # pdlang process writing a profile; merges the profiles and exports them per line as OUT/leg.lcov, with the
@@ -26,7 +26,7 @@ mkdir -p "$out/prof"
 echo "legcov: rows: $(wc -l < "$rows")"
 rc=0
 for mode in libpd pdlang; do
-  LLVM_PROFILE_FILE="$out/prof/pdlang-%p.profraw" python3 harness/plibpd.py --mode "$mode" --bin "$bin" \
+  LLVM_PROFILE_FILE="$out/prof/pdlang-%p.profraw" python3 tests/tools/plibpd.py --mode "$mode" --bin "$bin" \
     --rows "$rows" --work "$out/work-$mode" --jobs 8 $pargs >"$out/plibpd-$mode.log" 2>&1
   r=$?
   echo "legcov: $mode plibpd rc=$r"

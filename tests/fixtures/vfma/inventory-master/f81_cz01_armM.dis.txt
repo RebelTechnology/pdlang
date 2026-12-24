@@ -1,0 +1,99 @@
+
+$SCRATCH_DIR/rows/f81_cz01/armM.o:	file format elf32-littlearm
+
+Disassembly of section .text:
+
+00000000 <pdlang_render>:
+       0: e92d 4ff0    	push.w	{r4, r5, r6, r7, r8, r9, r10, r11, lr}
+       4: b087         	sub	sp, #0x1c
+       6: ed9f 1b46    	vldr	d1, [pc, #280]          @ 0x120 <pdlang_render+0x120>
+       a: 4690         	mov	r8, r2
+       c: 460d         	mov	r5, r1
+       e: 4606         	mov	r6, r0
+      10: ec51 0b11    	vmov	r0, r1, d1
+      14: ec53 2b10    	vmov	r2, r3, d0
+      18: f7ff fffe    	bl	0x18 <pdlang_render+0x18> @ imm = #-0x4
+      1c: ed9f 0b42    	vldr	d0, [pc, #264]          @ 0x128 <pdlang_render+0x128>
+      20: ec53 2b10    	vmov	r2, r3, d0
+      24: f7ff fffe    	bl	0x24 <pdlang_render+0x24> @ imm = #-0x4
+      28: f7ff fffe    	bl	0x28 <pdlang_render+0x28> @ imm = #-0x4
+      2c: ed9f 3a40    	vldr	s6, [pc, #256]          @ 0x130 <pdlang_render+0x130>
+      30: ed9f 4a40    	vldr	s8, [pc, #256]          @ 0x134 <pdlang_render+0x134>
+      34: ed9f 5a40    	vldr	s10, [pc, #256]         @ 0x138 <pdlang_render+0x138>
+      38: ed9f 6a40    	vldr	s12, [pc, #256]         @ 0x13c <pdlang_render+0x13c>
+      3c: ed9f 7a40    	vldr	s14, [pc, #256]         @ 0x140 <pdlang_render+0x140>
+      40: f04f 0a00    	mov.w	r10, #0x0
+      44: ea4f 0c45    	lsl.w	r12, r5, #0x1
+      48: eebf 0a00    	vmov.f32	s0, #-1.000000e+00
+      4c: eebe 1a00    	vmov.f32	s2, #-5.000000e-01
+      50: eebd 2a00    	vmov.f32	s4, #-2.500000e-01
+      54: f04f 0900    	mov.w	r9, #0x0
+      58: f04f 0e00    	mov.w	lr, #0x0
+      5c: f8cd a018    	str.w	r10, [sp, #0x18]
+      60: e9cd aa04    	strd	r10, r10, [sp, #16]
+      64: e004         	b	0x70 <pdlang_render+0x70> @ imm = #0x8
+      66: bf00         	nop
+      68: f119 0901    	adds.w	r9, r9, #0x1
+      6c: f14e 0e00    	adc	lr, lr, #0x0
+      70: ebb9 0208    	subs.w	r2, r9, r8
+      74: f17e 0200    	sbcs	r2, lr, #0x0
+      78: f8cd 9008    	str.w	r9, [sp, #0x8]
+      7c: f8cd e00c    	str.w	lr, [sp, #0xc]
+      80: d249         	bhs	0x116 <pdlang_render+0x116> @ imm = #0x92
+      82: fba9 b20c    	umull	r11, r2, r9, r12
+      86: 2200         	movs	r2, #0x0
+      88: 2400         	movs	r4, #0x0
+      8a: bf00         	nop
+      8c: 1b53         	subs	r3, r2, r5
+      8e: f174 0300    	sbcs	r3, r4, #0x0
+      92: 9200         	str	r2, [sp]
+      94: 9401         	str	r4, [sp, #0x4]
+      96: d2e7         	bhs	0x68 <pdlang_render+0x68> @ imm = #-0x32
+      98: 9b06         	ldr	r3, [sp, #0x18]
+      9a: 0a59         	lsrs	r1, r3, #0x9
+      9c: f101 517e    	add.w	r1, r1, #0x3f800000
+      a0: ee00 1a90    	vmov	s1, r1
+      a4: ee70 0a80    	vadd.f32	s1, s1, s0
+      a8: ee70 0a81    	vadd.f32	s1, s1, s2
+      ac: eef0 0ae0    	vabs.f32	s1, s1
+      b0: ee70 0a82    	vadd.f32	s1, s1, s4
+      b4: ee60 0a83    	vmul.f32	s1, s1, s6
+      b8: ee60 1aa0    	vmul.f32	s3, s1, s1
+      bc: ee60 2aa1    	vmul.f32	s5, s1, s3
+      c0: eee2 0a84    	vfma.f32	s1, s5, s8
+      c4: ee62 1aa1    	vmul.f32	s3, s5, s3
+      c8: eddd 2a04    	vldr	s5, [sp, #16]
+      cc: eee1 0a85    	vfma.f32	s1, s3, s10
+      d0: eddd 1a05    	vldr	s3, [sp, #20]
+      d4: ee62 2a87    	vmul.f32	s5, s5, s14
+      d8: ee61 1a86    	vmul.f32	s3, s3, s12
+      dc: ee72 1aa1    	vadd.f32	s3, s5, s3
+      e0: eb0b 0102    	add.w	r1, r11, r2
+      e4: ee70 1aa1    	vadd.f32	s3, s1, s3
+      e8: eb06 0781    	add.w	r7, r6, r1, lsl #2
+      ec: 4429         	add	r1, r5
+      ee: ee71 1a87    	vadd.f32	s3, s3, s14
+      f2: edcd 0a05    	vstr	s1, [sp, #20]
+      f6: ee70 0a87    	vadd.f32	s1, s1, s14
+      fa: eb06 0181    	add.w	r1, r6, r1, lsl #2
+      fe: edc7 1a00    	vstr	s3, [r7]
+     102: edc1 0a00    	vstr	s1, [r1]
+     106: 1819         	adds	r1, r3, r0
+     108: 3201         	adds	r2, #0x1
+     10a: 9106         	str	r1, [sp, #0x18]
+     10c: f8cd a010    	str.w	r10, [sp, #0x10]
+     110: f144 0400    	adc	r4, r4, #0x0
+     114: e7ba         	b	0x8c <pdlang_render+0x8c> @ imm = #-0x8c
+     116: b007         	add	sp, #0x1c
+     118: e8bd 8ff0    	pop.w	{r4, r5, r6, r7, r8, r9, r10, r11, pc}
+     11c: bf00         	nop
+     11e: bf00         	nop
+     120: 00 00 00 00  	.word	0x00000000
+     124: 00 00 f0 41  	.word	0x41f00000
+     128: 00 00 00 00  	.word	0x00000000
+     12c: 00 c0 72 40  	.word	0x4072c000
+     130: db 0f c9 40  	.word	0x40c90fdb
+     134: ab aa 2a be  	.word	0xbe2aaaab
+     138: 62 57 00 3c  	.word	0x3c005762
+     13c: 66 66 66 bf  	.word	0xbf666666
+     140: 00 00 00 00  	.word	0x00000000

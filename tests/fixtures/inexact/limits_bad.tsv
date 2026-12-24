@@ -1,0 +1,4 @@
+# tests/tools/test_inexact.py: line 4 has a value that is neither `-` nor a number
+kernel	ser_min_db	max_abs	max_rel	max_cents	spec_max_db
+ok	-	-	-	1	-
+bad	-	-	lots	1	-

@@ -535,7 +535,7 @@ pub(super) enum Signal {
     /// `eval_node` for the per-sample recurrences read from hvcc's generated C.
     CFilt(
         MemoKey,
-        usize,
+        NodeId,
         usize,
         FilterKind,
         OutletIdx,
@@ -606,7 +606,7 @@ pub(super) enum Signal {
     /// (`sigexpr::eval_pd_fexpr`) computes every outlet and memoises the others under their keys.
     Fexpr(
         MemoKey,
-        usize,
+        NodeId,
         usize,
         OutletIdx,
         Box<super::sigexpr::FexprBox>,

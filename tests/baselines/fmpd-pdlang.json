@@ -1,0 +1,48 @@
+{
+ "mode": "pdlang",
+ "note": "an earlier tree, release build, 48 kHz / 64, 1 s, FM II 4 s, FM III 3 s",
+ "rows": [
+  {
+   "row": "FascinationMachineI@1s",
+   "state": "audible",
+   "db": Infinity,
+   "error": null
+  },
+  {
+   "row": "FascinationMachineII@1s",
+   "state": "audible",
+   "db": Infinity,
+   "error": null
+  },
+  {
+   "row": "FascinationMachineIII@1s",
+   "state": "audible",
+   "db": Infinity,
+   "error": null
+  },
+  {
+   "row": "FascinationMachineIV@1s",
+   "state": "audible",
+   "db": Infinity,
+   "error": null
+  },
+  {
+   "row": "FascinationMachineV@1s",
+   "state": "audible",
+   "db": Infinity,
+   "error": null
+  },
+  {
+   "row": "FascinationMachineII@4s",
+   "state": "audible",
+   "db": 194.22012532759425,
+   "error": null
+  },
+  {
+   "row": "FascinationMachineIII@3s",
+   "state": "audible",
+   "db": Infinity,
+   "error": null
+  }
+ ]
+}

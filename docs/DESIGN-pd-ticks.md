@@ -146,7 +146,7 @@ STATE-ABI section.
   cases (t01 448 / 384, t02 0, t03 448, t17 768, t22 448 / 192 / 64, t04 / t20 every bang), and `pd_tpt` against `tpt.txt`
   for the twelve listed rates. A libpd-mode `line~` model (`nticks`, the per-tick values) against
   the dump of a C model of Pd's `line~` (`line_model.c`, not kept in the tree).
-- **Renders**: `harness/pdref.py --rows <the probe rows> --pdlang-arg -fcompat=libpd`:
+- **Renders**: `tests/tools/pdref.py --rows <the probe rows> --pdlang-arg -fcompat=libpd`:
   snr(pd, pdlang) = inf on t01-t05, t12, t14, t17, t18, t20-t22 at every geometry; t07-t09, t16
   and hvcc's `test-line.pd` at 44.1 / 48 kHz (`k_line48`) inf or above 90 dB. `check_rule.py`'s pd prediction applied to the
   pdlang column instead of hvcc's.
@@ -177,7 +177,7 @@ timing there with a note.
    renders t04, t06, t20 (and a `metro` at bs 37), inf vs pd.
 3. **Done.** **`line~` rule L** on both paths: the pd ramp ops, the three cells, the kernel; renders t07-t09, t16, t18, `k_line48` and
    hvcc's `test-line.pd` at 44.1 kHz.
-4. **Research**: extend the pd driver to send host messages at chosen samples (an `harness/` change), measure host
+4. **Research**: extend the pd driver to send host messages at chosen samples (a `tests/tools/` change), measure host
    parameters and signal -> control timing in Pd, then decide paths 2 and 4.
 5. **Report**: the pdref corpus sweep with `--pdlang-arg -fcompat=libpd`, before / after steps 1-3.
 

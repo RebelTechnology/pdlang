@@ -1561,14 +1561,10 @@ pub(super) fn emit_block_loop<'ctx>(
                     };
                     if !q.delr_words.is_empty() {
                         for (k, &(rp, ti, _, node)) in dl.readers.iter().enumerate() {
-                            if !hv_q(NodeId::from_untyped(node)) {
+                            if !hv_q(node) {
                                 continue;
                             }
-                            let Some((_, w)) = q
-                                .delr_words
-                                .iter()
-                                .find(|(n, _)| *n == NodeId::from_untyped(node))
-                            else {
+                            let Some((_, w)) = q.delr_words.iter().find(|(n, _)| *n == node) else {
                                 continue;
                             };
                             let s1k = dl.s1k.expect("hvcc queue-driven delread~: s1k");
@@ -1588,9 +1584,7 @@ pub(super) fn emit_block_loop<'ctx>(
                     }
                     // A delay the queue left for a pd-mode `delread~` re-seeks its head at the next tick start, before
                     // the sample's delay-line reads and writes (delay.rs `pd_delread_apply`).
-                    if !q.delr_words.is_empty()
-                        && !dl.readers.iter().any(|r| hv_q(NodeId::from_untyped(r.3)))
-                    {
+                    if !q.delr_words.is_empty() && !dl.readers.iter().any(|r| hv_q(r.3)) {
                         let lo = builder
                             .build_and(now_v, i32t.const_int(63, false), "delq.lo")
                             .unwrap();
@@ -1607,11 +1601,7 @@ pub(super) fn emit_block_loop<'ctx>(
                                 continue;
                             };
                             let (rp, ti, _, node) = dl.readers[k];
-                            let Some((_, w)) = q
-                                .delr_words
-                                .iter()
-                                .find(|(n, _)| *n == NodeId::from_untyped(node))
-                            else {
+                            let Some((_, w)) = q.delr_words.iter().find(|(n, _)| *n == node) else {
                                 continue;
                             };
                             let (wp, _, size) = dl.tables[ti];
@@ -2347,7 +2337,7 @@ pub(super) fn emit_block_loop<'ctx>(
             let del_on = |ti: usize| -> Option<IntValue<'ctx>> {
                 let flag = dl.gates.get(ti).copied().flatten()?;
                 Some(match ctl {
-                    Some(cl) => switch_flag_on(builder, f32t, cl, NodeId::from_untyped(flag)),
+                    Some(cl) => switch_flag_on(builder, f32t, cl, flag),
                     None => ctx.bool_type().const_zero(),
                 })
             };
@@ -2369,7 +2359,7 @@ pub(super) fn emit_block_loop<'ctx>(
                         advance(rp, r, size, &format!("delr{}_r", k));
                         v
                     });
-                    cache.insert(node_key(NodeId::from_untyped(node)), v);
+                    cache.insert(node_key(node), v);
                 };
             let write_table = |ti: usize,
                                cache: &mut std::collections::HashMap<MemoKey, FloatValue<'ctx>>,
@@ -2507,9 +2497,7 @@ pub(super) fn emit_block_loop<'ctx>(
                     for op in seq {
                         match op {
                             DelOp::Read(node) => {
-                                if let Some(k) =
-                                    dl.readers.iter().position(|r| r.3 == (*node).untyped())
-                                {
+                                if let Some(k) = dl.readers.iter().position(|r| r.3 == *node) {
                                     if pre {
                                         read(k, &mut cache);
                                     }

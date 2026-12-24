@@ -1,5 +1,5 @@
 //! Tests of the `letshapes` line (docs/DESIGN-externals.md 2.11): the reader's refusals, each with its whole text, the
-//! fixture `pfxshape~` (`harness/testdata/extpath/fixtures/pfxshape~.desc`, shaped as ELSE's `xfade~`) read and loaded,
+//! fixture `pfxshape~` (`testdata/extpath/fixtures/pfxshape~.desc`, shaped as ELSE's `xfade~`) read and loaded,
 //! and the lets [`ExtClass::box_lets`] gives a box at a value of a row, outside every row and at a `letvalues` value,
 //! and [`ExtClass::check_shape`] building the fixture's row values with their inlet scalars and heap; then the readers
 //! of a control class's lets at a row's value (`router 5`, `selector 6`, `shift 2`, their lines as ELSE's descriptors
@@ -8,10 +8,7 @@
 use super::*;
 
 /// The fixture descriptors' directory.
-const FIXTURES: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../harness/testdata/extpath/fixtures"
-);
+const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/extpath/fixtures");
 
 /// The fixture's text.
 fn fixture() -> String {
@@ -32,7 +29,7 @@ fn with_shapes(v: Option<&str>) -> String {
     t
 }
 
-/// A control class beside the fixture: `pfxaccum`'s lines (`harness/testdata/extpath/fixtures/pfxaccum.desc`, written
+/// A control class beside the fixture: `pfxaccum`'s lines (`testdata/extpath/fixtures/pfxaccum.desc`, written
 /// out here) with a `letvalues` line and the `letshapes` value `v`.
 fn control(v: &str) -> String {
     format!(

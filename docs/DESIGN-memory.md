@@ -231,15 +231,15 @@ In that tree (`crates/pdlang-codegen/src/lower/` unless a path is given). "-> X"
 | `delay.rs` | `pd_size_ir`, `pd_head_ir`, `pd_vd_ir` | Pd's delay size / head in init, vd~'s read through `v.buf` | unchanged (they get the buffer pointer) |
 | `build.rs` (doc comment near line 97), `docs/STATE-ABI.md` | the ctx ABI's documentation | | the block table section, the per-block layout |
 | `crates/pdlang-driver/src/driver/header.rs` | `generate` | the C header of the exports | 3.4 |
-| host side: `examples/host-c/main.c`, `harness/pdlang_ctx_shim.c`, `harness/pdlang_param_shim.c`, `harness/pdlang_print_shim.c`, `harness/pdlang_midi_shim.c`, `harness/pdlang_ctx_shim_wasm.c`, the bench scripts' `bench_pd_driver.c`, `harness/owl/pdlang_owl_shim.c`, `devx/hosts/host_pdlang.c` | allocate `pdlang_ctx_size()` and call `pdlang_init` | unchanged (wrapper); one shim gains a block-placing mode for the self-check (B2), the OWL shim allocates per block (B6) |
+| host side: `examples/host-c/main.c`, `tests/tools/pdlang_ctx_shim.c`, `tests/tools/pdlang_param_shim.c`, `tests/tools/pdlang_print_shim.c`, `tests/tools/pdlang_midi_shim.c`, `tests/tools/pdlang_ctx_shim_wasm.c`, the bench scripts' `bench_pd_driver.c`, `tests/tools/owl/pdlang_owl_shim.c`, `devx/hosts/host_pdlang.c` | allocate `pdlang_ctx_size()` and call `pdlang_init` | unchanged (wrapper); one shim gains a block-placing mode for the self-check (B2), the OWL shim allocates per block (B6) |
 
 ## 5. Measurements
 
 `ctxsplit.py` compiles every row with `pdlang -S -emit-llvm -O0 --target=thumbv7em-none-eabihf -fcompat=<mode>`
 (a release build of that tree; thumbv7em's default `--max-sample-rate` 48000, as on the pedal) and reads `pdlang_init`'s
 slot offsets and `pdlang_ctx_size` from the IR, then classifies every slot by 2.1 (`summarize.py`). Rows: the OWL
-library's 70 main files (`harness/plib/main-files.txt`; "gate" = listed in `harness/plib/gate-patches.txt`, which are
-also exactly the rows of `harness/baselines/plibpd-libpd.json` and `plibpd-pdlang.json`), FascinationMachine I-V, the 15 OWL device kit probes
+library's 70 main files (`tests/tools/plib/main-files.txt`; "gate" = listed in `tests/tools/plib/gate-patches.txt`, which are
+also exactly the rows of `tests/baselines/plibpd-libpd.json` and `plibpd-pdlang.json`), FascinationMachine I-V, the 15 OWL device kit probes
 (the OWL device test kit's, kept outside this repository). Log: `ctxsplit.log`, data `ctxsplit.json`, tables `table.md`.
 
 Each cell: `ctx today -> hot+control [+ n large blocks: their total]`; `!` = today's ctx does not fit DTCM (80 KB);
@@ -486,7 +486,7 @@ plibpd, fmpd, plib and fm legs keep their baselines) and, where named, by a rele
   user guide's "The ABI from the host's side" describe it.
 - **B5 (only if a measured patch needs it). The queue's node pool as a control block.** `QLayout`'s node regions
   leave the hot block (the head words, cells and pd words stay). Check: as B2, on the host-parameter rows.
-- **B6. OWL host.** `harness/owl/pdlang_owl_shim.c` and the OwlProgram wrapper allocate hot, control, then the
+- **B6. OWL host.** `tests/tools/owl/pdlang_owl_shim.c` and the OwlProgram wrapper allocate hot, control, then the
   SAMPLE blocks smallest first; the OWL device test kit (its `build.sh`, kept outside this repository) rebuilt. Check: the kit's native
   renders unchanged; FascinationMachine I-V, MonoLooper and Cloud_Delay cycles per sample are measured on the device.
   **Done.** `pdlang_owl_shim.c` places each ctx block with its own allocation: a
@@ -495,7 +495,7 @@ plibpd, fmpd, plib and fm legs keep their baselines) and, where named, by a rele
   `pdlang_init_blocks`; `blocks[0]` (the hot block) is the ctx every other call takes. `-DPDLANG_HOST_ONE_CTX` keeps
   the flat `pdlang_ctx_size` + `pdlang_init(ctx)` form as the bit-identical reference. The `test_plib.py` `OwlDrive`
   fake gained `pdlang_block_info` (one 16-byte hot block) and `pdlang_init_blocks`, so the shim links and drives it
-  with the trace and audio unchanged (`harness/test_plib.py`, 19 tests pass). `harness/owl/README.md` sections 1 (the
+  with the trace and audio unchanged (`tests/tools/test_plib.py`, 19 tests pass). `tests/tools/owl/README.md` sections 1 (the
   device-link recipe) and 2 say the `PdlangPatch.hpp` wrapper allocates each block from
   `pdlang_block_info` (hot first, in DTCM) and calls `pdlang_init_blocks`. Verified against a real 3-block module (a
   1024-point run-time table: hot + two 4096-byte table blocks): the block-placing drive renders byte-identical trace

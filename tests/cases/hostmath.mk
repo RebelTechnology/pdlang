@@ -1,7 +1,7 @@
 # The maths objects and kernels `-fmath=host` changes (docs/USER-GUIDE.md "Maths from the host"), in every mode: the
 # signal maths objects (phm_acoustic), the signal and the control `expr` with every transcendental function Pd's expr
 # has (phm_exprsig, phm_exprctl, which also has the control maths objects), and osc~, cos~ and the filters whose
-# coefficients take maths (phm_filters). Each patch is written by harness/mkprobe.py from a spec kept outside this
+# coefficients take maths (phm_filters). Each patch is written by tests/tools/mkprobe.py from a spec kept outside this
 # repository; its `$v1` / `$f1` are unescaped, as hvcc reads them (hvcc's C keeps the backslash of `\$v1`) and Pd reads
 # both forms.
 #

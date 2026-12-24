@@ -777,10 +777,7 @@ fn build_graph_module_inner<'ctx>(
     bgm_delay_lines(ir, &srp.delay, del, &mut del_rt);
     // A delay line written inside a `switch~` canvas writes and reads only while that canvas is on.
     super::switch::check_switched_delays(patch, &srp.delay)?;
-    del_rt.gates = super::switch::delay_gates(patch, &srp.delay, &del_rt.plan_tables)
-        .into_iter()
-        .map(|g| g.map(|f| f.untyped()))
-        .collect();
+    del_rt.gates = super::switch::delay_gates(patch, &srp.delay, &del_rt.plan_tables);
     let src = super::unit::ext::ExtSource {
         patch,
         queue: srp.ctl.as_ref().and_then(|c| c.queue.as_ref()),
@@ -1790,7 +1787,7 @@ fn bgm_sigctl(
     // the model does not prove takes the plan-index tie order with an `unproven-signal-order` warning
     // (`hv_snap_order`). Every other patch: plan order (identity, same IR).
     // (`hv_tree`: S5 or historical flattening -- a sub-patch with snapshot~ and no outlet~ is historical, and its
-    // plan order is NOT hvcc's order in general: probes p70a-c, `harness/testdata/fm6/`.)
+    // plan order is NOT hvcc's order in general: probes p70a-c, `crates/pdlang-codegen/testdata/fm6/`.)
     let qsnap_order: Vec<usize> = if qsnap_nodes.len() >= 2 && !patch.hv_tree.is_empty() {
         hv_snap_order(patch, &qsnap_nodes)?
     } else {
@@ -2453,15 +2450,13 @@ fn bgm_noise_inits(
         .map(|n| n.index)
         .collect();
     all_noise.sort_unstable();
-    // docs/DESIGN-compat.md "Step 5": under -fcompat=libpd the rank is Pd's
-    // CREATION order (d_osc.c:379-380 seeds from one counter per `noise_new`): the `#X obj` order
-    // of the whole file, sub-patch contents where they appear. A flattened sub-patch puts its nodes
-    // after its parent's, so the file position (`patch.nesting`) orders them when it is filled.
+    // docs/DESIGN-compat.md "Step 5": in every mode the rank is the `#X obj` order of the whole
+    // file, the contents of a sub-patch or an abstraction where it appears. It is Pd's CREATION
+    // order (d_osc.c:379-380 seeds from one counter per `noise_new`) and the order of the
+    // `cRandom_init` calls in hvcc's constructor. A flattened sub-patch puts its nodes after its
+    // parent's, so the file position (`patch.nesting`) orders them when it is filled.
     let pd_noise = patch.compat.rules().kernels() == Kernels::Pd;
-    if pd_noise
-        && !patch.nesting.is_empty()
-        && all_noise.iter().all(|i| patch.nesting.contains_key(i))
-    {
+    if !patch.nesting.is_empty() && all_noise.iter().all(|i| patch.nesting.contains_key(i)) {
         all_noise.sort_by_key(|i| patch.nesting[i].1);
     }
     // A supplied list longer than the patch's noise~ count is refused even when no noise~ is
@@ -4459,9 +4454,7 @@ fn bgm_delay_lines<'ctx>(
                 .expect("table used");
             let p = st.alloc(&builder, i32t.into(), &format!("delr{}_r", k));
             builder.build_store(p, r0s[k]).unwrap();
-            del_rt
-                .readers
-                .push((p, ti, rd.read_first, rd.node.untyped()));
+            del_rt.readers.push((p, ti, rd.read_first, rd.node));
             del_rt.pd_qrd.push(rd.pd.filter(|p| p.queued));
         }
         // Buffers: cap + 1 words each, zeroed.

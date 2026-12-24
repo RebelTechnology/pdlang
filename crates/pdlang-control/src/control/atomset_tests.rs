@@ -54,7 +54,7 @@ fn refusal(p: &Patch) -> String {
     }
 }
 
-/// Pd 0.56-5's console for each probe (libpd's trace: `harness/plibpd.py` on the p313 rows, both pd modes).
+/// Pd 0.56-5's console for each probe (libpd's trace: `tests/tools/plibpd.py` on the p313 rows, both pd modes).
 const PD_PRINTS: [(&str, &[&str]); 6] = [
     ("p313a_set_bang", &["A: 0.5"]),
     ("p313b_set_float", &["A: 0.25", "A: 0.75"]),

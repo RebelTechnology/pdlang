@@ -1,0 +1,26 @@
+# atoms	inlets	outlets	heap_ctor
+-	s	c:list11 c:list3	22464
+-hop 64	s	c:list11 c:list3	22464
+-spew 1	s	c:list11 c:list3	22464
+-npts 64	s	c:list11 c:list3	13120
+-npts 1024	s	c:list11 c:list3	58960
+-npts 4096	s	c:list11 c:list3	204928
+-nsigs 2	s s	c:list11 c:list11 c:list3	33120
+-nsigs 8	s s s s s s s s	c:list11 c:list11 c:list11 c:list11 c:list11 c:list11 c:list11 c:list11 c:list3	97104
+-nfilters 1	s	c:list1 c:list3	12880
+-nfilters 30	s	c:list30 c:list3	23184
+-nfilters 64	s	c:list64 c:list3	24272
+-halftones 3	s	c:list11 c:list3	30000
+-npts 512 -hop 128 -nfilters 20	s	c:list20 c:list3	35392
+-npts 700 -nfilters 40 -halftones 2 -overlap 2	s	c:list40 c:list3	105536
+-npts 2048 -nsigs 3 -nfilters 50 -halftones 1.3 -firstbin 5 -minbandwidth 4	s s s	c:list50 c:list50 c:list50 c:list3	210192
+-npts 2048 -hop 256 -nsigs 3 -nfilters 50 -halftones 1.3 -firstbin 5 -minbandwidth 4 -overlap 1.5	s s s	c:list50 c:list50 c:list50 c:list3	206528
+-npts 4096 -nfilters 64 -halftones 1 -overlap 3 -firstbin 0.7	s	c:list64 c:list3	1079488
+-npts 100 -nfilters 64 -halftones 12	s	c:list64 c:list3	14432
+-npts 256 -minbandwidth 0.1 -firstbin 9.5 -halftones 0.5	s	c:list11 c:list3	33840
+-nsigs 12 -halftones 0 -overlap 0 -firstbin 0	s s s s s s s s	c:list11 c:list11 c:list11 c:list11 c:list11 c:list11 c:list11 c:list11 c:list3	97104
+-nsigs 0 -halftones 20	s	c:list11 c:list3	16752
+-nsigs 3 -nsigs 1 -nfilters 11.9	s	c:list11 c:list3	22464
+128	s	c:list11 c:list3	22464
+128 2	s s	c:list11 c:list11 c:list3	33120
+64 3 -npts 512	s s s	c:list11 c:list11 c:list11 c:list3	43792

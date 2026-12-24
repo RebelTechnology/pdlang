@@ -225,13 +225,11 @@ impl Sim<'_> {
 
     /// Is `node` a `line` the static schedule models (one a message reached so far)?
     pub(super) fn is_pd_line(&self, node: NodeId) -> bool {
-        self.pd_lines.contains_key(&node.untyped())
+        self.pd_lines.contains_key(&node)
     }
 
     fn pd_line_st(&mut self, node: NodeId) -> &mut PdLineSt {
-        self.pd_lines
-            .get_mut(&node.untyped())
-            .expect("a modelled line")
+        self.pd_lines.get_mut(&node).expect("a modelled line")
     }
 
     /// `clock_unset`: the pending tick, if any, is cancelled.
@@ -290,7 +288,7 @@ impl Sim<'_> {
         // child dispatch of it, ordered by its time as any other; a chain of lines (one feeding itself through a
         // later tick included) is bounded by `MAX_LINE_DISPATCHES` (`LINE_TICKS_REFUSAL`), and a synchronous loop
         // back into a line by `MAX_DEPTH_SIM`.
-        if let std::collections::hash_map::Entry::Vacant(e) = self.pd_lines.entry(node.untyped()) {
+        if let std::collections::hash_map::Entry::Vacant(e) = self.pd_lines.entry(node) {
             let (f, grain) = pd_line_creation(n)
                 .ok_or_else(|| cerr::<Diag>(n, LINE_MSG_REFUSAL).code(Code::NoMethod))?;
             e.insert(PdLineSt::new(f, grain));

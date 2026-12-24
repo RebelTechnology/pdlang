@@ -1,0 +1,24 @@
+# Rows allowed to fall below 90 dB vs libpd in -fcompat=pdlang mode, against tests/baselines/pdref-pd.json.
+# Read by `ci/run.sh full`'s gated pdref leg (pdref_gate_run, through tests/tools/pdref_baseline.py --deviations)
+# when pdlang is in PDREF_GATE_MODES.
+#
+# One deviation per line:   <row> <deviation-name> <reason...>
+#   <row>             the pdref row name, geometry suffix included (the "row" key of pdref.py --json)
+#   <deviation-name>  the name of the deviation's entry in the pdlang deviation table (docs/DESIGN-compat.md)
+#   <reason>          free text, to the end of the line
+# '#' starts a comment. A listed row that falls is reported as LISTED, not as a failure; a missing row still fails.
+#
+# osc-1word (1-word osc~) once drifted below sr/512: the rows with an osc~ below sr/512 (directly or through FM) were
+# listed, and each one's variant with every osc~ at or above sr/512 rendered byte-identically in libpd and pdlang mode
+# (measured).
+#
+# osc-1word is now chosen per osc~ and is Pd's step exactly wherever it is used, so those 7 rows (j11_cpole_sigcoef,
+# o2_fm x3 geometries, j42s_osc_cascade_fanin x3) are inf in pdlang mode, as in libpd mode, and their lines are gone.
+# Every pdlang pdref row equals libpd mode's.
+#
+# sample-clock is sample-accurate for host messages only; what the patch schedules runs at Pd's tick starts, so the
+# 29 rows once listed for it are >= 90 dB (26 inf) and their lines are gone (measured). pdref sends no host messages.
+#
+# fma-fuse is removed: pdlang mode splits *~ -> +~ as Pd. No pdref row falls against the tree before the removal
+# (pdref_baseline.py: held 186, fell 0), so no row is added here; the one library row that fell, FmPerc
+# (osc-1word), is covered in plibpd-deviations-pdlang.txt.

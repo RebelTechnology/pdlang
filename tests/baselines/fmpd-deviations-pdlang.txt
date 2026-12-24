@@ -1,0 +1,24 @@
+# Rows of the FascinationMachine vs libpd leg (tests/tools/fmpd.py) allowed below their baseline or 90 dB in
+# -fcompat=pdlang mode, against tests/baselines/fmpd-pdlang.json. Read by default by `tests/tools/fmpd.py --mode
+# pdlang --baseline ...` when this file exists (so `ci/run.sh full` / `ci/run.sh fmpd-gate` need no flag); `--deviations
+# FILE|none` overrides.
+# The format of tests/baselines/plibpd-deviations-pdlang.txt.
+#
+# One deviation per line:   <row> <deviation-name> <reason...>
+#   <row>             fmpd's row name (`<stem>@1s` / `<stem>@4s`, the baseline key)
+#   <deviation-name>  the name of the deviation's entry in the pdlang deviation table (docs/DESIGN-compat.md)
+#   <reason>          free text, to the end of the line
+# '#' starts a comment. A listed row below its baseline or 90 dB is reported as LISTED, not as a failure, down to 80 dB
+# (osc-1word's floor, decided 2026-11-10); below 80 dB, an error or a missing row still fails.
+#
+# A row is listed under osc-1word only when a build without it renders it at inf (measured).
+# FM I (98.22), II 1 s (95.12),
+# IV (92.78) and V (123.26) are >= 90 dB and are not listed.
+# osc-1word is chosen per osc~ and is Pd's step exactly wherever it is used; FascinationMachineIII@1s (89.10 dB on an
+# earlier tree) and FascinationMachineII@4s (82.58) are inf in pdlang mode, as in libpd mode, and their lines are gone
+# (fmpd printed both UNNEEDED).
+#
+# vd-float (vd~ / delread4~'s interpolation in binary32): FascinationMachineII@4s's pingpong vd~ moves its right
+# channel from inf to 194.22 dB (left inf), far above the 90 dB bar; it was listed while the gate held every row to
+# its baseline within 0.1 dB. Under the band rule an unlisted row >= 90 dB in its baseline that stays >= 90 dB is held
+# (reported MOVED, not a failure), so the vd-float line is gone.

@@ -254,8 +254,135 @@ fn a_source_of_single_floats_is_left_alone() {
     for s in sources {
         for mode in PD_MODES {
             let p = into_osc(mode, s);
-            assert_eq!(spread_main_lists(&p), p, "{mode:?} {:?}", s.0);
+            assert_eq!(unexposed(|| spread_main_lists(&p)), p, "{mode:?} {:?}", s.0);
         }
+    }
+}
+
+/// `f` in a build that exposes no plain receive to the host.
+fn unexposed<R>(f: impl FnOnce() -> R) -> R {
+    crate::control::with_host_receives(Some(Vec::new()), f)
+}
+
+/// The sources behind which the host's list is one of two or more atoms, at `--host-receive-all`.
+const HOST_LISTS: [Source; 10] = [
+    (&["obj r x"], &[], (0, 0)),
+    (&["obj receive x"], &[], (0, 0)),
+    (&["obj r x @hv_param"], &[], (0, 0)),
+    (&["msg 300", "obj s x", "obj r x"], &[(0, 0, 1, 0)], (2, 0)),
+    (&["obj r x", "obj t a"], &[(0, 0, 1, 0)], (1, 0)),
+    (&["obj r x", "obj spigot 1"], &[(0, 0, 1, 0)], (1, 0)),
+    (&["obj r x", "obj route 1"], &[(0, 0, 1, 0)], (1, 0)),
+    (&["obj r x", "obj route 1"], &[(0, 0, 1, 0)], (1, 1)),
+    (&["obj r x", "obj route foo"], &[(0, 0, 1, 0)], (1, 0)),
+    (&["obj r x", "obj list split 1"], &[(0, 0, 1, 0)], (1, 1)),
+];
+
+#[test]
+fn a_list_the_host_sends_is_spread() {
+    for s in HOST_LISTS {
+        for mode in PD_MODES {
+            let q = spread_main_lists(&into_osc(mode, s));
+            let want = ("unpack f f".to_string(), vec![(0, 0), (1, 1)]);
+            assert_eq!(unpack_of(&q), Some(want), "{mode:?} {:?}", s.0);
+            assert_eq!(spread_main_lists(&q), q, "{mode:?} {:?}: once", s.0);
+        }
+        let hv = into_osc(CompatMode::Hvcc, s);
+        assert_eq!(spread_main_lists(&hv), hv, "hvcc {:?}", s.0);
+    }
+}
+
+/// A receive is the host's by its own name's exposure, an `@hv_param` one always.
+#[test]
+fn a_receive_the_host_does_not_reach_is_left_alone() {
+    use crate::control::with_host_receives;
+    let listed = |name: &str| Some(vec![name.to_string()]);
+    let sent: Source = (&["msg 300", "obj s x", "obj r x"], &[(0, 0, 1, 0)], (2, 0));
+    let tagged: Source = (&["obj r x @hv_param"], &[], (0, 0));
+    for mode in PD_MODES {
+        for s in [HOST_LISTS[0], sent] {
+            let p = into_osc(mode, s);
+            let q = with_host_receives(listed("y"), || spread_main_lists(&p));
+            assert_eq!(q, p, "{mode:?} {:?}", s.0);
+            let q = with_host_receives(listed("x"), || spread_main_lists(&p));
+            assert!(unpack_of(&q).is_some(), "{mode:?} {:?}", s.0);
+        }
+        let q = unexposed(|| spread_main_lists(&into_osc(mode, tagged)));
+        assert!(unpack_of(&q).is_some(), "{mode:?}");
+    }
+}
+
+/// `--host-atoms=float` spreads no host list, nor does a build whose host messages have one atom.
+#[test]
+fn a_build_for_single_floats_spreads_no_host_list() {
+    use crate::control::{with_host_atoms, with_host_opts, HostAtoms, HostOpts};
+    for s in HOST_LISTS {
+        for mode in PD_MODES {
+            let p = into_osc(mode, s);
+            let q = with_host_atoms(HostAtoms::Float, || spread_main_lists(&p));
+            assert_eq!(q, p, "{mode:?} {:?}", s.0);
+            let one = HostOpts {
+                max_atoms: 1,
+                ..HostOpts::default()
+            };
+            let q = with_host_opts(one, || spread_main_lists(&p));
+            assert_eq!(q, p, "{mode:?} {:?}", s.0);
+        }
+    }
+}
+
+/// A `lop~` that gets `clear` too keeps the host's float alone, with a warning that names the box; without the `clear`,
+/// or with a list of the patch's own, its list is spread.
+#[test]
+fn a_host_list_beside_clear_into_lop_keeps_its_first_float_and_warns() {
+    use crate::control::warn::collect;
+    let beside: &[&str] = &["obj r x", "msg clear", "obj lop~ 50"];
+    let bus: &[&str] = &["obj r x", "msg clear", "obj lop~ 50", "obj s x"];
+    for mode in PD_MODES {
+        for (boxes, wires) in [
+            (beside, vec![(0, 0, 2, 0), (1, 0, 2, 0)]),
+            (bus, vec![(0, 0, 2, 0), (1, 0, 3, 0)]),
+        ] {
+            let p = patch(mode, boxes, &wires);
+            let (q, warns) = collect(|| spread_main_lists(&p));
+            assert_eq!(q, p, "{mode:?} {boxes:?}");
+            let lines: Vec<String> = warns.iter().map(Warning::line).collect();
+            assert_eq!(lines.len(), 1, "{mode:?} {boxes:?}: {lines:?}");
+            assert!(
+                lines[0].contains(
+                    "`lop~` (node 2): a list the host sends to inlet 0 sets that inlet alone, its floats after the \
+                     first are lost"
+                ) && lines[0].contains("not built beside `clear`"),
+                "{mode:?}: {lines:?}"
+            );
+        }
+        let p = patch(mode, beside, &[(0, 0, 2, 0)]);
+        let (q, warns) = collect(|| spread_main_lists(&p));
+        assert!(unpack_of(&q).is_some() && warns.is_empty(), "{mode:?}");
+        let own = ["msg 0 300", "msg clear", "obj lop~ 50"];
+        let p = patch(mode, &own, &[(0, 0, 2, 0), (1, 0, 2, 0)]);
+        let (q, warns) = collect(|| spread_main_lists(&p));
+        assert!(unpack_of(&q).is_some() && warns.is_empty(), "{mode:?}");
+    }
+}
+
+/// A method of `fexpr~` through the receive the host's list enters, which the box's lowering refuses beside a list.
+#[test]
+fn a_host_list_beside_a_method_into_fexpr_keeps_its_first_float_and_warns() {
+    use crate::control::warn::collect;
+    let two = |n: &Node| (n.name == "fexpr~").then_some(2);
+    let boxes = ["obj r x", "msg clear", "obj fexpr~ $x1+$f2", "obj s x"];
+    for mode in PD_MODES {
+        let p = patch(mode, &boxes, &[(0, 0, 2, 0), (1, 0, 3, 0)]);
+        let (q, warns) = collect(|| spread_lists(&p, &two));
+        assert_eq!(q, p, "{mode:?}");
+        assert_eq!(warns.len(), 1, "{mode:?}");
+        assert!(warns[0]
+            .line()
+            .contains("`fexpr~` (node 2): a list the host"));
+        let p = patch(mode, &boxes, &[(0, 0, 2, 0)]);
+        let (q, warns) = collect(|| spread_lists(&p, &two));
+        assert!(unpack_of(&q).is_some() && warns.is_empty(), "{mode:?}");
     }
 }
 
@@ -600,7 +727,8 @@ fn a_word_made_in_the_patch_is_posted_by_name() {
                 (1, format!("inlet: expected 'float' but got '{w}'")),
             ] {
                 for mode in PD_MODES {
-                    let q = spread_main_lists(&into_box(mode, src, obj, k));
+                    let spread = |p: &Patch| unexposed(|| spread_main_lists(p));
+                    let q = spread(&into_box(mode, src, obj, k));
                     let lines: Vec<String> = posts(&q).into_iter().map(|p| p.1).collect();
                     assert!(
                         lines.contains(&line),
@@ -612,7 +740,7 @@ fn a_word_made_in_the_patch_is_posted_by_name() {
                         fed.iter().all(|f| f.starts_with("route ")),
                         "{mode:?} {src:?} {obj} {k}: {fed:?}"
                     );
-                    assert_eq!(spread_main_lists(&q), q, "{mode:?} {src:?} {obj} {k}: once");
+                    assert_eq!(spread(&q), q, "{mode:?} {src:?} {obj} {k}: once");
                 }
                 let hv = into_box(CompatMode::Hvcc, src, obj, k);
                 assert_eq!(spread_main_lists(&hv), hv, "hvcc {src:?} {obj} {k}");

@@ -1,9 +1,9 @@
 """The fused multiply-add and fast-math rules of the `fma` check (tests/README.md "The forms sig leg in the suite"),
-copied from harness/sweep.py with their self-test cases (harness/test_sweep.py, harness/test_sweep_fma.py), so the
-suite reads none of harness/.
+copied from tests/tools/sweep.py with their self-test cases (test_sweep.py and test_sweep_fma.py beside it), so the
+suite imports none of the end-to-end runners' modules.
 
 Standard library only; the rules that read an object or count the fmas LLVM keeps run the CI image's LLVM tools
-(`opt`, `llvm-objdump`; the self-test also `llc`), as harness/sweep.py does.
+(`opt`, `llvm-objdump`; the self-test also `llc`), as tests/tools/sweep.py does.
 
     python3 _fma.py --hvcc <C dir>     hvcc's facts of the C in <C dir> (tests/oracle/hvcc_gen.py's <out>/c), three
                                        lines: `fma_calls <n>`, `dead <d>`, `status <ok | fallback: why>`
@@ -124,7 +124,7 @@ def arm_fma_check(ll, dis, surviving):
 # buffer or references a live state object, and then makes its read buffers and state objects live.
 SIG_SECTION_RE = re.compile(r"// process all signal functions\n(.*?)\n[ \t]*// save output vars", re.S)
 SIG_STMT_RE = re.compile(r"^(__hv_\w+)\((.*)\);$")
-SIG_ARG_RE = re.compile(r"^(?:V([IO])([fi])\((\w+)\)|&(s\w+)|-?\d+(?:\.\d*)?(?:[eE][+-]?\d+)?f?)$")
+SIG_ARG_RE = re.compile(r"^(?:V([IO])([fi])\((\w+)\)|&(s\w+)|this|-?\d+(?:\.\d*)?(?:[eE][+-]?\d+)?f?)$")
 SIG_FREE_BUF_RE = re.compile(r"^(ZERO|[IO]\d+)$")
 # hvcc names every object with a fresh random 8-character id at each build; a fallback status names none.
 HVCC_ID_RE = re.compile(r"\b([sc][A-Z][A-Za-z0-9]*)_[A-Za-z0-9]{8}(?![A-Za-z0-9])")
@@ -328,6 +328,9 @@ def self_test():
                                               + _LIVE_TAIL, _INIT + "  cSnapshot_read(&Context(_c)->sVarf_x, m);\n")),
        (0, "ok"))
     eq("all live", hvcc_dead_fmas(_hv_cpp(_LIVE_TAIL, _INIT)), (0, "ok"))
+    eq("snapshot reader", hvcc_dead_fmas(_hv_cpp(
+        _OSC.format(p="a") + "__hv_sample_f(this, &sSample_a, VIf(Bf1), &sSample_a_sendMessage);\n" + _LIVE_TAIL,
+        _INIT + "  sSample_a_sendMessage(_c, 0, m);\n")), (0, "ok"))
     for body in (_OSC.format(p="a") + _LIVE_TAIL + "if (x) { y(); }\n",
                  _OSC.format(p="a") + _LIVE_TAIL + "__hv_foo_f(VIf(Bf1), n + 1);\n",
                  "__hv_add_f(VIf(Bf3), VIf(O0), VOf(O0));\n" + _OSC.format(p="a") + _LIVE_TAIL):

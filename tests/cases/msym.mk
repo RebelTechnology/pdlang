@@ -19,7 +19,7 @@
 # msym_ctlin_7foo (`[ctlin 7 foo]`: controller 7, every channel), msym_ctlin_foo3 (`[ctlin foo 3]`: controller 0 on
 # channel 3, the value outlet only) and msym_ctlin_foom1 (`[ctlin foo -1]`: controller 0, no channel filter, the value
 # outlet only). The suite's libpd oracle sends no MIDI, so these rows hold the build and its silence on the trace;
-# their MIDI input is measured with harness/plibpd.py (controller messages to `__hv_ctlin`), each line-exact vs Pd.
+# their MIDI input is measured with tests/tools/plibpd.py (controller messages to `__hv_ctlin`), each line-exact vs Pd.
 # msym_midiin_foo: Pd's midiin creator declares no argument and creates `[midiin foo]` with no post. Every other MIDI
 # class's creator is `A_DEFFLOAT`: Pd posts `bad arguments for message '<class>' to object 'objectmaker'` for a
 # symbol there and does not create the box, and pdlang refuses it with that reason, one row each.

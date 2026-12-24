@@ -2,12 +2,12 @@
 # hvcc_render.sh <patch.pd> <out.f32> <out.trace> <sample rate> <frames> <work dir> [<patch.events>]: render a
 # patch with mainline hvcc's own C for the hvcc golden set (rules.mk's hvcc golden rules). Runs hvcc on the patch
 # (tests/oracle/hvcc_gen.py, with the hvcc venv's Python, $PDLANG_HVCC_PY), compiles its C / C++ and
-# tests/oracle/hvcc_render.c as harness/harness.py's compile_renderer does (-O2, -DHV_SIMD_NONE, C11 / C++11, linked
+# tests/oracle/hvcc_render.c as tests/tools/harness.py's compile_renderer does (-O2, -DHV_SIMD_NONE, C11 / C++11, linked
 # with the C++ compiler), all in <work dir> (emptied first), and runs it. Exits non-zero, leaving no output, when a
 # step fails.
 #
 # HVCC_TARGET=wasm32 builds the same sources with emscripten instead (the wasm oracle, as
-# harness/emcc_oracle.py builds it: emcc / em++ -O2, linked with em++ -O2 -sSTANDALONE_WASM; $EMCC / $EMXX, default
+# tests/tools/emcc_oracle.py builds it: emcc / em++ -O2, linked with em++ -O2 -sSTANDALONE_WASM; $EMCC / $EMXX, default
 # the image's /opt/emsdk) and runs the module under wasmtime ($WASMTIME, default /opt/wasmtime/wasmtime).
 # STANDALONE_WASM's libc opens no file, so hvcc_render.c alone is compiled with -include hvcc_wasm_stdio.h, which
 # makes its audio stdout, its trace stderr and its events stdin; this script redirects them to the same files.

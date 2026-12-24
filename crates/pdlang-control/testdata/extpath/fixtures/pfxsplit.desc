@@ -1,0 +1,16 @@
+class              pfxsplit
+setup              pfxsplit_setup
+library            fixture  pdlang unit tests, no C source
+pd                 0.56-5 f009fd8d  extrt 1
+creation           A_DEFFLOAT A_DEFFLOAT
+inlets             c c:float c:float
+outlets            c:float c:float
+methods            float
+size               64
+heap_ctor          const 0
+heap_msg           0
+clocks             0
+alloc_in_perform   no
+emits_from_perform no
+variadic           none
+sends              float=0:1,1:1

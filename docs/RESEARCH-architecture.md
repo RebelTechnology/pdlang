@@ -37,7 +37,7 @@ against each:
 |---|---|---|
 | Three-phase design joined by one IR | front ends and back ends meet at one shared representation, so N front ends and M targets need N + M parts, not N * M (section 11.1.1) | **Follows it at the back**: one LLVM module per patch feeds three targets through one `TargetMachine` path (`src/lib.rs` `emit_object_for_triple_opt`). In front of LLVM there is no such seam: lowering takes the `Patch` itself. |
 | IR is a complete representation, and the only interface to the optimiser | everything a front end needs to know is the IR; the chapter's counter-example is GCC's back end reaching back into the source tree for debug info (11.4.1) | **Not followed in front of LLVM.** `src/lower/build.rs` re-runs the front-end rewrites itself (the seven measured: `drop_cyclone_bitwise_messages`, `insert_cyclone_cmp_vars`, `expand_clip_controls`, `expand_lop_controls`, `insert_binop_vars`, `tabosc_scalar_inlets`, `desugar_gui`), and the same chain runs at two more sites in `src/lower/signal.rs` (`queue_diag`, `queue_census`): the first measurement's section 8, each has 3 call sites. `ControlPlan::build` is called from inside the lowering (`src/lower/build.rs` lines 362 and 389), not passed to it. That is the GCC pattern the chapter names: the later stage reaches back to the earlier form. |
-| A first-class textual form; tests load IR, run one pass, check it (`opt` + FileCheck, 11.6.2) | a regression test exercises one pass, independent of every earlier stage | **Only for LLVM IR**: `-S -emit-llvm` (`docs/CLI.md`) and `harness/irdiff_mode.sh` compare IR text. The pdlang stages have `#[derive(Debug)]` only (`PdFile`, `Patch`, `ControlPlan`, `QueuePlan`, `TimedPlan`) and a one-way `pdparse::dump` with one caller; none can be read back. So unit tests start from `.pd` text and run every stage before the one they test: 71 test files call `parse_patch(`, 35 `parse_patch_file(`, 21 `load_patch_file(` (the first measurement's section 8), the style the chapter contrasts with `opt` + FileCheck. |
+| A first-class textual form; tests load IR, run one pass, check it (`opt` + FileCheck, 11.6.2) | a regression test exercises one pass, independent of every earlier stage | **Only for LLVM IR**: `-S -emit-llvm` (`docs/CLI.md`) and `tests/tools/irdiff_mode.sh` compare IR text. The pdlang stages have `#[derive(Debug)]` only (`PdFile`, `Patch`, `ControlPlan`, `QueuePlan`, `TimedPlan`) and a one-way `pdparse::dump` with one caller; none can be read back. So unit tests start from `.pd` text and run every stage before the one they test: 71 test files call `parse_patch(`, 35 `parse_patch_file(`, 21 `load_patch_file(` (the first measurement's section 8), the style the chapter contrasts with `opt` + FileCheck. |
 | A set of libraries, not one tool (11.4.2) | clients link only what they use | One crate (`Cargo.toml`): the library is already separate from the binary (`src/lib.rs`, `src/main.rs`), but every module is in one compilation unit. See 2.1. |
 | Passes as independent units, run by a pass manager | each pass declares what it needs; the PassManager orders and caches | pdlang's own rewrites are plain `Patch -> Patch` functions (`src/control/desugar.rs`) called in a hand-written order at each site; there is no list of them and no single place that runs them. The LLVM side uses the new pass manager through one pipeline string per level (`src/midend.rs` `pipeline`, `run`). |
 | Retargetable code generator from target descriptions (`.td`) (11.5) | targets described declaratively | **Not pdlang's concern**: LLVM supplies it; pdlang's three targets differ only in triple / CPU / features (`src/lib.rs` `ARM_TRIPLE`, `ARM_CPU`, `ARM_FEATURES`). |
@@ -241,7 +241,7 @@ comments stripped; an estimate is labelled as one.
   suggests `pub(crate)` ([doc.rust-lang.org/rustc/lints/listing/allowed-by-default.html](https://doc.rust-lang.org/rustc/lints/listing/allowed-by-default.html),
   fetched, "unreachable-pub"). rust-analyzer marks which crates are API boundaries (1.4).
 - **For pdlang:** `lower` already uses `pub(super)` as `docs/DESIGN-modules.md` prescribes; `control` keeps 405 plain
-  `pub` items. Choosing the real API (what `src/main.rs`, `src/driver/` and `harness/` need) and making the rest
+  `pub` items. Choosing the real API (what `src/main.rs`, `src/driver/` and the parity harness need) and making the rest
   `pub(crate)` is a mechanical, output-neutral step; `unreachable_pub` would then guard it, but only once the library
   no longer exports every module (`pub mod` in `src/lib.rs`).
 
@@ -370,7 +370,7 @@ One line each, not ranked; part 2 scores them.
     `build_module_from_graph_opts` at 330-332, `emit_*_object_opt` at 349-353) and `src/driver/mod.rs` (lines 259,
     447, 579-588); the `-cc1` analogue of 1.1.
   - Remove dead `lower::build_module_from_text` (`src/lower/kernels.rs` line 106, re-exported by `src/lib.rs` line
-    33): no caller in `src/`, `harness/`, `ci/`, `examples/` or `devx/`, only a comment in `src/lower/tests.rs`;
+    33): no caller in `src/`, the parity harness, `ci/`, `examples/` or `devx/`, only a comment in `src/lower/tests.rs`;
     `rustc`'s dead-code lint cannot see it because the library exports it.
   - Explicit imports in `control/` and `lower/` in place of the glob facade (40 non-test files `use super::*;`,
     `src/control.rs` 22 and `src/lower.rs` 4 `pub use x::*;`; 3.1): it makes each file's real dependencies visible,
@@ -521,7 +521,7 @@ image has no nightly, so it ran with `RUSTC_BOOTSTRAP=1`. It reports "All deps s
 
 #### 3.8 pdlang's irdiff and LLVM's tools: the behaviour check
 
-- **`harness/irdiff_mode.sh`** (described, not run): for one compatibility mode, it emits every selected row (the
+- **`tests/tools/irdiff_mode.sh`** (described, not run): for one compatibility mode, it emits every selected row (the
   corpora, form probes, committed evidence probes, FascinationMachine I-V; `--all` for every row) with a base and a
   branch `pdlang`, in six kinds (driver `-S -emit-llvm`, `render-emit-mul` with and without noise seeds,
   `render-emit-ctx` with and without seeds, driver thumbv7em), and calls a comparison equal only when the IR text, the
@@ -565,7 +565,7 @@ Done in `docs/ARCHITECTURE.md`, re-measured on a later tree.
   - errors and tests: 234 `Result<_, String>` signatures (196 outside tests), 124 test files of which 98 were
     then named by an iteration number (the first measurement's count; every test file is named by feature now);
   - legacy names (`lower`).
-  - `harness/` and `ci/` are evaluated after `src/`.
+  - the parity harness and `ci/` are evaluated after `src/`.
 - **The target architecture.**
 - **A ranked list of opportunities.** Score each by:
   - value: maintainability, and whether it unblocks planned work (the block processing work among it);

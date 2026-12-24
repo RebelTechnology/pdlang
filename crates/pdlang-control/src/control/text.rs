@@ -2763,13 +2763,13 @@ impl<'a> QSim<'a> {
                 todo.push((r, OutletIdx::new(0)));
             }
         }
-        let mut seen: std::collections::HashSet<usize> = std::collections::HashSet::new();
+        let mut seen: std::collections::HashSet<NodeId> = std::collections::HashSet::new();
         while let Some(src) = todo.pop() {
             for (d, _) in self.out.get(&src).cloned().unwrap_or_default() {
                 if d == node {
                     return Err(cerr(n, PD_TEXT_SEQ_REENTRY_REFUSAL));
                 }
-                if !seen.insert(d.untyped()) || self.delay_of.contains_key(&d) {
+                if !seen.insert(d) || self.delay_of.contains_key(&d) {
                     continue;
                 }
                 if let Some(nm) = self.send_name.get(&d) {

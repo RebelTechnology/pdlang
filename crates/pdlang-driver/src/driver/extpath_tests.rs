@@ -6,10 +6,10 @@
 
 use super::*;
 
-/// `harness/testdata/extpath/descriptors`, the dir holding `byogain~.desc`.
+/// `crates/pdlang-control/testdata/extpath/descriptors`, the dir holding `byogain~.desc`.
 fn descriptors() -> String {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../harness/testdata/extpath/descriptors")
+        .join("../pdlang-control/testdata/extpath/descriptors")
         .to_string_lossy()
         .to_string()
 }
@@ -369,7 +369,7 @@ fn a_descriptor_the_patch_does_not_use_never_fails_its_compile() {
 /// and only when a box names its class.
 #[test]
 fn a_used_descriptor_of_a_newer_format_is_refused_naming_both_formats() {
-    let d = with_odd_descriptor("extpath_newer", "format             24\n");
+    let d = with_odd_descriptor("extpath_newer", "format             25\n");
     d.write("l.pd", BYO);
     d.write("odd.pd", &BYO.replace("byogain~", "pfmtodd~"));
     let (rc, _, err) = drive_in(&d, &["l.pd", "-o", "x.o", "--ext-path=desc"]);
@@ -378,8 +378,8 @@ fn a_used_descriptor_of_a_newer_format_is_refused_naming_both_formats() {
     assert_eq!(rc, 1);
     assert_eq!(
         err,
-        "odd.pd: error: desc/pfmtodd~.desc: descriptor of `pfmtodd~`: key `format`: format 24 is newer than this \
-         pdlang reads (23): a newer pdlang reads it [ext-descriptor]\n"
+        "odd.pd: error: desc/pfmtodd~.desc: descriptor of `pfmtodd~`: key `format`: format 25 is newer than this \
+         pdlang reads (24): a newer pdlang reads it [ext-descriptor]\n"
     );
     assert!(!d.files().contains(&"y.o".to_string()));
 }

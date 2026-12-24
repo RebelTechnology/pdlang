@@ -1,0 +1,9 @@
+                 U memcpy
+                 U memset
+                 U pdlang_exp
+                 U pdlang_host_print
+                 U pdlang_host_send
+                 U pdlang_powf
+                 U pdlang_exp
+                 U sqrtf
+                 U floorf

@@ -58,10 +58,14 @@ Fails (exit 1) when
 - a row names golden/libpd-gui/<patch>.out but is not a libpd or pdlang row of its own HOST_GUI patch, or a HOST_GUI
   patch's libpd or pdlang row names another golden; the same for golden/libpd-midi/<patch>.out and a HOST_MIDI patch,
   and for golden/libpd-c/<patch>.out and an ORACLE_C patch;
-- a golden a row or a check argument names is golden/libpd/<patch>.out or an hvcc golden
-  golden/hvcc[-sr<N>][-f<N>][-sends][-info]/<patch>.out (tools/cases.py golden_dir: qualifiers only on hvcc, in that
-  order, N a positive integer, -sr not SR's 48000 nor -f FRAMES' 48128) of the row's own patch, and a patch's hvcc
-  goldens do not all carry one set of qualifiers, or a qualified patch has a libpd golden;
+- a golden a row or a check argument names is not golden/libpd[-sr<N>][-f<N>]/<patch>.out nor an hvcc golden
+  golden/hvcc[-sr<N>][-f<N>][-sends][-info]/<patch>.out (tools/cases.py golden_dir: the qualifiers in that
+  order, N a positive integer, -sr not SR's 48000 nor -f FRAMES' 48128) of the row's own patch, or a patch's
+  goldens, libpd's and hvcc's, do not all carry one set of qualifiers; or a qualified libpd golden is of a patch with a
+  HOST_SEND argument, with a host-block row against Pd's buffered render, or (-sr) with an INEXACT argument;
+- a SOURCE argument is not <variable>/<file.pd> (cases.source_item: the variable one of cases.SOURCE_VARS, the file a
+  path inside its folder), or a file of the patch's name or of the source file's is in tests/patches/. Whether the
+  variable is set is no matter: only an abstraction missing from its folder is reported when it is;
 - a patch with a -sends or -info golden has a row that is not a -hvcc row against its hvcc golden, or a -info
   patch's row has no `param-info` check; or a row has a `param-info` check and its patch's golden no -info;
 - a row names an hvcc golden but is not a -hvcc row, or the golden is not its own patch's;
@@ -69,7 +73,7 @@ Fails (exit 1) when
   the row's prerequisite already;
 - cases/hvscope.mk's `# supported.md <row>, <section>: <name>` lines are not the rows of mainline hvcc's
   supported.md ($PDLANG_HVCC_SRC) in its order, one names no -hvcc row, or a rule of the family is not mapped;
-- a row of cases/vanilla.mk is not its cell of the vanilla inventory harness/forms/vanilla-0.56-5.tsv (`compiles`
+- a row of cases/vanilla.mk is not its cell of the vanilla inventory crates/pdlang-front/data/vanilla-0.56-5.tsv (`compiles`
   for `lowered`, `refused` with a message the cell starts, ...: the section below), or a cell has no row;
 - docs/VANILLA-SCOPE.md's Excluded and Deferred tables name a box that is no created row of the tsv, or one twice,
   or its headings' counts (excluded, deferred, in scope) are not the tsv's; or an excluded box has a row that is not
@@ -153,9 +157,9 @@ for row, pre, checks in rows:
                           f"not {g}")
     patch = row.rsplit("-", 1)[0]
     for g in cases.arg_goldens(checks):
-        if (g != f"golden/libpd/{patch}.out" and cases.hvcc_golden(g, patch) is None) or g in pre[1:]:
+        if (cases.libpd_golden(g, patch) is None and cases.hvcc_golden(g, patch) is None) or g in pre[1:]:
             errors.append(f"{row}: a check's golden is the other oracle's golden of the row's own patch "
-                          f"(golden/libpd/ or golden/hvcc<qualifiers>/{patch}.out, not the row's prerequisite), "
+                          f"(golden/libpd<qualifiers>/ or golden/hvcc<qualifiers>/{patch}.out, not the row's prerequisite), "
                           f"not {g}")
     if not checks:
         errors.append(f"{row}: no check")
@@ -242,8 +246,21 @@ for name, folders in sorted(located.items()):
     if len(folders) > 1:
         errors.append(f"{name}: in {len(folders)} folders, "
                       + ", ".join(f"tests/patches/{f}/" for f in folders) + " (a name is unique in the suite)")
+# A SOURCE argument's patch is outside the repository: neither it nor a file of its name is here, only its .events or
+# .gui file, in the folder of its row file's family.
+source_args = cases.arguments(sys.argv[3:])[0]["SOURCE"]
+sources = cases.sources(sys.argv[3:])
+source_side = {os.path.join(patches, cases.family_of(where), p) for p, (_, where) in source_args.items()}
+for patch, (value, where) in sorted(source_args.items()):
+    item = cases.source_item(value)
+    if item is None:
+        errors.append(f"{where}: {sources[patch][1]}")
+    for name in sorted({patch + ".pd"} | ({os.path.basename(item[1])} if item else set())):
+        for f in located.get(name, []):
+            errors.append(f"{where}: SOURCE.{patch}: tests/patches/{f}/{name}: a copy in the tree of a patch read "
+                          f"outside the repository")
 for fam, mk in sorted(family_of.items()):
-    done = set()
+    done = set(source_args)
     for row, _, _ in cases.read([mk])[0]:
         patch = row.rsplit("-", 1)[0]
         folders = located.get(patch + ".pd", [])
@@ -269,7 +286,7 @@ for _, name, path in files:
     if not name.endswith(".events"):
         continue
     nevents += 1
-    if not os.path.isfile(path[: -len(".events")] + ".pd"):
+    if path[: -len(".events")] not in source_side and not os.path.isfile(path[: -len(".events")] + ".pd"):
         errors.append(f"{path}: no patch {name[: -len('.events')]}.pd beside it")
     last = 0
     for n, line in enumerate(open(path), 1):
@@ -309,7 +326,7 @@ for _, name, path in files:
     if not name.endswith(".gui"):
         continue
     ngui += 1
-    if not os.path.isfile(path[: -len(".gui")] + ".pd"):
+    if path[: -len(".gui")] not in source_side and not os.path.isfile(path[: -len(".gui")] + ".pd"):
         errors.append(f"{path}: no patch {name[: -len('.gui')]}.pd beside it")
     last = 0
     lines = open(path).read().splitlines()
@@ -346,6 +363,7 @@ for row, _, checks in rows:
     if checks:
         row_file.setdefault(row.rsplit("-", 1)[0], checks[0][2].rsplit(":", 1)[0])
 stem_of = {name[: -len(".pd")]: path[: -len(".pd")] for _, name, path in files if name.endswith(".pd")}
+stem_of.update((os.path.basename(s), s) for s in source_side)
 pd_rows = {row.rsplit("-", 1)[0] for row, _, _ in rows if row.rsplit("-", 1)[-1] in ("libpd", "pdlang")}
 narg = {n: len(args[n]) for n in cases.ARGS}
 # The rows written but not enabled (`#off<targets>: ...`, tools/relocate.py OFF_ROW), {patch: {(mode, row file)}}:
@@ -428,7 +446,7 @@ for name in cases.ARGS:
             if not any(r == f"{key}-pdlang" for r, _, _ in rows):
                 errors.append(f"{where}: {name}.{key}: the patch has no pdlang row (only such a row derives the C "
                               f"externals library rows)")
-            pd = stem_of.get(key, "") + ".pd"
+            pd = (sources[key][0] or "") if key in sources else stem_of.get(key, "") + ".pd"
             if os.path.isfile(pd) and re.search(r"(^|[ ;])bob~[ ;\n]", open(pd).read()):
                 errors.append(f"{where}: {name}.{key}: the patch has a bob~, which libpd.a builds with -O3 -ffast-math "
                               f"and the library at -O2: its `-extlib` row cannot be exact against the row's render")
@@ -580,13 +598,14 @@ for name in cases.ARGS:
                 errors.append(f"{where}: {name}.{key}: the patch has a HOST_GUI argument too (each names the one "
                               f"oracle its rows are judged against)")
 
-# Golden qualifiers (tools/cases.py golden_dir): a golden a row or a check names is golden/libpd/<patch>.out, an hvcc
-# one with its qualifiers in order (validated above as the row's own patch's), or a derived row's; N a positive
-# integer other than the default. A patch's goldens carry one set of qualifiers, and a qualified patch has hvcc goldens
-# only. A -sends / -info patch's rows are all -hvcc rows against its hvcc golden (Pd's side has no host send to trace
+# Golden qualifiers (tools/cases.py golden_dir): a golden a row or a check names is a libpd one, with -sr<N> and -f<N>
+# at most, or an hvcc one with its qualifiers in order (validated above as the row's own patch's), or a derived row's; N
+# a positive integer other than the default. A patch's goldens, libpd's and hvcc's, carry one set of qualifiers. A
+# libpd golden that another oracle renders (HOST_SEND, a host block's) takes none. A -sends / -info patch's rows are all -hvcc rows against its hvcc golden (Pd's side has no host send to trace
 # nor descriptor, so a libpd golden cannot judge one); a -info patch's rows each have a `param-info` check (the
 # descriptor files only such a row's renders write), and a `param-info` check is on a -info patch's row only.
 quals = {}
+hb_goldens = {p for _, pre, _ in cases.host_block_rows(rows, sys.argv[3:]) for p in pre[1:]}
 gui_patches = set(args["HOST_GUI"])
 midi_patches = set(args["HOST_MIDI"])
 c_patches = set(args["ORACLE_C"])
@@ -622,10 +641,21 @@ for row, pre, checks in rows:
             continue
         d = cases.golden_dir(g)
         if d is None and not g.startswith("golden/libpd/"):
-            errors.append(f"{row}: {g}: not golden/libpd/<patch>.out nor golden/hvcc[-sr<N>][-f<N>][-sends][-info]/"
-                          f"<patch>.out (a qualifier only on an hvcc golden, in that order)")
+            errors.append(f"{row}: {g}: not golden/libpd[-sr<N>][-f<N>]/<patch>.out nor "
+                          f"golden/hvcc[-sr<N>][-f<N>][-sends][-info]/<patch>.out (the qualifiers in that order)")
             continue
         q = d[1] if d else ""
+        if d and d[0] == "libpd" and q:
+            if d[6] != patch:
+                errors.append(f"{row}: {g}: a qualified libpd golden is that of the row's own patch")
+            if patch in args["HOST_SEND"]:
+                errors.append(f"{row}: {g}: a HOST_SEND patch's golden is golden/libpd/{patch}.out, the host-send "
+                              f"oracle's render, which takes no qualifier")
+            if any(h.startswith("golden/libpd-hb") and h.endswith(f"/{patch}.out") for h in hb_goldens):
+                errors.append(f"{row}: {g}: the patch has a host-block row against Pd's buffered render, which takes no "
+                              f"qualifier")
+            if d[2] is not None and patch in args["INEXACT"]:
+                errors.append(f"{row}: {g}: an INEXACT patch's golden has no -sr<N> (the `tol` check measures at SR)")
         if d and (d[2] is not None and (d[2] <= 0 or d[2] == cases.SR)):
             errors.append(f"{row}: {g}: -sr{d[2]}: a positive rate other than SR ({cases.SR})")
         if d and (d[3] is not None and (d[3] <= 0 or d[3] == cases.FRAMES)):
@@ -663,7 +693,7 @@ for row, _, checks in rows:
     if not has and patch in info_patches:
         errors.append(f"{row}: its patch's golden has the -info qualifier, but the row has no param-info check")
 
-# cases/hvscope.mk (harness/hvcc_scope.py --write): its `# supported.md <row>, <section>: <name>` lines map each row
+# cases/hvscope.mk (tests/tools/hvcc_scope.py --write): its `# supported.md <row>, <section>: <name>` lines map each row
 # of mainline hvcc's docs/reference/objects/supported.md (the hvcc checkout at $PDLANG_HVCC_SRC) to a -hvcc row of the
 # suite, in supported.md's order; every rule of the family is mapped. A supported.md row added, removed or renamed
 # fails here until the generator writes the family again. The table is read as hvcc_scope.py's supported_rows reads it.
@@ -694,7 +724,7 @@ if scope_mk is not None:
             if m.group(1) not in seen or not m.group(1).endswith("-hvcc"):
                 errors.append(f"{scope_mk}:{n}: {m.group(3)}: mapped to {m.group(1)}, which is no -hvcc row of cases/")
         for s, name in [w for w in want if w not in mapped]:
-            errors.append(f"{scope_mk}: supported.md row {s}: {name} has no suite row (harness/hvcc_scope.py --write)")
+            errors.append(f"{scope_mk}: supported.md row {s}: {name} has no suite row (tests/tools/hvcc_scope.py --write)")
         for s, name in [w for w in mapped if w not in want]:
             errors.append(f"{scope_mk}: {s}: {name} is mapped but is no row of supported.md")
         if not [w for w in want if w not in mapped] and mapped != want:
@@ -704,18 +734,18 @@ if scope_mk is not None:
                 errors.append(f"{scope_mk}: {row}: no `# supported.md {row}, <section>: <name>` line maps it")
         nscope = len(want)
 
-# cases/vanilla.mk (harness/forms/vanilla.py --rows): each row is its cell of the vanilla inventory
-# harness/forms/vanilla-0.56-5.tsv, and each cell has its rows. A box's probe is `<mode> mode`, its args probe `args
-# <mode> mode` (vanilla.suite_patch names the patches): `lowered` is a `compiles` row; `unknown` a `refused 'unknown
-# object class'` row; `refused: <text>` a `refused` row whose message classify() turns into the cell (cut at the
-# driver's line wrap and at 200 characters: the cell is a start of vanilla.cell_text(message)), and for an args cell
-# also a `_q` row, `refused` with any message; an args cell lowered on the run-time queue route only an args row
-# `refused` with any message and a `_q` row `compiles`. Every row has one check.
+# cases/vanilla.mk (tests/tools/forms/vanilla.py --rows): each row is its cell of the vanilla inventory
+# crates/pdlang-front/data/vanilla-0.56-5.tsv, and each cell has its rows. A box's probe is `<mode> mode`, its args
+# probe `args <mode> mode` (vanilla.suite_patch names the patches): `lowered` is a `compiles` row; `unknown` a
+# `refused 'unknown object class'` row; `refused: <text>` a `refused` row whose message classify() turns into the
+# cell (cut at the driver's line wrap and at 200 characters: the cell is a start of vanilla.cell_text(message)), and
+# for an args cell also a `_q` row, `refused` with any message; an args cell lowered on the run-time queue
+# route only an args row `refused` with any message and a `_q` row `compiles`. Every row has one check.
 nvan = 0
 vscope = "no vanilla scope (no cases/vanilla.mk)"
 van_mk = family_of.get("vanilla")
 if van_mk is not None:
-    sys.path.insert(0, os.path.join(repo, "harness", "forms"))
+    sys.path.insert(0, os.path.join(repo, "tests", "tools", "forms"))
     import vanilla
 
     want = {}  # row -> (check, how its message is judged: None any, ("=", text) that text, ("cell", cell) a start)
@@ -745,10 +775,10 @@ if van_mk is not None:
     nvan = len(got)
     for row in sorted(got.keys() - want.keys()):
         errors.append(f"{got[row][0][2] if got[row] else van_mk}: {row}: a row of no cell of {vanilla.TSV.name} "
-                      f"(harness/forms/vanilla.py --rows writes the rows)")
+                      f"(tests/tools/forms/vanilla.py --rows writes the rows)")
     for row in sorted(want.keys() - got.keys()):
         errors.append(f"{van_mk}: {row}: no row for {want[row][2][0]} {want[row][2][1]!r} {want[row][2][2]} "
-                      f"{want[row][2][3]!r} (harness/forms/vanilla.py --rows writes the rows)")
+                      f"{want[row][2][3]!r} (tests/tools/forms/vanilla.py --rows writes the rows)")
     for row in sorted(want.keys() & got.keys()):
         check, how, at = want[row]
         checks = got[row]
@@ -759,7 +789,7 @@ if van_mk is not None:
         if not ok:
             have = " ".join([checks[0][0]] + ([repr(text)] if text is not None else [])) if checks else "no check"
             errors.append(f"{checks[0][2] if checks else van_mk}: {row}: `{have}` (of {len(checks)} checks) is not "
-                          f"its cell of {at[0]}, {at[1]!r} {at[2]}: {at[3]!r} (harness/forms/vanilla.py --rows)")
+                          f"its cell of {at[0]}, {at[1]!r} {at[2]}: {at[3]!r} (tests/tools/forms/vanilla.py --rows)")
 
     # docs/VANILLA-SCOPE.md (the vanilla objects' scope) against the inventory and the rows. Its static part: every name of
     # the page's Excluded and Deferred tables (vanilla.scope_excluded reads them) is a created row of the tsv, listed

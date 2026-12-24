@@ -4,12 +4,12 @@
 #   ci/run.sh quick   # tool versions + cargo fmt --check + clippy -D warnings + cargo test + the layering
 #                     # guard + the harness self-tests (incl. ci/logsum.py --self-test)
 #   ci/run.sh full    # quick, THEN: the debug cargo build; the user-guide example;
-#                     # the quick corpus sweep (harness/sweep.py --corpus --quick, --jobs 8 on >= 16 cores
+#                     # the quick corpus sweep (tests/tools/sweep.py --corpus --quick, --jobs 8 on >= 16 cores
 #                     # else 4), failing on any failing row;
-#                     # per mode of PDREF_GATE_MODES: pdcheck, the gated pdref leg (harness/pdref.py vs
-#                     # harness/baselines/pdref-pd.json and pdref-held-<mode>.json), the driven OWL library
-#                     # leg (harness/plibpd.py vs harness/baselines/plibpd-<mode>.json) and the
-#                     # FascinationMachine vs libpd leg (harness/fmpd.py vs harness/baselines/fmpd-<mode>.json);
+#                     # per mode of PDREF_GATE_MODES: pdcheck, the gated pdref leg (tests/tools/pdref.py vs
+#                     # tests/baselines/pdref-pd.json and pdref-held-<mode>.json), the driven OWL library
+#                     # leg (tests/tools/plibpd.py vs tests/baselines/plibpd-<mode>.json) and the
+#                     # FascinationMachine vs libpd leg (tests/tools/fmpd.py vs tests/baselines/fmpd-<mode>.json);
 #                     # then the legs
 #                     # tests,
 #                     # fm-gate, midi-gate and plib-gate, in that order (hvcc mode's expected
@@ -19,46 +19,46 @@
 #                     # bench_pd.py + bench_fm.py on a release pdlang (each mode vs hvcc -O2 and libpd) -- NUMBERS,
 #                     # not a pass/fail; exits non-zero only on a missing mount or a harness error
 #   ci/run.sh fm [fm_report.py args]
-#                     # REPORT-ONLY, NOT in `full`: harness/fm_report.py, one line per FascinationMachine
+#                     # REPORT-ONLY, NOT in `full`: tests/tools/fm_report.py, one line per FascinationMachine
 #                     # top-level patch (hvcc result + pdlang first refusal or parity result)
 #   ci/run.sh plib [plib_report.py args]
-#                     # REPORT-ONLY, NOT in `full`: harness/plib/plib_report.py, one line per patch of the OWL
+#                     # REPORT-ONLY, NOT in `full`: tests/tools/plib/plib_report.py, one line per patch of the OWL
 #                     # patch library (70 with a source file; mounted read-only, PDLANG_PLIB_SRC): hvcc's
 #                     # verdict, pdlang's (MATCH / refused + first diagnostic / MISMATCH / harness limit), silent?
 #   ci/run.sh pdcheck [pdcheck.py args]
-#                     # GATED, also a leg of `full`: harness/pdcheck.py compiles every corpus patch with
+#                     # GATED, also a leg of `full`: tests/tools/pdcheck.py compiles every corpus patch with
 #                     # -fcompat=libpd (-c, render-emit-mul, render-emit-ctx) and FAILS on a crash (panic,
 #                     # signal, timeout); a clean refusal passes. `--bin X` checks another binary.
 #   ci/run.sh pdref [pdref.py args]
-#                     # REPORT-ONLY: harness/pdref.py, vanilla Pd (libpd) vs hvcc vs pdlang SNR per row of
-#                     # harness/corpus.txt (default) at the sweep's geometries, pd rendered --n-pd times, band
+#                     # REPORT-ONLY: tests/tools/pdref.py, vanilla Pd (libpd) vs hvcc vs pdlang SNR per row of
+#                     # tests/corpus/corpus.txt (default) at the sweep's geometries, pd rendered --n-pd times, band
 #                     # summary and lag report; --pdlang-arg ARG passes ARG to pdlang. `full` runs the gated form.
 #   ci/run.sh pdref-gate [--baseline FILE]
 #                     # cargo build + `full`'s gated pdref leg per mode of PDREF_GATE_MODES; FAILS on a
 #                     # baseline row >= 90 dB vs libpd now below it (unlisted) or missing. --baseline: testing the gate only
 #   ci/run.sh plibpd [plibpd.py args]
-#                     # REPORT-ONLY: harness/plibpd.py, the gated OWL library patches in vanilla Pd vs pdlang,
+#                     # REPORT-ONLY: tests/tools/plibpd.py, the gated OWL library patches in vanilla Pd vs pdlang,
 #                     # both driven with plib's events + audio input (default --mode libpd)
 #   ci/run.sh plibpd-gate [--baseline FILE]
 #                     # cargo build + `full`'s driven OWL library leg per mode of PDREF_GATE_MODES; FAILS on
-#                     # a fallen row, a broken trace, a new error or a missing row vs harness/baselines/plibpd-<mode>.json
+#                     # a fallen row, a broken trace, a new error or a missing row vs tests/baselines/plibpd-<mode>.json
 #   ci/run.sh fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']
 #                     # cargo build + `full`'s FascinationMachine vs libpd leg per mode of PDREF_GATE_MODES
 #                     # (I-V at 1 s, II at 4 s); FAILS on an unlisted row below its baseline or 90 dB, a listed row below
 #                     # 80 dB, an error, a missing or new row. --baseline / --deviations / --modes: testing the gate only
 #   ci/run.sh plib-gate [plib_report.py args]
-#                     # cargo build + the `full` leg that FAILS unless every patch of harness/plib/gate-patches.txt
+#                     # cargo build + the `full` leg that FAILS unless every patch of tests/tools/plib/gate-patches.txt
 #                     # (the OWL library patches that match hvcc) keeps its pinned MATCH / MATCH-SILENT verdict;
 #                     # a patch that newly matches is reported (`--gate-all`), never a failure
 #   ci/run.sh fm-gate # cargo build + the `full` leg that FAILS unless every gated FascinationMachine patch
 #                     # (FM_GATE_PATCHES: I-V) is `PARITY MATCH` vs hvcc (native + wasm)
 #   ci/run.sh midi-gate
 #                     # cargo build + the `full` leg that FAILS unless every row of hvcc's test_midi.py and
-#                     # test_midi_out.py vectors (harness/midi_vectors.py --midi-out --gate, hvcc's side from the
+#                     # test_midi_out.py vectors (tests/tools/midi_vectors.py --midi-out --gate, hvcc's side from the
 #                     # reference store's midi route) is PASS: native + wasm32 vs the golden and hvcc, thumbv7em linked
 #   ci/run.sh example # cargo build + the `full` leg examples/check_example.py (docs/USER-GUIDE.md, run)
 #   ci/run.sh sweep [sweep.py args]
-#                     # cargo build, then harness/sweep.py --corpus: every corpus patch (anchors + verbatim hvcc
+#                     # cargo build, then tests/tools/sweep.py --corpus: every corpus patch (anchors + verbatim hvcc
 #                     # tests + probes) x native/wasm/ARM x mul/ctx vs both oracles. `full` runs the --quick
 #                     # form. Extra args are ADDED to the defaults (--jobs 4 unless you pass --jobs); prints
 #                     # the wall time.
@@ -85,7 +85,7 @@
 #                     # --ext-path=<repo>/descriptors, the tests/lib patches' EXT_LIB rows linked with their classes
 #                     # alone, no runtime library (native == wasm32 bit for bit, thumbv7em linked)
 #   ci/run.sh inexact [--spec SPEC] [--rows FILE] [leg.py args]
-#                     # REPORT-ONLY: harness/inexact/leg.py, the tolerance leg of the inexact build flags
+#                     # REPORT-ONLY: tests/tools/inexact/leg.py, the tolerance leg of the inexact build flags
 #                     # (docs/DESIGN-inexact.md section 4): per row the inexact spec (default
 #                     # pdlang+fmath=host, linked with the OWL map) vs the default spec of its mode, judged by
 #                     # tolerance.py against the kernel or patch-level limits; one verdict per row + a summary
@@ -98,11 +98,7 @@
 #                     # GATED, NOT a leg of `full`: cargo build --release, then tests/tools/irlint.sh: every
 #                     # compliance suite module (each row patch per mode, and the hvcc-golden patches for wasm32
 #                     # and thumbv7em) through `opt -passes=verify,lint`; FAILS on a verifier error or a lint
-#                     # report harness/testdata/irlint/known.txt does not list
-#   ci/run.sh stacks [--only SEO]... [--modes M,...] [--jobs N]
-#                     # REPORT-ONLY, NOT a leg of `full`: cargo build --release, then harness/stack_report.py: the
-#                     # thumbv7em stack frames and static call chains of every harness/plib/gate-patches.txt patch
-#                     # in hvcc, libpd and pdlang mode (llc -stack-size-section); needs PDLANG_PLIB_SRC
+#                     # report tests/fixtures/irlint/known.txt does not list
 #   ci/run.sh sanitize [--rows FILE] [--jobs N] [--no-c] [--no-rows]
 #                     # REPORT-ONLY, NOT a leg of `full`: cargo build --release, then tests/tools/sanitize.sh: the
 #                     # externals runtime's C tests under ASan + UBSan, and the rows of tests/tools/sanitize-rows.txt
@@ -151,13 +147,13 @@ ARM_GCC="$ARM_GNU_BIN/arm-none-eabi-gcc"
 ARM_FLAGS=(-mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 --specs=nosys.specs)
 
 SRC="$ROOT"
-HARNESS="$ROOT/harness"
+HARNESS="$ROOT/tests/tools"
 HVCC_ROOT="${PDLANG_HVCC_SRC:?PDLANG_HVCC_SRC must be set (ci/container.sh passes it)}"
 
-# hvcc reference store (harness/refcache.py, docs/TOOLCHAIN.md): every harness process appends
+# hvcc reference store (tests/tools/refcache.py, docs/TOOLCHAIN.md): every harness process appends
 # its cache events to this file; ONE summary line is printed when the run ends. A caller-given
 # PDLANG_REFCACHE_STATS (a path inside the mounts) is appended to and left in place, so the caller
-# keeps the per-kind stats (`harness/refcache.py summary <file>`); else a temporary file, removed.
+# keeps the per-kind stats (`tests/tools/refcache.py summary <file>`); else a temporary file, removed.
 if [ -n "${PDLANG_REFCACHE_STATS:-}" ]; then
   export PDLANG_REFCACHE_STATS
   touch "$PDLANG_REFCACHE_STATS" || { echo "CI FAIL: cannot write PDLANG_REFCACHE_STATS=$PDLANG_REFCACHE_STATS" >&2; exit 1; }
@@ -205,13 +201,13 @@ quick () {
   cargo build || fail "cargo build failed"
   say "pdtree corpus driver: to_patch(Compat::Pdparse) == parse_patch on every reachable .pd"
   cargo test -p pdlang-front --lib -- --ignored pdtree_corpus || fail "pdtree corpus driver: to_patch(Compat::Pdparse) != parse_patch"
-  say "layering guard (harness/check_layers.py: docs/ARCHITECTURE.md 1.1, front end / control/ use no lower / inkwell)"
-  python3 "$HARNESS/check_layers.py" || fail "harness/check_layers.py: a layering violation"
-  python3 "$HARNESS/test_check_layers.py" || fail "harness/test_check_layers.py failed"
+  say "layering guard (tests/tools/check_layers.py: docs/ARCHITECTURE.md 1.1, front end / control/ use no lower / inkwell)"
+  python3 "$HARNESS/check_layers.py" || fail "tests/tools/check_layers.py: a layering violation"
+  python3 "$HARNESS/test_check_layers.py" || fail "tests/tools/test_check_layers.py failed"
   say "comment lint (ci/commentlint.py: no development-process references in comments, AGENTS.md section 3)"
   python3 "$ROOT/ci/commentlint.py" || fail "ci/commentlint.py: a comment carries a development-process reference"
   python3 "$ROOT/ci/test_commentlint.py" || fail "ci/test_commentlint.py failed"
-  say "publishing lint (ci/publint.py: no cited commit of this repository, no gone harness/ path, no development-process vocabulary outside ci/ and AGENTS.md)"
+  say "publishing lint (ci/publint.py: no cited commit of this repository, no gone suite-tool path, no development-process vocabulary outside ci/ and AGENTS.md)"
   python3 "$ROOT/ci/publint.py" || fail "ci/publint.py: a doc, comment or string cites this repository's history, a gone path or the development process"
   python3 "$ROOT/ci/test_publint.py" || fail "ci/test_publint.py failed"
   say "host path lint (ci/hostpathlint.py: no file names a machine's home directory; the inputs are mounted under /inputs)"
@@ -219,27 +215,27 @@ quick () {
   python3 "$ROOT/ci/test_hostpathlint.py" || fail "ci/test_hostpathlint.py failed"
   say "ci self-test (ci/test_container_paths.sh: container.sh's mounts and CARGO_TARGET_DIR under either spelling of a symlinked path, on a fake docker)"
   bash "$ROOT/ci/test_container_paths.sh" || fail "ci/test_container_paths.sh failed"
-  say "harness self-test (harness/test_sweep.py: sweep.py ARM fma check + expect=error parser + mono layout + inexact report)"
-  python3 "$HARNESS/test_sweep.py" || fail "harness/test_sweep.py failed"
-  say "harness self-test (harness/test_control_vectors.py: control-vector runner + the --pdlang row verdict)"
-  python3 "$HARNESS/test_control_vectors.py" || fail "harness/test_control_vectors.py failed"
-  say "harness self-test (harness/test_refcache.py: hvcc reference store key / atomic write / verify / corrupt entry)"
-  python3 "$HARNESS/test_refcache.py" || fail "harness/test_refcache.py failed"
-  say "harness self-test (harness/test_sweep_fma.py: sweep.py's ARM vfma count against the fmas that survive opt)"
-  python3 "$HARNESS/test_sweep_fma.py" || fail "harness/test_sweep_fma.py failed"
-  say "harness self-test (harness/test_pdref.py: pdref.py's band / summary / closer-to-pd functions)"
-  python3 "$HARNESS/test_pdref.py" || fail "harness/test_pdref.py failed"
-  say "harness self-test (harness/test_pdcheck.py: pdcheck.py's verdicts on a fake pdlang that panics / refuses / hangs)"
-  python3 "$HARNESS/test_pdcheck.py" || fail "harness/test_pdcheck.py failed"
-  python3 "$HARNESS/test_ext_descgen.py" || fail "harness/test_ext_descgen.py failed"
-  say "harness self-test (harness/test_pdref_baseline.py: the D1 regression comparator; ci/logsum.py --self-test)"
-  python3 "$HARNESS/test_pdref_baseline.py" || fail "harness/test_pdref_baseline.py failed"
-  say "harness self-test (harness/test_plibpd.py: the driven OWL library leg's row verdicts + comparator, --first-diff on synthetic renders)"
-  python3 "$HARNESS/test_plibpd.py" || fail "harness/test_plibpd.py failed"
-  say "harness self-test (harness/test_fmpd.py: the FascinationMachine vs libpd leg's row verdicts + comparator)"
-  python3 "$HARNESS/test_fmpd.py" || fail "harness/test_fmpd.py failed"
-  say "harness self-test (harness/test_irdiff_mode.sh: irdiff_mode.sh's stderr compare on fake pdlang binaries + its library-prefix selector)"
-  sh "$HARNESS/test_irdiff_mode.sh" || fail "harness/test_irdiff_mode.sh failed"
+  say "harness self-test (tests/tools/test_sweep.py: sweep.py ARM fma check + expect=error parser + mono layout + inexact report)"
+  python3 "$HARNESS/test_sweep.py" || fail "tests/tools/test_sweep.py failed"
+  say "harness self-test (tests/tools/test_control_vectors.py: control-vector runner + the --pdlang row verdict)"
+  python3 "$HARNESS/test_control_vectors.py" || fail "tests/tools/test_control_vectors.py failed"
+  say "harness self-test (tests/tools/test_refcache.py: hvcc reference store key / atomic write / verify / corrupt entry)"
+  python3 "$HARNESS/test_refcache.py" || fail "tests/tools/test_refcache.py failed"
+  say "harness self-test (tests/tools/test_sweep_fma.py: sweep.py's ARM vfma count against the fmas that survive opt)"
+  python3 "$HARNESS/test_sweep_fma.py" || fail "tests/tools/test_sweep_fma.py failed"
+  say "harness self-test (tests/tools/test_pdref.py: pdref.py's band / summary / closer-to-pd functions)"
+  python3 "$HARNESS/test_pdref.py" || fail "tests/tools/test_pdref.py failed"
+  say "harness self-test (tests/tools/test_pdcheck.py: pdcheck.py's verdicts on a fake pdlang that panics / refuses / hangs)"
+  python3 "$HARNESS/test_pdcheck.py" || fail "tests/tools/test_pdcheck.py failed"
+  python3 "$HARNESS/test_ext_descgen.py" || fail "tests/tools/test_ext_descgen.py failed"
+  say "harness self-test (tests/tools/test_pdref_baseline.py: the D1 regression comparator; ci/logsum.py --self-test)"
+  python3 "$HARNESS/test_pdref_baseline.py" || fail "tests/tools/test_pdref_baseline.py failed"
+  say "harness self-test (tests/tools/test_plibpd.py: the driven OWL library leg's row verdicts + comparator, --first-diff on synthetic renders)"
+  python3 "$HARNESS/test_plibpd.py" || fail "tests/tools/test_plibpd.py failed"
+  say "harness self-test (tests/tools/test_fmpd.py: the FascinationMachine vs libpd leg's row verdicts + comparator)"
+  python3 "$HARNESS/test_fmpd.py" || fail "tests/tools/test_fmpd.py failed"
+  say "harness self-test (tests/tools/test_irdiff_mode.sh: irdiff_mode.sh's stderr compare on fake pdlang binaries + its library-prefix selector)"
+  sh "$HARNESS/test_irdiff_mode.sh" || fail "tests/tools/test_irdiff_mode.sh failed"
   say "harness self-test (tests/tools/test_irpipe.sh: irpipe.sh's IR normaliser, a loop header's predecessor order and an operand change, on committed modules)"
   sh "$ROOT/tests/tools/test_irpipe.sh" || fail "tests/tools/test_irpipe.sh failed"
   say "harness self-test (tests/tools/test_irlint.sh: irlint.sh's clean / lint / verify / refused verdicts, build flags and --known, on committed modules through a fake pdlang)"
@@ -248,26 +244,22 @@ quick () {
   sh "$ROOT/tests/tools/test_sanitize.sh" || fail "tests/tools/test_sanitize.sh failed"
   say "harness self-test (tests/tools/coverage.py --self-test: covdiff, the unitcov tier's per-crate table, test counts and covsets on made-up lcov / summary / cargo logs, the behaviour measure on made-up trees)"
   python3 "$ROOT/tests/tools/coverage.py" --self-test || fail "tests/tools/coverage.py --self-test failed"
-  say "harness self-test (harness/test_stack_report.py: stack_report.py's objdump call graph, chain rule, cycles and indirect calls, its frames on harness/testdata/stacks/chains.ll and the patch loop on a fake pdlang)"
-  python3 "$HARNESS/test_stack_report.py" || fail "harness/test_stack_report.py failed"
   say "harness self-test (tests/tools/test_goldcache.sh: goldcache.sh's pinned key, key / get / put / report and a hit's render time, on a temporary cache)"
   sh "$ROOT/tests/tools/test_goldcache.sh" || fail "tests/tools/test_goldcache.sh failed"
   say "harness self-test (tests/tools/test_cases.py: cases.py --rows-with-check on a fabricated row file)"
   python3 "$ROOT/tests/tools/test_cases.py" || fail "tests/tools/test_cases.py failed"
-  say "harness self-test (harness/test_mkprobe.py: mkprobe.py rebuilds six committed probes from specs, one with an #A record, one with an array, two with sub-patches, + the \$<n>, comma and semicolon escapes, raw records' box indices, sub-patch ports and its errors; a comma box and a raw-record probe read back through the debug pdlang)"
-  python3 "$HARNESS/test_mkprobe.py" || fail "harness/test_mkprobe.py failed"
-  say "harness self-test (harness/test_blockers.py: blockers.py's error parser, node -> canvas / box map, neutralisation and loop stop rules on a fake pdlang)"
-  python3 -I "$HARNESS/test_blockers.py" || fail "harness/test_blockers.py failed"
-  say "harness self-test (harness/test_inexact.py: tolerance.py's SER / max error / cents / verdict and limits parsing on synthetic renders)"
-  python3 "$HARNESS/test_inexact.py" || fail "harness/test_inexact.py failed"
-  say "harness self-test (harness/inexact/test_leg.py: the inexact leg's spec rule, nm -u selection on a fixture, rows, --only, patch-level limits and verdicts)"
-  python3 "$HARNESS/inexact/test_leg.py" || fail "harness/inexact/test_leg.py failed"
-  say "harness check (harness/check_march_cpus.sh --self-test: X86_64_CPUS vs the image clang's -march note, then a planted missing + extra name)"
-  sh "$HARNESS/check_march_cpus.sh" --self-test || fail "harness/check_march_cpus.sh --self-test failed"
-  say "generated docs (harness/forms/vanilla.py --render-check: docs/FORMS.md's \"Vanilla Pd 0.56-5 objects\" section is the one --render writes from harness/forms/vanilla-0.56-5.tsv)"
-  python3 "$HARNESS/forms/vanilla.py" --render-check || fail "docs/FORMS.md's vanilla section is stale: run python3 harness/forms/vanilla.py --render"
-  say "harness self-test (harness/forms/test_vanilla.py: vanilla.py's suite writer keeps a still-held refused pin and a still-refused row's deviations line, on a fabricated measurement)"
-  python3 "$HARNESS/forms/test_vanilla.py" || fail "harness/forms/test_vanilla.py failed"
+  say "harness self-test (tests/tools/test_mkprobe.py: mkprobe.py rebuilds six committed probes from specs, one with an #A record, one with an array, two with sub-patches, + the \$<n>, comma and semicolon escapes, raw records' box indices, sub-patch ports and its errors; a comma box and a raw-record probe read back through the debug pdlang)"
+  python3 "$HARNESS/test_mkprobe.py" || fail "tests/tools/test_mkprobe.py failed"
+  say "harness self-test (tests/tools/test_inexact.py: tolerance.py's SER / max error / cents / verdict and limits parsing on synthetic renders)"
+  python3 "$HARNESS/test_inexact.py" || fail "tests/tools/test_inexact.py failed"
+  say "harness self-test (tests/tools/inexact/test_leg.py: the inexact leg's spec rule, nm -u selection on a fixture, rows, --only, patch-level limits and verdicts)"
+  python3 "$HARNESS/inexact/test_leg.py" || fail "tests/tools/inexact/test_leg.py failed"
+  say "harness check (tests/tools/check_march_cpus.sh --self-test: X86_64_CPUS vs the image clang's -march note, then a planted missing + extra name)"
+  sh "$HARNESS/check_march_cpus.sh" --self-test || fail "tests/tools/check_march_cpus.sh --self-test failed"
+  say "generated docs (tests/tools/forms/vanilla.py --render-check: docs/FORMS.md's \"Vanilla Pd 0.56-5 objects\" section is the one --render writes from crates/pdlang-front/data/vanilla-0.56-5.tsv)"
+  python3 "$HARNESS/forms/vanilla.py" --render-check || fail "docs/FORMS.md's vanilla section is stale: run python3 tests/tools/forms/vanilla.py --render"
+  say "harness self-test (tests/tools/forms/test_vanilla.py: vanilla.py's suite writer keeps a still-held refused pin and a still-refused row's deviations line, on a fabricated measurement)"
+  python3 "$HARNESS/forms/test_vanilla.py" || fail "tests/tools/forms/test_vanilla.py failed"
   python3 "$HERE/logsum.py" --self-test || fail "ci/logsum.py --self-test failed"
   echo "quick tier: PASS"
 }
@@ -300,9 +292,9 @@ sweep_quick () {
   local t0 rc jobs
   t0=$(date +%s)
   jobs=$(sweep_quick_jobs)
-  say "sweep (quick): harness/sweep.py --corpus harness/corpus.txt --quick --jobs $jobs (nproc $(nproc 2>/dev/null || echo ?))"
+  say "sweep (quick): tests/tools/sweep.py --corpus tests/corpus/corpus.txt --quick --jobs $jobs (nproc $(nproc 2>/dev/null || echo ?))"
   cd "$ROOT" || fail "no repo root"
-  python3 "$HARNESS/sweep.py" --bin "$BIN" --corpus "$HARNESS/corpus.txt" \
+  python3 "$HARNESS/sweep.py" --bin "$BIN" --corpus "$ROOT/tests/corpus/corpus.txt" \
     --out "$SCRATCH_DIR/pdlang_sweep_quick" --quick --jobs "$jobs"
   rc=$?
   echo "sweep (quick) wall time: $(( $(date +%s) - t0 )) s"
@@ -327,7 +319,7 @@ full () {
   fm_gate_run "$BIN"
   midi_gate_run "$BIN"
   plib_gate_run "$BIN"
-  say "full tier: PASS (quick corpus sweep passes, its wasm32 runs and ARM links among its rows; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; every check of the compliance test suite (tests/: expr~, fexpr~, control expr (expr~ and control expr in hvcc mode vs hvcc's own C too, native and wasm32, a thumbv7em link) and the table signal objects tabread~ / tabread4~ / tabwrite~ / tabosc4~ / tabplay~, value / v, switch~, the array subcommands, run-time tables, constant set / symbol re-targets, route with symbol arguments, tabsend~ / tabreceive~, vsnapshot~, print~, delread~'s delay time and live control in reblocked canvases, the built-in C externals lrshift~ / bob~ / choice / loop~ and byogain~ compiled from a descriptor loaded with --ext-path vs libpd, and hvcc-mode tabread~ / tabread4~, tabwrite~, tabosc4~, the cyclone signal objects, host MIDI input and output, and host parameters, their descriptors and the run-time control they drive vs hvcc's own C, and the maths objects' -fmath=host builds with the libm map, byte for byte the default build's render, and every box vanilla Pd 0.56-5 creates compiled or refused per mode as harness/forms/vanilla-0.56-5.tsv says (tests/cases/vanilla.mk), among its rows, and the C externals library of externals/build.sh for native, wasm32 and thumbv7em linked with its lrshift~ / choice patches, natively, on wasm32 under wasmtime bit for bit the native render, and for thumbv7em with the OWL flags, its -emit-header naming the library and the setup symbols) passes, and so do the library's own checks (make -C tests extlib: no stdio, heap or syscall reference in the arm library, its runtime state and pools, the runtime's formatter); FascinationMachine I + II + III + IV + V match hvcc; hvcc's test_midi.py and test_midi_out.py vectors (host MIDI in and out) match hvcc's build and golden, native, wasm32 and a thumbv7em link; the gated OWL library patches keep matching hvcc)"
+  say "full tier: PASS (quick corpus sweep passes, its wasm32 runs and ARM links among its rows; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of tests/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep tests/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; every check of the compliance test suite (tests/: expr~, fexpr~, control expr (expr~ and control expr in hvcc mode vs hvcc's own C too, native and wasm32, a thumbv7em link) and the table signal objects tabread~ / tabread4~ / tabwrite~ / tabosc4~ / tabplay~, value / v, switch~, the array subcommands, run-time tables, constant set / symbol re-targets, route with symbol arguments, tabsend~ / tabreceive~, vsnapshot~, print~, delread~'s delay time and live control in reblocked canvases, the built-in C externals lrshift~ / bob~ / choice / loop~ and byogain~ compiled from a descriptor loaded with --ext-path vs libpd, and hvcc-mode tabread~ / tabread4~, tabwrite~, tabosc4~, the cyclone signal objects, host MIDI input and output, and host parameters, their descriptors and the run-time control they drive vs hvcc's own C, and the maths objects' -fmath=host builds with the libm map, byte for byte the default build's render, and every box vanilla Pd 0.56-5 creates compiled or refused per mode as crates/pdlang-front/data/vanilla-0.56-5.tsv says (tests/cases/vanilla.mk), among its rows, and the C externals library of externals/build.sh for native, wasm32 and thumbv7em linked with its lrshift~ / choice patches, natively, on wasm32 under wasmtime bit for bit the native render, and for thumbv7em with the OWL flags, its -emit-header naming the library and the setup symbols) passes, and so do the library's own checks (make -C tests extlib: no stdio, heap or syscall reference in the arm library, its runtime state and pools, the runtime's formatter); FascinationMachine I + II + III + IV + V match hvcc; hvcc's test_midi.py and test_midi_out.py vectors (host MIDI in and out) match hvcc's build and golden, native, wasm32 and a thumbv7em link; the gated OWL library patches keep matching hvcc)"
 }
 
 # bench tier: MEASUREMENT, not a pass/fail gate. The bench lives in pdlang-tools/bench, outside this repository,
@@ -361,7 +353,7 @@ bench () {
 }
 
 # sweep tier: the full corpus sweep. Builds pdlang exactly as `full` does (cargo build, debug),
-# then runs harness/sweep.py over harness/corpus.txt. Exit = sweep.py's (non-zero iff any row
+# then runs tests/tools/sweep.py over tests/corpus/corpus.txt. Exit = sweep.py's (non-zero iff any row
 # fails the bar). `full` runs the --quick form (sweep_quick). User args are ADDED to the
 # defaults: --jobs 4 is kept unless the user passes --jobs.
 sweep () {
@@ -379,8 +371,8 @@ sweep () {
     case "$a" in --jobs|--jobs=*) has_jobs=1 ;; esac
   done
   [ $has_jobs -eq 1 ] || args=(--jobs 4 "${args[@]}")
-  say "sweep: harness/sweep.py --corpus harness/corpus.txt ${args[*]}"
-  python3 "$HARNESS/sweep.py" --bin "$BIN" --corpus "$HARNESS/corpus.txt" \
+  say "sweep: tests/tools/sweep.py --corpus tests/corpus/corpus.txt ${args[*]}"
+  python3 "$HARNESS/sweep.py" --bin "$BIN" --corpus "$ROOT/tests/corpus/corpus.txt" \
     --out "$SCRATCH_DIR/pdlang_sweep" "${args[@]}"
   rc=$?
   echo "sweep tier wall time: $(( $(date +%s) - t0 )) s"
@@ -388,7 +380,7 @@ sweep () {
   say "sweep tier: PASS (every corpus row passes the bar)"
 }
 
-# pdcheck: harness/pdcheck.py compiles every patch of corpus.txt, and the
+# pdcheck: tests/tools/pdcheck.py compiles every patch of corpus.txt, and the
 # patches of the compliance suite's hvcc-mode `refused` rows (tests/cases/hvrefused.mk), with -fcompat=libpd (or --compat's mode) through the driver (-c),
 # render-emit-mul and render-emit-ctx, and FAILS on a crash (exit 101 panic, a signal, a timeout,
 # a non-zero exit with no diagnostic) or a missing patch; a clean refusal passes. `full` runs it
@@ -398,7 +390,7 @@ pdcheck_run () {  # $1 = pdlang binary, rest = extra pdcheck.py args
   local bin="$1" t0 rc; shift
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  say "pdcheck: harness/pdcheck.py (every corpus patch, -fcompat=libpd unless --compat is given, -c / render-emit-mul / render-emit-ctx) $*"
+  say "pdcheck: tests/tools/pdcheck.py (every corpus patch, -fcompat=libpd unless --compat is given, -c / render-emit-mul / render-emit-ctx) $*"
   python3 "$HARNESS/pdcheck.py" --bin "$bin" --out "$SCRATCH_DIR/pdlang_pdcheck" "$@"
   rc=$?
   echo "pdcheck leg wall time: $(( $(date +%s) - t0 )) s"
@@ -408,15 +400,15 @@ pdcheck_run () {  # $1 = pdlang binary, rest = extra pdcheck.py args
 # The compat modes `full` checks against libpd, ONE list: for each mode, `full` runs pdcheck, the
 # gated pdref leg, the plibpd leg and the fmpd leg. Adding a mode is one word here.
 PDREF_GATE_MODES="libpd pdlang"
-PDREF_BASELINE="$HARNESS/baselines/pdref-pd.json"  # libpd mode's baseline; harness/baselines/README.md
-# The held baseline of each mode (harness/baselines/pdref-held-<mode>.json), checked after
+PDREF_BASELINE="$ROOT/tests/baselines/pdref-pd.json"  # libpd mode's baseline; tests/baselines/README.md
+# The held baseline of each mode (tests/baselines/pdref-held-<mode>.json), checked after
 # $PDREF_BASELINE by the same rule; in the modes of PDREF_HOLD_INF_MODES an inf row there must stay inf.
-PDREF_HELD_BASELINE="$HARNESS/baselines/pdref-held"  # + -<mode>.json
+PDREF_HELD_BASELINE="$ROOT/tests/baselines/pdref-held"  # + -<mode>.json
 PDREF_HOLD_INF_MODES="libpd"
 
-# Gated pdref leg: harness/pdref.py (vanilla Pd via libpd vs pdlang, the corpus's 250 renders) in
-# <mode>, then harness/pdref_baseline.py against $PDREF_BASELINE, with
-# harness/baselines/deviations-<mode>.txt when that file exists. FAILS on a row >= 90 dB in the
+# Gated pdref leg: tests/tools/pdref.py (vanilla Pd via libpd vs pdlang, the corpus's 250 renders) in
+# <mode>, then tests/tools/pdref_baseline.py against $PDREF_BASELINE, with
+# tests/baselines/deviations-<mode>.txt when that file exists. FAILS on a row >= 90 dB in the
 # baseline that is below it now (and not listed), a baseline row missing from the report, or a
 # runner error. Then the same check against $PDREF_HELD_BASELINE-<mode>.json (with --hold-inf in
 # PDREF_HOLD_INF_MODES); the deviations file applies to both. $3 replaces $PDREF_BASELINE only:
@@ -434,12 +426,12 @@ pdref_gate_run () {  # $1 = pdlang binary, $2 = compat mode, [$3 = baseline, tes
   cur="$SCRATCH_DIR/pdlang_pdref_gate/pdref-$mode.json"
   mkdir -p "$SCRATCH_DIR/pdlang_pdref_gate"
   rm -f "$cur"
-  say "pdref gate ($mode): harness/pdref.py --pdlang-arg=-fcompat=$mode vs $base and $held${inf:+ ($inf)}"
+  say "pdref gate ($mode): tests/tools/pdref.py --pdlang-arg=-fcompat=$mode vs $base and $held${inf:+ ($inf)}"
   python3 "$HARNESS/pdref.py" --bin "$bin" --pdlang-arg="-fcompat=$mode" \
     --out "$SCRATCH_DIR/pdlang_pdref_gate/$mode" --json "$cur"
   rc=$?
   [ $rc -eq 0 ] && [ -s "$cur" ] || fail "pdref gate ($mode): runner error (pdref.py rc=$rc, report $cur)"
-  dev="$HARNESS/baselines/deviations-$mode.txt"
+  dev="$ROOT/tests/baselines/deviations-$mode.txt"
   [ -f "$dev" ] || dev=""
   python3 "$HARNESS/pdref_baseline.py" --baseline "$base" --current "$cur" --mode "$mode" ${dev:+--deviations "$dev"}
   rc=$?
@@ -452,7 +444,7 @@ pdref_gate_run () {  # $1 = pdlang binary, $2 = compat mode, [$3 = baseline, tes
 }
 
 # pdref-gate tier: cargo build + the gated pdref leg of `full`, for each mode of PDREF_GATE_MODES.
-# `--baseline FILE` compares against FILE instead of harness/baselines/pdref-pd.json (testing the gate only).
+# `--baseline FILE` compares against FILE instead of tests/baselines/pdref-pd.json (testing the gate only).
 pdref_gate () {
   local base="" mode
   while [ $# -gt 0 ]; do
@@ -473,9 +465,9 @@ pdref_gate () {
   say "pdref-gate tier: PASS"
 }
 
-# Driven OWL library leg: harness/plibpd.py renders the patches of harness/plib/gate-patches.txt
-# in vanilla Pd (libpd, harness/pd_io_driver.c) and pdlang (-fcompat=<mode>), both with plib's
-# events and audio input, and compares against harness/baselines/plibpd-<mode>.json. FAILS when a
+# Driven OWL library leg: tests/tools/plibpd.py renders the patches of tests/tools/plib/gate-patches.txt
+# in vanilla Pd (libpd, tests/tools/pd_io_driver.c) and pdlang (-fcompat=<mode>), both with plib's
+# events and audio input, and compares against tests/baselines/plibpd-<mode>.json. FAILS when a
 # row that passed there (silent on both sides, or >= 90 dB) no longer does, a line-exact print /
 # host-send trace stops being line-exact, a row that compiled becomes an error, a row is missing,
 # a passing row rises to inf dB over a finite baseline dB (`ROSE`: retake the baseline with the
@@ -484,11 +476,11 @@ pdref_gate () {
 # listed deviation excuses a fall and a LEFT_INF, never a ROSE. $3 replaces the baseline: TESTING
 # ONLY (`ci/run.sh plibpd-gate --baseline FILE`).
 plibpd_gate_run () {  # $1 = pdlang binary, $2 = compat mode, [$3 = baseline, testing only]
-  local bin="$1" mode="$2" base="${3:-$HARNESS/baselines/plibpd-$2.json}" t0 rc
+  local bin="$1" mode="$2" base="${3:-$ROOT/tests/baselines/plibpd-$2.json}" t0 rc
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
   [ -f "$base" ] || fail "plibpd gate ($mode): no baseline at $base"
-  say "plibpd gate ($mode): harness/plibpd.py --mode $mode vs $base (driven OWL library patches vs libpd)"
+  say "plibpd gate ($mode): tests/tools/plibpd.py --mode $mode vs $base (driven OWL library patches vs libpd)"
   python3 "$HARNESS/plibpd.py" --bin "$bin" --mode "$mode" --work "$SCRATCH_DIR/pdlang_plibpd_gate" \
     --json "$SCRATCH_DIR/pdlang_plibpd_gate/plibpd-$mode.full.json" --baseline "$base"
   rc=$?
@@ -519,21 +511,21 @@ plibpd_gate () {
   say "plibpd-gate tier: PASS"
 }
 
-# FascinationMachine vs libpd leg: harness/fmpd.py renders FascinationMachineI..V for 1 s and
-# FascinationMachineII for 4 s in vanilla Pd (libpd, harness/pd_render_driver.c) and pdlang
-# (-fcompat=<mode>), and compares against harness/baselines/fmpd-<mode>.json, with
-# harness/baselines/fmpd-deviations-<mode>.txt when it exists. FAILS when an unlisted row is below
+# FascinationMachine vs libpd leg: tests/tools/fmpd.py renders FascinationMachineI..V for 1 s and
+# FascinationMachineII for 4 s in vanilla Pd (libpd, tests/tools/pd_render_driver.c) and pdlang
+# (-fcompat=<mode>), and compares against tests/baselines/fmpd-<mode>.json, with
+# tests/baselines/fmpd-deviations-<mode>.txt when it exists. FAILS when an unlisted row is below
 # its baseline by more than 0.1 dB (a row >= 90 dB in its baseline that stays >= 90 dB is held,
 # reported MOVED) or below 90 dB, a listed row is below 80 dB, a row is an error, a baseline
 # row is missing or a row is not in the baseline, or the runner errors (rc 2, e.g. no
 # FascinationMachine corpus: PDLANG_FM_SRC). $3 replaces the baseline and $4 the deviations file:
 # TESTING ONLY (`ci/run.sh fmpd-gate --baseline FILE --deviations FILE`).
 fmpd_gate_run () {  # $1 = pdlang binary, $2 = compat mode, [$3 = baseline, $4 = deviations file; testing only]
-  local bin="$1" mode="$2" base="${3:-$HARNESS/baselines/fmpd-$2.json}" dev="${4:-}" t0 rc
+  local bin="$1" mode="$2" base="${3:-$ROOT/tests/baselines/fmpd-$2.json}" dev="${4:-}" t0 rc
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
   [ -f "$base" ] || fail "fmpd gate ($mode): no baseline at $base"
-  say "fmpd gate ($mode): harness/fmpd.py --mode $mode vs $base (FascinationMachine I-V vs libpd)"
+  say "fmpd gate ($mode): tests/tools/fmpd.py --mode $mode vs $base (FascinationMachine I-V vs libpd)"
   python3 "$HARNESS/fmpd.py" --bin "$bin" --mode "$mode" --work "$SCRATCH_DIR/pdlang_fmpd_gate" \
     --json "$SCRATCH_DIR/pdlang_fmpd_gate/fmpd-$mode.full.json" --baseline "$base" ${dev:+--deviations "$dev"}
   rc=$?
@@ -562,12 +554,12 @@ fmpd_gate () {
   BIN="$CARGO_TARGET_DIR/debug/pdlang"
   [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
   for mode in $PDREF_GATE_MODES; do
-    fmpd_gate_run "$BIN" "$mode" "${base:-$HARNESS/baselines/fmpd-$mode.json}" "$dev"
+    fmpd_gate_run "$BIN" "$mode" "${base:-$ROOT/tests/baselines/fmpd-$mode.json}" "$dev"
   done
   say "fmpd-gate tier: PASS"
 }
 
-# plibpd tier: REPORT-ONLY, cargo build + harness/plibpd.py [args] (default --mode libpd, the gated
+# plibpd tier: REPORT-ONLY, cargo build + tests/tools/plibpd.py [args] (default --mode libpd, the gated
 # library patches; `--rows FILE`, `--json FILE`, `--baseline FILE` as in its docstring). Exits non-zero
 # only on a runner error, or with --baseline on a gate failure.
 plibpd () {
@@ -580,9 +572,9 @@ plibpd () {
   BIN="$CARGO_TARGET_DIR/debug/pdlang"
   [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
   cd "$ROOT" || fail "no repo root"
-  say "plibpd self-test (harness/test_plibpd.py)"
-  python3 "$HARNESS/test_plibpd.py" || fail "harness/test_plibpd.py failed"
-  say "plibpd: harness/plibpd.py (driven OWL library patches, vanilla Pd vs pdlang)"
+  say "plibpd self-test (tests/tools/test_plibpd.py)"
+  python3 "$HARNESS/test_plibpd.py" || fail "tests/tools/test_plibpd.py failed"
+  say "plibpd: tests/tools/plibpd.py (driven OWL library patches, vanilla Pd vs pdlang)"
   python3 "$HARNESS/plibpd.py" --bin "$BIN" --work "$SCRATCH_DIR/pdlang_plibpd" "$@"
   rc=$?
   echo "plibpd tier wall time: $(( $(date +%s) - t0 )) s"
@@ -598,8 +590,8 @@ pdcheck () {
   BIN="$CARGO_TARGET_DIR/debug/pdlang"  # a later `--bin X` in the args checks X instead (argparse: last wins)
   [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
   cd "$ROOT" || fail "no repo root"
-  say "pdcheck self-test (harness/test_pdcheck.py)"
-  python3 "$HARNESS/test_pdcheck.py" || fail "harness/test_pdcheck.py failed"
+  say "pdcheck self-test (tests/tools/test_pdcheck.py)"
+  python3 "$HARNESS/test_pdcheck.py" || fail "tests/tools/test_pdcheck.py failed"
   pdcheck_run "$BIN" "$@"
   say "pdcheck tier: PASS"
 }
@@ -689,7 +681,7 @@ tests () {
 #      it is the same after a merge commit). The tree is computed from the files themselves, in a scratch git dir, so
 #      an uncommitted change counts and the checkout's own .git (outside the mount for a worktree) is not read.
 #   2. `make -C <repo> check PDLANG=<this tree> BIN=<its debug pdlang> O=<scratch>`: the repo's provenance, its
-#      descriptors regenerated through harness/ext_descgen.py --manifest and equal byte for byte to the committed ones,
+#      descriptors regenerated through tests/tools/ext_descgen.py --manifest and equal byte for byte to the committed ones,
 #      its classes created in libpd with their descriptors' lets, each descriptor read by BIN (check-parse: a one-box
 #      patch of its class compiled with --ext-path=<repo>/descriptors, failing on an `[ext-descriptor]` refusal), and
 #      its library built for native, wasm32 and arm (externals/build.sh --classes).
@@ -817,7 +809,7 @@ ext_lib () {
   echo "$l-ext: PASS (the $l repo at the pinned tree $got: make check; its classes fit the arm runtime's symbol, symbol-character and chain-word caps; every row of its tests/suite family (tests/pd, tests/signal, tests/lib) in libpd and pdlang mode with --ext-path, exact vs libpd running its C but where its deviations.tsv says, its tests/lib patches also linked with their classes and the runtime alone, native == wasm32 bit for bit and for thumbv7em; $cls without --ext-path an unknown class)"
 }
 
-# fm tier: REPORT-ONLY, NOT in `full`. harness/fm_report.py on the
+# fm tier: REPORT-ONLY, NOT in `full`. tests/tools/fm_report.py on the
 # FascinationMachine corpus (mounted read-only by ci/container.sh, PDLANG_FM_SRC): one line per top-level patch --
 # hvcc's result, then pdlang's first refusal or (once it compiles for native + wasm + ARM) its parity result.
 # Exits 0 whatever the per-patch result; non-zero only on a runner error.
@@ -831,7 +823,7 @@ fm () {
   BIN="$CARGO_TARGET_DIR/debug/pdlang"
   [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
   cd "$ROOT" || fail "no repo root"
-  say "fm: harness/fm_report.py (FascinationMachine I..V, report-only)"
+  say "fm: tests/tools/fm_report.py (FascinationMachine I..V, report-only)"
   python3 "$HARNESS/fm_report.py" --pdlang "$BIN" --scratch "$SCRATCH_DIR/pdlang_fm" "$@"
   rc=$?
   echo "fm wall time: $(( $(date +%s) - t0 )) s"
@@ -839,7 +831,7 @@ fm () {
   say "fm tier: done (report-only)"
 }
 
-# fm gate leg: in `full`, harness/fm_report.py on every FascinationMachine patch that matches hvcc
+# fm gate leg: in `full`, tests/tools/fm_report.py on every FascinationMachine patch that matches hvcc
 # (FM_GATE_PATCHES: I-V), each with its own parameter events (FM_GATE_ROWS: `<patch>:<events dir>`;
 # fm_report.py takes one --events-dir, so each patch runs in its own call, rc = the first failure):
 # hvcc native + emcc vs pdlang native + wasm (aN / aW inf or >= 90 dB, trace + descriptor MATCH, ARM
@@ -848,14 +840,14 @@ fm () {
 # param_vectors.hvcc_seeds.
 FM_GATE_PATCHES=(FascinationMachineI.pd FascinationMachineII.pd FascinationMachineIII.pd FascinationMachineIV.pd
                  FascinationMachineV.pd)
-FM_GATE_ROWS=("FascinationMachineI.pd:$HARNESS/testdata/fm10" "FascinationMachineII.pd:$HARNESS/testdata/fm12"
-              "FascinationMachineIII.pd:$HARNESS/testdata/fm6" "FascinationMachineIV.pd:$HARNESS/testdata/fm9"
-              "FascinationMachineV.pd:$HARNESS/testdata/fm8")
+FM_GATE_ROWS=("FascinationMachineI.pd:$ROOT/tests/fixtures/fm" "FascinationMachineII.pd:$ROOT/tests/fixtures/fm"
+              "FascinationMachineIII.pd:$ROOT/tests/fixtures/fm" "FascinationMachineIV.pd:$ROOT/tests/fixtures/fm"
+              "FascinationMachineV.pd:$ROOT/tests/fixtures/fm")
 fm_gate_run () {
   local bin="$1" t0 rc=0 r g ev
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  say "fm gate: harness/fm_report.py --gate ${FM_GATE_PATCHES[*]} (FascinationMachine patches that match hvcc; the rest report-only)"
+  say "fm gate: tests/tools/fm_report.py --gate ${FM_GATE_PATCHES[*]} (FascinationMachine patches that match hvcc; the rest report-only)"
   for r in "${FM_GATE_ROWS[@]}"; do
     g="${r%%:*}"; ev="${r#*:}"
     python3 "$HARNESS/fm_report.py" --pdlang "$bin" --scratch "$SCRATCH_DIR/pdlang_fm_gate" \
@@ -868,10 +860,10 @@ fm_gate_run () {
   echo "fm gate: PASS (${FM_GATE_PATCHES[*]}: PARITY MATCH native + wasm vs hvcc native + emcc)"
 }
 
-# pdref tier: REPORT-ONLY (`full` gates it per mode: pdref_gate_run). harness/pdref.py: vanilla Pd
-# (libpd, the image's /opt/libpd) vs hvcc vs pdlang, native, per row of harness/corpus.txt (default; pass
-# `--rows FILE` to replace it, e.g. harness/pdref-rows.txt). pd is rendered --n-pd times (default 2, separate
-# processes) for its intra-pd SNR; hvcc is one build. Prints per-row SNRs, then the band summary.
+# pdref tier: REPORT-ONLY (`full` gates it per mode: pdref_gate_run). tests/tools/pdref.py: vanilla Pd
+# (libpd, the image's /opt/libpd) vs hvcc vs pdlang, native, per row of tests/corpus/corpus.txt (default; pass
+# `--rows FILE` to replace it). pd is rendered --n-pd times (default 2, separate processes) for its intra-pd SNR; hvcc is
+# one build. Prints per-row SNRs, then the band summary.
 # Exits 0 whatever the per-row result; non-zero only on a runner error (crash, missing libpd).
 pdref () {
   local t0 rc
@@ -883,9 +875,9 @@ pdref () {
   BIN="$CARGO_TARGET_DIR/debug/pdlang"
   [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
   cd "$ROOT" || fail "no repo root"
-  say "pdref self-test (harness/test_pdref.py)"
-  python3 "$HARNESS/test_pdref.py" || fail "harness/test_pdref.py failed"
-  say "pdref: harness/pdref.py (vanilla Pd vs hvcc vs pdlang, report-only)"
+  say "pdref self-test (tests/tools/test_pdref.py)"
+  python3 "$HARNESS/test_pdref.py" || fail "tests/tools/test_pdref.py failed"
+  say "pdref: tests/tools/pdref.py (vanilla Pd vs hvcc vs pdlang, report-only)"
   # no --bin: pdref.py defaults to $CARGO_TARGET_DIR/debug/pdlang, the binary built above
   python3 "$HARNESS/pdref.py" --out "$SCRATCH_DIR/pdlang_pdref" "$@"
   rc=$?
@@ -894,7 +886,7 @@ pdref () {
   say "pdref tier: done (report-only)"
 }
 
-# plib tier: REPORT-ONLY, NOT in `full`. harness/plib/plib_report.py on the
+# plib tier: REPORT-ONLY, NOT in `full`. tests/tools/plib/plib_report.py on the
 # OWL patch library (mounted read-only by ci/container.sh, PDLANG_PLIB_SRC): one line per patch with a source file --
 # hvcc's verdict, pdlang's (MATCH / MATCH-SILENT / REFUSED + first diagnostic / MISMATCH / LIMIT) and whether hvcc's
 # render under the generated events is silent; then the tallies, the refusal breakdown and ACID_Groovebox's line.
@@ -909,9 +901,9 @@ plib () {
   BIN="$CARGO_TARGET_DIR/debug/pdlang"
   [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
   cd "$ROOT" || fail "no repo root"
-  say "plib self-test (harness/test_plib.py: main-file rule, events, seed mapping, refusal causes)"
-  python3 "$HARNESS/test_plib.py" || fail "harness/test_plib.py failed"
-  say "plib: harness/plib/plib_report.py (OWL patch library, report-only)"
+  say "plib self-test (tests/tools/test_plib.py: main-file rule, events, seed mapping, refusal causes)"
+  python3 "$HARNESS/test_plib.py" || fail "tests/tools/test_plib.py failed"
+  say "plib: tests/tools/plib/plib_report.py (OWL patch library, report-only)"
   python3 "$HARNESS/plib/plib_report.py" --pdlang "$BIN" --scratch "$SCRATCH_DIR/pdlang_plib" "$@"
   rc=$?
   echo "plib wall time: $(( $(date +%s) - t0 )) s"
@@ -919,8 +911,8 @@ plib () {
   say "plib tier: done (report-only)"
 }
 
-# plib gate leg: harness/plib/plib_report.py --gate runs the OWL library patches listed in
-# harness/plib/gate-patches.txt (those that match hvcc) and FAILS when one no longer keeps its pinned
+# plib gate leg: tests/tools/plib/plib_report.py --gate runs the OWL library patches listed in
+# tests/tools/plib/gate-patches.txt (those that match hvcc) and FAILS when one no longer keeps its pinned
 # MATCH / MATCH-SILENT verdict. A host without the library fails (like fm-gate without the
 # FascinationMachine corpus): plib_report.py exits 2 naming PDLANG_PLIB_SRC. Extra args go to
 # plib_report.py (`--gate FILE`, `--gate-all`, `--jobs N`).
@@ -928,14 +920,14 @@ plib_gate_run () {
   local bin="$1" t0 rc; shift
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  say "plib gate self-test (harness/test_plib.py: gate-list parsing + verdict check, event generator, seeds, causes)"
-  python3 "$HARNESS/test_plib.py" || fail "harness/test_plib.py failed"
-  say "plib gate: harness/plib/plib_report.py --gate (OWL library patches that match hvcc; the rest report-only via ci/run.sh plib)"
+  say "plib gate self-test (tests/tools/test_plib.py: gate-list parsing + verdict check, event generator, seeds, causes)"
+  python3 "$HARNESS/test_plib.py" || fail "tests/tools/test_plib.py failed"
+  say "plib gate: tests/tools/plib/plib_report.py --gate (OWL library patches that match hvcc; the rest report-only via ci/run.sh plib)"
   python3 "$HARNESS/plib/plib_report.py" --pdlang "$bin" --scratch "$SCRATCH_DIR/pdlang_plib_gate" --gate "$@"
   rc=$?
   echo "plib gate wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "plib gate: a gated OWL library patch no longer matches hvcc (rc=1) or a runner error (rc=2) (rc=$rc)"
-  echo "plib gate: PASS (every patch of harness/plib/gate-patches.txt keeps its MATCH / MATCH-SILENT verdict vs hvcc)"
+  echo "plib gate: PASS (every patch of tests/tools/plib/gate-patches.txt keeps its MATCH / MATCH-SILENT verdict vs hvcc)"
 }
 
 plib_gate () {
@@ -960,10 +952,10 @@ fm_gate () {
   say "fm-gate tier: PASS"
 }
 
-# midi gate leg of `full`: harness/midi_vectors.py --midi-out --gate, hvcc's tests/test_midi.py and
+# midi gate leg of `full`: tests/tools/midi_vectors.py --midi-out --gate, hvcc's tests/test_midi.py and
 # tests/test_midi_out.py vectors (every method hvcc's own tests run: its @SkipTest test_midiin / test_midiout
 # are not passes there either, docs/HVCC-SCOPE.md) driven by host MIDI input (the committed event list
-# harness/midi_test_events.txt): pdlang native + wasm32 vs the golden and hvcc's build (native + emcc), and the
+# crates/pdlang-codegen/testdata/midiin/midi_test_events.txt): pdlang native + wasm32 vs the golden and hvcc's build (native + emcc), and the
 # thumbv7em link. hvcc's side comes from the reference store's midi route (`midi-ref`), so a verify run
 # (PDLANG_REFCACHE=verify) rebuilds and checks every midi entry. FAILS unless every row is PASS (--gate: an
 # ORACLE-BLOCKED row, hvcc's build or its stored reference disagreeing with the golden, fails too) or on a
@@ -973,7 +965,7 @@ midi_gate_run () {
   local bin="$1" t0 rc
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  say "midi gate: harness/midi_vectors.py --midi-out --gate (hvcc's test_midi.py + test_midi_out.py vectors vs hvcc's build)"
+  say "midi gate: tests/tools/midi_vectors.py --midi-out --gate (hvcc's test_midi.py + test_midi_out.py vectors vs hvcc's build)"
   python3 "$HARNESS/midi_vectors.py" --pdlang "$bin" --midi-out --gate --scratch "$SCRATCH_DIR/pdlang_midi_gate"
   rc=$?
   echo "midi gate wall time: $(( $(date +%s) - t0 )) s"
@@ -989,8 +981,8 @@ midi_gate () {
 }
 
 # inexact: REPORT-ONLY (`full` runs inexact_gate_run below): the tolerance leg of the inexact build flags
-# (docs/DESIGN-inexact.md section 4, harness/inexact/leg.py). cargo build, the OWL map
-# (harness/inexact/build_owl_hostmath.sh from $PDLANG_OWLPROG_SRC, into $SCRATCH_DIR/pdlang_inexact/owlmap), then
+# (docs/DESIGN-inexact.md section 4, tests/tools/inexact/leg.py). cargo build, the OWL map
+# (tests/tools/inexact/build_owl_hostmath.sh from $PDLANG_OWLPROG_SRC, into $SCRATCH_DIR/pdlang_inexact/owlmap), then
 # each row rendered with the inexact spec (default pdlang+fmath=host; the candidate linked with the map) and the
 # default spec of its mode, judged by tolerance.py against the row's patch-level limit (library and FM rows; the
 # inexact probes are compliance-suite rows, tests/cases/inexact.mk). Args go to leg.py (--spec SPEC, --rows FILE
@@ -1000,12 +992,12 @@ inexact_map () {  # build the OWL map into $SCRATCH_DIR/pdlang_inexact/owlmap; r
   local map="$SCRATCH_DIR/pdlang_inexact/owlmap"
   mkdir -p "$map"
   [ -n "${PDLANG_OWLPROG_SRC:-}" ] && [ -d "$PDLANG_OWLPROG_SRC" ] || return 1
-  say "inexact: the OWL -fmath=host map (harness/inexact/build_owl_hostmath.sh, $PDLANG_OWLPROG_SRC)"
+  say "inexact: the OWL -fmath=host map (tests/tools/inexact/build_owl_hostmath.sh, $PDLANG_OWLPROG_SRC)"
   sh "$HARNESS/inexact/build_owl_hostmath.sh" "$map" > "$map/build.log" 2>&1 \
     || { tail -n 20 "$map/build.log"; fail "inexact: build_owl_hostmath.sh failed ($map/build.log)"; }
 }
 
-# inexact gate, a leg of `full`: the tolerance leg (harness/inexact/leg.py --gate) on the specs of
+# inexact gate, a leg of `full`: the tolerance leg (tests/tools/inexact/leg.py --gate) on the specs of
 # leg.py's GATED_SPECS (pdlang, libpd and hvcc +fmath=host; pdlang and libpd +fprecision=single, with and without
 # +fmath=host), each library and FM row against its patch-level limit (a row without one that is not REPORT_ONLY is
 # NO-LIMIT; the inexact probes are the tests leg's rows, tests/cases/inexact.mk). FAILS on a row FAIL / ERROR / LIBM-LEFT / NO-LIMIT or a runner error.
@@ -1048,7 +1040,7 @@ inexact_gate_run () {
     say "inexact gate: PDLANG_OWLPROG_SRC is not mounted, so there is no OWL map: skipping the -fmath=host specs ($skip_specs); running the rest ($run_specs)"
   fi
   for spec in $run_specs; do
-    say "inexact gate ($spec): harness/inexact/leg.py --gate"
+    say "inexact gate ($spec): tests/tools/inexact/leg.py --gate"
     if [ "$have_map" -eq 1 ]; then
       python3 "$HARNESS/inexact/leg.py" --bin "$bin" --hostmath "$SCRATCH_DIR/pdlang_inexact/owlmap/libowl_hostmath.a" \
         --work "$SCRATCH_DIR/pdlang_inexact_gate" --spec "$spec" --gate
@@ -1082,7 +1074,7 @@ inexact () {
   cd "$ROOT" || fail "no repo root"
   inexact_map || say "inexact: note: PDLANG_OWLPROG_SRC is not mounted, so there is no OWL map: an fmath=host spec stops"
   local map="$SCRATCH_DIR/pdlang_inexact/owlmap"
-  say "inexact: harness/inexact/leg.py (report-only unless --gate)"
+  say "inexact: tests/tools/inexact/leg.py (report-only unless --gate)"
   python3 "$HARNESS/inexact/leg.py" --bin "$BIN" --hostmath "$map/libowl_hostmath.a" \
     --work "$SCRATCH_DIR/pdlang_inexact" "$@"
   rc=$?
@@ -1096,10 +1088,10 @@ inexact () {
 #    examples/host-c built for native, wasm32 (run under wasmtime) and thumbv7em (linked) by the guide's own commands), compares each
 #    `text gate-expect` block with the command's output, and checks that a gate-fail command exits 1 and writes no output file;
 #  * compares the audio the native and the wasm32 host programs wrote, byte for byte, with the harness path on the same patch,
-#    parameter events and block count (pdlang render-emit-ctx[-wasm] + harness/pdlang_param_shim.c), plus the print trace, and
+#    parameter events and block count (pdlang render-emit-ctx[-wasm] + tests/tools/pdlang_param_shim.c), plus the print trace, and
 #    requires a render with other parameter values to differ (so the comparison cannot pass vacuously);
-#  * runs `harness/gen_objects.py --check` (docs/OBJECTS.md equals the page generated from docs/STATUS.md) and checks that a stale copy fails.
-# Regenerate the page after editing docs/STATUS.md: python3 harness/gen_objects.py > docs/OBJECTS.md
+#  * runs `tests/tools/gen_objects.py --check` (docs/OBJECTS.md equals the page generated from docs/STATUS.md) and checks that a stale copy fails.
+# Regenerate the page after editing docs/STATUS.md: python3 tests/tools/gen_objects.py > docs/OBJECTS.md
 example_run () {
   local bin="$1" t0 rc
   t0=$(date +%s)
@@ -1128,10 +1120,10 @@ example () {
 # verifier and lint pass (`opt -passes=verify,lint`) over every module of the compliance suite, tests/tools/irlint.sh
 # on a release pdlang: each row patch in each mode its rows run, with the suite's receive rule and --ext-path, at -O2
 # for the host, and the hvcc-golden patches in hvcc mode for wasm32 and thumbv7em too. FAILS on a verifier error or a
-# lint report harness/testdata/irlint/known.txt (when present) does not list; a refused patch is counted, never a
+# lint report tests/fixtures/irlint/known.txt (when present) does not list; a refused patch is counted, never a
 # failure. Extra args go to irlint.sh (--rows FILE, --jobs N).
 irlint () {
-  local t0 rc k="$HARNESS/testdata/irlint/known.txt"
+  local t0 rc k="$ROOT/tests/fixtures/irlint/known.txt"
   t0=$(date +%s)
   versions
   cd "$SRC" || fail "cannot cd to $SRC"
@@ -1148,32 +1140,6 @@ irlint () {
   [ $rc -eq 0 ] || fail "irlint: a module fails the verifier or has a lint report (irlint.sh rc=$rc; LINT / VERIFY lines above)"
   echo "irlint: PASS"
   say "irlint tier: PASS (every suite module passes the IR verifier with no unlisted lint report)"
-}
-
-# stacks tier, REPORT-ONLY, NOT a leg of `full`: harness/stack_report.py on a release pdlang: every patch of
-# harness/plib/gate-patches.txt in hvcc, libpd and pdlang mode, built for thumbv7em as OwlProgram's pdlang.mk does,
-# its bitcode through `llc -stack-size-section` (Cortex-M4, and Cortex-M7 columns): each `pdlang_process` frame, the
-# deepest static call chain from pdlang_process / pdlang_init / pdlang_send, both objects' `.text`. No verdict and no
-# baseline: exits non-zero only when the tool itself fails or the library is not mounted. Extra args go to
-# stack_report.py (--only SEO, --modes M,..., --jobs N).
-stacks () {
-  local t0 rc
-  t0=$(date +%s)
-  versions
-  [ -n "${PDLANG_PLIB_SRC:-}" ] && [ -d "$PDLANG_PLIB_SRC" ] || fail "stacks: the OWL patch library is not mounted (set PDLANG_PLIB_SRC)"
-  cd "$SRC" || fail "cannot cd to $SRC"
-  say "cargo build --release"
-  cargo build --release || fail "cargo build --release failed"
-  BIN="$CARGO_TARGET_DIR/release/pdlang"
-  [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
-  cd "$ROOT" || fail "no repo root"
-  say "stacks: harness/stack_report.py (thumbv7em frames and call chains of the gated OWL library patches, report-only)"
-  python3 "$HARNESS/stack_report.py" --pdlang "$BIN" --work "$SCRATCH_DIR/pdlang_stacks" --jobs "$(sweep_quick_jobs)" \
-    --m7 --markdown "$SCRATCH_DIR/pdlang_stacks/stacks.md" --json "$SCRATCH_DIR/pdlang_stacks/stacks.json" "$@"
-  rc=$?
-  echo "stacks wall time: $(( $(date +%s) - t0 )) s"
-  [ $rc -eq 0 ] || fail "stacks: stack_report.py failed (rc=$rc; its FAIL line above)"
-  say "stacks tier: done (report-only; table in $SCRATCH_DIR/pdlang_stacks/stacks.md)"
 }
 
 # sanitize tier, REPORT-ONLY, NOT a leg of `full`: tests/tools/sanitize.sh on a release pdlang: (a) the externals
@@ -1274,7 +1240,6 @@ for ln in open(sys.argv[1]):
 case "${1:-}" in
   quick) quick ;;
   irlint) shift; irlint "$@" ;;
-  stacks) shift; stacks "$@" ;;
   sanitize) shift; sanitize "$@" ;;
   unitcov) shift; unitcov "$@" ;;
   fm-gate) fm_gate ;;
@@ -1297,5 +1262,5 @@ case "${1:-}" in
   else-ext) ext_lib else PDLANG_ELSE_SRC ci/else.pin ;;
   inexact) shift; inexact "$@" ;;
   inexact-gate) shift; inexact_gate "$@" ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|midi-gate|example|sweep [sweep.py args]|tests|cyclone-ext|else-ext|inexact [--spec SPEC] [--rows FILE] [leg.py args]|inexact-gate|irlint [--rows FILE] [--jobs N]|stacks [--only SEO]... [--modes M,...] [--jobs N]|sanitize [--rows FILE] [--jobs N] [--no-c] [--no-rows]|unitcov [--suite-lcov FILE] [--keep]}" >&2; exit 2 ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|midi-gate|example|sweep [sweep.py args]|tests|cyclone-ext|else-ext|inexact [--spec SPEC] [--rows FILE] [leg.py args]|inexact-gate|irlint [--rows FILE] [--jobs N]|sanitize [--rows FILE] [--jobs N] [--no-c] [--no-rows]|unitcov [--suite-lcov FILE] [--keep]}" >&2; exit 2 ;;
 esac

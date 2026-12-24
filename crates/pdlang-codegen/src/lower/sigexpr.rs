@@ -2100,7 +2100,7 @@ pub(super) fn resolve_pd_fexpr(
     };
     Ok(Signal::Fexpr(
         key,
-        src.index.untyped(),
+        src.index,
         slot,
         outlet,
         Box::new(b),

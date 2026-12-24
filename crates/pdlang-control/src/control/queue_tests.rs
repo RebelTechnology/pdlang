@@ -22,10 +22,10 @@ fn hv() -> String {
 fn read(p: &str) -> String {
     std::fs::read_to_string(p).unwrap_or_else(|e| panic!("{}: {}", p, e))
 }
-/// A file of a `harness/testdata/` entry.
+/// A file of a `crates/pdlang-control/testdata/` entry.
 fn ev(p: &str) -> String {
     format!(
-        "{}/harness/testdata/{}",
+        "{}/crates/pdlang-control/testdata/{}",
         concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
         p
     )
@@ -79,7 +79,7 @@ fn fmt_g(v: f32) -> String {
     }
 }
 
-/// The shim's text (harness/pdlang_print_shim.c) of the reference run.
+/// The shim's text (tests/tools/pdlang_print_shim.c) of the reference run.
 fn lines(q: &QueuePlan, sr: f64, samples: u64) -> Vec<String> {
     q.run(sr, samples).iter().map(|e| fmt_line(e, sr)).collect()
 }
@@ -93,7 +93,7 @@ fn lines_flat(q: &QueuePlan, sr: f64, samples: u64) -> Vec<String> {
         .collect()
 }
 
-/// The probes of harness/testdata/fm10/probes: their hand-written goldens (= hvcc native + emcc, phase A)
+/// The probes of crates/pdlang-control/testdata/fm10/probes: their hand-written goldens (= hvcc native + emcc, phase A)
 /// from the SHARED program and from the flat one; each probe's receiver is reached from two places, so the plan
 /// has at least one outlined body.
 #[test]

@@ -1,0 +1,8 @@
+#N canvas 0 0 600 500 10;
+#X obj 10 40 osc~ 300;
+#X obj 10 70 delwrite~ \$0-d 50;
+#X obj 10 100 delread~ \$0-d 7;
+#X obj 10 130 dac~;
+#X connect 0 0 1 0;
+#X connect 2 0 3 0;
+#X connect 2 0 3 1;

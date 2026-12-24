@@ -1,6 +1,7 @@
 //! A C external unit at a value of its `letshapes` row (docs/DESIGN-externals.md 2.11): the fixture `pfxshape~`
-//! (`harness/testdata/extpath/fixtures/pfxshape~.desc`, shaped as ELSE's `xfade~`) has the box's signal lets in
-//! [`unit_class_at`] while [`unit_class`] keeps its lines', and an edge out of an outlet past the lines' is resolved.
+//! (`crates/pdlang-control/testdata/extpath/fixtures/pfxshape~.desc`, shaped as ELSE's `xfade~`) has the box's signal
+//! lets in [`unit_class_at`] while [`unit_class`] keeps its lines', and an edge out of an outlet past the
+//! lines' is resolved.
 use super::super::*;
 use super::{unit_class, unit_class_at, UnitBody};
 use pdlang_control::control::ExtClass;
@@ -11,7 +12,7 @@ use pdlang_front::pdparse::CompatMode;
 /// The fixture descriptors' directory.
 const FIXTURES: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../harness/testdata/extpath/fixtures"
+    "/../pdlang-control/testdata/extpath/fixtures"
 );
 
 /// `osc~ 220` into inlet 0 and inlet `last_in` of `pfxshape~ <arg>`, whose outlets 0 and `last_out` feed `dac~`.

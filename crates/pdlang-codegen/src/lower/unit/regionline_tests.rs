@@ -6,7 +6,7 @@
 use super::super::super::*;
 use inkwell::targets::{InitializationConfig, Target};
 use inkwell::OptimizationLevel;
-use pdlang_control::control::{pd_line_nticks_at, LineBlock, PdLine};
+use pdlang_control::control::{pd_line_nticks_at, with_host_atoms, HostAtoms, LineBlock, PdLine};
 use pdlang_front::diag::Diag;
 use pdlang_front::ids::InletIdx;
 use pdlang_front::ids::NodeId;
@@ -354,13 +354,14 @@ fn the_kept_refusals_of_tabread4_and_line_tilde_name_their_cause() {
             mode,
             e
         );
-        // the same at the root: the reader's own text
+        // the same at the root: the reader's own text, in a build that spreads no list of the host's over the inlets
         let t = format!(
             "#N canvas 0 0 450 300 12;\n{}#X obj 10 70 tabread4~ t;\n#X obj 10 130 dac~;\n#X obj 100 10 r x;\n\
              #X connect 2 0 3 0;\n#X connect 4 0 2 0;\n",
             TABLES
         );
-        let e = lower(&t, mode).expect_err("refused");
+        let e = with_host_atoms(HostAtoms::Float, || lower(&t, mode)).expect_err("refused");
+        lower(&t, mode).unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
         assert!(
             e.text().contains("a message reaches its inlet 0 from node 4 (a `set` or a float into it is not lowered)"),
             "{:?}: {}",

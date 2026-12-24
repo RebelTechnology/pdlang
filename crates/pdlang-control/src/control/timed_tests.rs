@@ -422,7 +422,7 @@ fn full_delay_drops_in_hvcc_and_keeps_in_pd() {
     };
     let h = tplan_in(&r04, CompatMode::Hvcc);
     assert_eq!(vals(&h), ramp(8, &|_| 240));
-    assert_eq!(h.capped, vec![(11, "pipe".to_string())]);
+    assert_eq!(h.capped, vec![(NodeId::new(11), "pipe".to_string())]);
     let w = h.capped_warnings();
     assert_eq!(w.len(), 1);
     assert_eq!(w[0].name, crate::control::warn::DELAY_POOL_CAP);

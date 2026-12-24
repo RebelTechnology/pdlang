@@ -15,7 +15,7 @@ for the compatibility modes.
 
 ## 1. Exact or tolerance, per build
 
-A build is named by its spec, `mode[+flag...]` as `harness/irdiff_mode.sh --modes` writes it (`pdlang`,
+A build is named by its spec, `mode[+flag...]` as `tests/tools/irdiff_mode.sh --modes` writes it (`pdlang`,
 `libpd+fprecision=single`, `pdlang+fmath=host`, `hvcc+fmath=host`). The rule:
 
 - A spec is **inexact** when it carries `fmath=host`, or `fprecision=single` in a pd mode. Every other spec is
@@ -26,14 +26,14 @@ A build is named by its spec, `mode[+flag...]` as `harness/irdiff_mode.sh --mode
   sweep): SNR clusters at >= 90 dB, line-exact traces, `docs/DESIGN-compat.md`'s deviations. The default build
   never takes the tolerance path, and an exact gate never reads a tolerance limit.
 - An inexact spec runs only the tolerance leg (section 4): its render is compared with the default build of the
-  same mode at the same commit (the inexact flags dropped) by `harness/inexact/tolerance.py`, against the limits of
+  same mode at the same commit (the inexact flags dropped) by `tests/tools/inexact/tolerance.py`, against the limits of
   the kernels the row uses. Its traces (print, host sends) must still be line-exact where they carry no maths
   result, and its control timing is the default build's: neither flag changes when anything happens (section 5.2).
 
 The leg derives the kind from the spec, never from a list of rows: `inexact(spec) = "fmath=host" in flags or
 ("fprecision=single" in flags and mode in {libpd, pdlang})`, one function the leg's runner and its self-test share.
 
-## 2. The tolerance comparison: `harness/inexact/tolerance.py`
+## 2. The tolerance comparison: `tests/tools/inexact/tolerance.py`
 
 Per output channel of the candidate against the reference render (pdref's render format), it reports the oracle's SER
 (`sweep.snr_x`), the largest absolute error, the largest relative error over the samples above a floor (default
@@ -58,12 +58,12 @@ Magnitude spectrum (`mag_min_db`, `tolerance.mag_report`): per window of 4096 sa
 renders' BH7 magnitude spectra, `10 log10(max(sum R^2, P) / sum (R - C)^2)` with P 1e-6 of the reference's loudest
 window's `sum R^2` (a near-silent window is judged against the render's level); the measure is the worst window.
 The phase is dropped, so a small frequency error, which drifts an oscillator's phase over the render, keeps it
-constant where the sample-wise SER falls window after window (`harness/test_inexact.py`: a tone 0.3 cents sharp
+constant where the sample-wise SER falls window after window (`tests/tools/test_inexact.py`: a tone 0.3 cents sharp
 has a per-window SER of 25, 17, 13, 10 dB and a magnitude SER of 43 dB in each window), while the error still moves
 it, linearly (30 times the frequency error: 29.5 dB lower; an amplitude error of 1e-3: 60 dB). Partials closer than
 BH7's main lobe (8 bins) interfere by their phase difference, so a patch of beating partials holds a lower value.
 
-Verdict: `--limits harness/inexact/limits.tsv --kernel NAME...` (the loosest limit of each measure over the
+Verdict: `--limits tests/tools/inexact/limits.tsv --kernel NAME...` (the loosest limit of each measure over the
 named kernels) gives PASS when every checked measure holds on every channel; a cents limit on a channel with no
 tonal window is reported unchecked, never passed. A pitch error moves the sample-wise measures without bound (one
 cent over 8192 samples at 440 Hz is a 16 dB SER), so a pitch kernel is bounded by cents and relative error, never
@@ -76,12 +76,12 @@ windows), phase 3e-8 degrees, band difference 0.00 dB.
 
 ## 3. Kernel accuracy and the limits
 
-`harness/inexact/kernel_err.c` (built by `build_owl_hostmath.sh`) evaluates, for each object measured on the pedal
+`tests/tools/inexact/kernel_err.c` (built by `build_owl_hostmath.sh`) evaluates, for each object measured on the pedal
 on the pedal, Pd 0.56-5's formula (`src/d_math.c`, `src/x_vexp_fun.c` at f009fd8d) at 2^22 inputs of its domain
 against Pd's double expression unrounded ("libm double"):
 
 - `pd`: Pd's own output, the double rounded to binary32: the floor of any binary32 output.
-- `owl-firmware` / `owl-fallback`: pdlang mode with `-fmath=host` and the OWL map (`harness/inexact/owl_hostmath.c`)
+- `owl-firmware` / `owl-fallback`: pdlang mode with `-fmath=host` and the OWL map (`tests/tools/inexact/owl_hostmath.c`)
   on the firmware-size tables (pow 2^11 = 2048, log 2^14 = 16384 entries, what the pedal's firmware supplies) and on
   OwlProgram's committed fallback tables (pow 64, log 256). The imports follow pdlang mode's widths: mtof~ /
   dbtorms~ the binary64 `exp`, ftom~ / rmstodb~ the binary64 `log`, `expr~ pow()` the binary64 `pow`, exp~ the
@@ -114,7 +114,7 @@ and pow with a libm log; which one the pedal measurement saw is not known. The `
 `-fprecision=single` cost: at most 7.3e-4 cents and a relative 1e-6 on these objects; on exp~ and pow the float
 function's worst error equals that of Pd's double rounded to binary32, and sin's is 3.3e-8 against 3.0e-8.
 
-The limits (`harness/inexact/limits.tsv`, kernels `host:<object>` and `single:<object>`) are about twice each
+The limits (`tests/tools/inexact/limits.tsv`, kernels `host:<object>` and `single:<object>`) are about twice each
 measured worst error, rounded up: e.g. `host:mtof~` 0.6 cents and relative 4e-4 (measured 0.303 / 1.75e-4, margin
 1.98x / 2.3x), `host:ftom~` 1.1e-3 MIDI (0.0534 cents = 5.3e-4: 2.06x), `single:mtof~` 0.0015 cents (7.3e-4: 2.04x).
 The margin covers what the kernel sweep does not: the device's `-ffast-math` contraction in OwlProgram's kernels
@@ -132,8 +132,8 @@ an OWL build of an hvcc patch calls libm's `atan2f`, and so does the map. exp2 a
 
 ## 4. The tolerance leg
 
-`ci/run.sh inexact [--spec SPEC] [--rows FILE]` (`harness/inexact/leg.py`, report-only; self-test
-`harness/inexact/test_leg.py` in `quick`), and `full`'s leg `inexact-gate` (`leg.py --gate` on `pdlang+fmath=host`,
+`ci/run.sh inexact [--spec SPEC] [--rows FILE]` (`tests/tools/inexact/leg.py`, report-only; self-test
+`tests/tools/inexact/test_leg.py` in `quick`), and `full`'s leg `inexact-gate` (`leg.py --gate` on `pdlang+fmath=host`,
 `libpd+fmath=host`, `hvcc+fmath=host`, `pdlang+fprecision=single`, `libpd+fprecision=single`,
 `pdlang+fprecision=single+fmath=host` and `libpd+fprecision=single+fmath=host`, leg.py's `GATED_SPECS`; section
 4.3). It builds the OWL map (`build_owl_hostmath.sh` from
@@ -141,13 +141,13 @@ an OWL build of an hvcc patch calls libm's `atan2f`, and so does the map. exp2 a
 which takes the `-f` flags; the `render-emit-*` commands do not): the candidate under SPEC (default
 `pdlang+fmath=host`) and the reference under the default spec of the same mode (the inexact flags dropped, any
 other flag kept). With `fmath=host` the candidate is linked with `libowl_hostmath.a` ahead of libm, so its imports
-are OwlProgram's kernels on the firmware-size tables. Both objects are linked with `harness/pdlang_param_shim.c`
+are OwlProgram's kernels on the firmware-size tables. Both objects are linked with `tests/tools/pdlang_param_shim.c`
 (the ctx ABI) and run on the same event script twice: the audio run, judged by `tolerance.py` per channel, and the
 print / host-send trace run, compared line by line and reported (`trace N/N exact` or the first differing line):
 a trace line that carries a maths result may move, any other must not. A spec's flags are its driver options
 without the dash for the inexact flags (`fmath=host` is `-fmath=host`; the leading `f` is optional, `math=host`
 names the same flag) and `-f<flag>` for any other (`fast-math` is `-ffast-math`); `irdiff_mode.sh --modes` reads a
-spec the same way (`harness/test_irdiff_mode.sh` checks both on the same specs). An exact spec is refused (exit 2);
+spec the same way (`tests/tools/test_irdiff_mode.sh` checks both on the same specs). An exact spec is refused (exit 2);
 a spec whose flag the driver refuses is reported `UNSUPPORTED` row by row with the driver's error. Verdicts: PASS,
 FAIL, UNSET (no patch-level limit), REFUSED (the mode's default build refuses the patch), UNSUPPORTED, LIBM-LEFT
 (`fmath=host`: a transcendental libm call left
@@ -167,7 +167,7 @@ section 4.3, the third a diagnosis (section 4.4). They link a generated C file a
 ### 4.1 Rows
 
 - Probes: compliance-suite rows under every gated spec, not the leg's (`tests/patches/inexact/`,
-  `tests/cases/inexact.mk`; written by `harness/mkprobe.py`), each object fed by `phasor~` (the requested shape), two
+  `tests/cases/inexact.mk`; written by `tests/tools/mkprobe.py`), each object fed by `phasor~` (the requested shape), two
   channels each, checked against the kernel's `host:` limits (`single:` under `fprecision=single`, both when a spec
   has both flags). `pinx_mtof`: a slow sweep MIDI 48..72 through mtof~ into osc~, held to cents only (the tone's
   phase drifts by its pitch error, so a sample-wise bound on it would grow without limit), and mtof~ over MIDI
@@ -182,7 +182,7 @@ section 4.3, the third a diagnosis (section 4.4). They link a generated C file a
   gate runs those specs, each judged by `tests/checks/tol` against the row's default build with these limits written
   in the row file (`tests/README.md` "Inexact builds"). The leg runs the rows below; `--rows FILE` replaces them with
   library or FM rows of its own (row, kind `plib` or `fm`, patch), each judged by its patch-level limit.
-- The OWL library: the plibpd gate rows (`harness/plib/gate-patches.txt`) whose candidate object has an undefined
+- The OWL library: the plibpd gate rows (`tests/tools/plib/gate-patches.txt`) whose candidate object has an undefined
   `pdlang_*` symbol other than the host hooks (`nm -u`; under a spec without `fmath=host`, a transcendental libm
   call), with plibpd's driven events and audio input. The selection
   is by the object, never a list: a value the static schedule computes at compile time (exact, in Rust) is no
@@ -222,7 +222,7 @@ row's audio error (SER -1.6 dB) already shows. The run's logs are not kept in th
 
 ### 4.3 Patch-level limits
 
-`harness/testdata/inexact/patch-limits.tsv`, one line per `<spec>/<row>` (`limits.tsv`'s format), for the three
+`tests/fixtures/inexact/patch-limits.tsv`, one line per `<spec>/<row>` (`limits.tsv`'s format), for the three
 `-fmath=host` specs (the `-fprecision=single` specs' at the end of this section), from `leg.py --write-patch-limits` on an earlier tree (propose(): twice each measured error, so SER
 and `mag_min_db` less 6.02 dB rounded down, 200 dB for identical renders; the loud bands' difference and the cents
 over tonal windows doubled, two digits up). pdlang and libpd `+fmath=host` are equal row for row; their SER,
@@ -274,7 +274,7 @@ with `--libm exp` the right channel renders identically. The left channel's wors
 fallback tables 4.91 / 6.13 dB and 10.4 dB, x10 10.3 / 15.5 dB and 3.53 dB; hvcc mode 5.07 / 2.58 and 10.6 / 15.5
 dB). The single-only specs' line (SER 49, magnitude SER 76) holds the binary32 change (56.5 / 82.6 dB measured).
 
-Fascination_II and TralfamadorianDelay (gate rows of `harness/plib/gate-patches.txt`) have a line in all seven specs,
+Fascination_II and TralfamadorianDelay (gate rows of `tests/tools/plib/gate-patches.txt`) have a line in all seven specs,
 from `leg.py --write-patch-limits` on an earlier tree, by the same rule. Their measures and the negative control
 (worst channel; magnitude SER / loud bands / cents, measured, then fallback tables, then x10):
 
@@ -427,7 +427,7 @@ default's. `irdiff_mode.sh` and the leg read a spec alike (section 4): `pdlang+f
 `pdlang+precision=single` name the same build.
 
 S3's signal half is done: `kernels::pd_acoustic_single_f32` is the six signal objects' Pd formula in binary32
-(`harness/inexact/kernel_err.c`'s `single` case; the JIT equals it bit for bit at every branch edge and on a
+(`tests/tools/inexact/kernel_err.c`'s `single` case; the JIT equals it bit for bit at every branch edge and on a
 dense ramp, `lower/kernels/precision_tests.rs`). `irdiff_mode.sh --modes pdlang,pdlang+precision=single` (default
 rows) differs on 18 rows (36 comparisons, driver and thumbv7em), each holding one of the six objects. The probes
 (`pprec_*`, judged by hand: one per object on two ramps over its domain, and a tone probe judged in cents) pass
@@ -476,7 +476,7 @@ inputs, times, table contents and window order, are the build's), the IR has non
 IR is unchanged by the flag.
 
 The new kernels' worst single errors by `kernel_err.c`'s method (2^22 inputs; a control-rate variant of `kernel_err.c`, not in the tree)
-and their limits (`single:<kernel>` in `harness/inexact/limits.tsv`, about twice each): `line` (|s|, |t| <= 1000,
+and their limits (`single:<kernel>` in `tests/tools/inexact/limits.tsv`, about twice each): `line` (|s|, |t| <= 1000,
 segments of 1 .. 10000 ms) relative 1.57e-4 with tolerance.py's 1e-3 floor, 3.3e-7 of the peak absolute (limits
 3.2e-4, 6.6e-4 at a peak of 1000); `tabread4` (a table within [-1, 1]) 1.6e-7 (3.2e-7); `array sum` (at most 64
 points within [-1, 1]) 3.95e-6 (8e-6); `array quantile` one index, at 9 of 2^22 draws (1); env~ (1024 / 512 and

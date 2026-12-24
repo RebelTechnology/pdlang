@@ -1,0 +1,17 @@
+# Rows of the driven OWL library leg allowed to fall below their baseline in -fcompat=pdlang mode, against
+# tests/baselines/plibpd-pdlang.json. Read by default by `tests/tools/plibpd.py --mode pdlang --baseline ...` when
+# this file exists (so `ci/run.sh full` / `ci/run.sh plibpd-gate` need no flag); `--deviations FILE|none` overrides.
+#
+# One deviation per line:   <row> <deviation-name> <reason...>
+#   <row>             plibpd's row name (`seo`: the patch's folder, the baseline key)
+#   <deviation-name>  the name of the deviation's entry in the pdlang deviation table (docs/DESIGN-compat.md)
+#   <reason>          free text, to the end of the line
+# '#' starts a comment. A listed row that falls is reported as LISTED, not as a failure; a listed row that becomes an
+# error, loses its line-exact trace or is missing still fails.
+#
+# osc-1word may go down to 80 dB vs libpd (decided 2026-11-10); a row listed under it was shown to fall
+# because of osc-1word by a build without it.
+#
+# fma-fuse removed (pdlang mode splits *~ -> +~ as Pd): measured.
+# osc-1word is chosen per osc~ and is Pd's step exactly wherever it is used; FmPerc is inf in pdlang mode (84.58 dB on
+# an earlier tree), as in libpd mode, and its line is gone. Every pdlang row equals libpd mode's.

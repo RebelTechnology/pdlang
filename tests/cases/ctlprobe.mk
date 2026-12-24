@@ -1,7 +1,7 @@
 # pdlang's own hvcc-mode control probes vs mainline hvcc's own C (the hvcc goldens, golden/hvcc/; tests/README.md):
 # print traces of message ordering, arithmetic, lists, timed objects (`delay`, `pipe`, `timer`, `metro`, control
 # `line`), tables, GUI value objects, host-less receives, signal-to-control objects and `$`-arguments. Each patch is a
-# verbatim copy of a probe under harness/testdata/ that other gates and unit tests still read, or moved here when none
+# verbatim copy of a probe that other gates and unit tests still read, or moved here when none
 # did; the abstractions a probe loads keep their names (the patches name them). Every row's trace is line-exact and
 # its audio exact, each also on wasm32 and thumbv7em (the derived rows). Each probe had a hand-written trace beside it
 # covering its first 1024 frames (2 to 11 x 1024 for the `list store` sends, snapshots and symbol-stopped timers that

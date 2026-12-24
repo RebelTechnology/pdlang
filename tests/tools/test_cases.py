@@ -9,8 +9,15 @@ deviations.tsv line naming it, passes it with one, holds a line naming a derived
 and fails an EXT_LIB_WASM32_TOL limit `tol` does not take; an EXT_LIB_REFUSED patch's `-extlib-thumbv7em` row is a
 `refused` row with the argument's text, its other derived rows kept, and validate.py fails it without its
 deviations.tsv line and fails a value with no text, an unknown target or `native`; an EXT_LIB_WASM32_STACK value
-past the default stack passes, one no larger fails. Run: python3 tests/tools/test_cases.py (exit 0 iff every case passes)."""
+past the default stack passes, one no larger fails. A SOURCE patch (a file outside the repository) is linked with its
+folder's other files, its links and stamps rewritten only when they change; with its variable unset, or its file not
+there, its rows are listed as missing and each of their checks is a FAIL naming the variable; validate.py passes it
+either way and fails a value of another form or a copy of the file in the tree. A libpd golden may carry `-sr<N>` and
+`-f<N>`: derived.mk gives the patch's renders the same values, and validate.py fails another qualifier, a default or
+misordered one, goldens of one patch that disagree, and one of a patch another oracle also renders.
+Run: python3 tests/tools/test_cases.py (exit 0 iff every case passes)."""
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -116,22 +123,160 @@ VALIDATE_REFUSED_CASES = [
      DEV_LINE, "EXT_LIB_WASM32_STACK.pg := 65536: not a stack in bytes"),
 ]
 PG_PD = "#N canvas 0 0 450 300 12;\n#X obj 20 20 osc~ 440;\n#X obj 20 60 dac~;\n#X connect 0 0 1 0;\n"
+# A suite of a patch in the tree (pg) and one outside it (ps, the file Outside.pd): (name, the SOURCE value, the files
+# added to the tree, the error or None). Each runs with the variable unset and with it set to a folder that holds the
+# file: the form is judged alike, so a checkout without the folder validates.
+SOURCE_ROWS = """\
+pg-libpd pg-pdlang: golden/libpd/pg.out
+\texact $@ $^
+ps-libpd ps-pdlang: golden/libpd/ps.out
+\texact $@ $^
+\ttrace $@ $^
+"""
+SOURCE_VALUE = "PDLANG_FM_SRC/Outside.pd"
+SOURCE_FORM = "not <variable>/<file.pd>"
+COPY = "a copy in the tree of a patch read outside the repository"
+VALIDATE_SOURCE_CASES = [
+    ("a SOURCE patch passes", SOURCE_VALUE, {}, None),
+    ("a SOURCE patch's .events file has no .pd beside it", SOURCE_VALUE, {"ps.events": "0 float x 1\n"}, None),
+    ("an .events file of no patch still fails", SOURCE_VALUE, {"pz.events": "0 float x 1\n"}, "no patch pz.pd beside it"),
+    ("a SOURCE of an unknown variable", "HOME/Outside.pd", {}, SOURCE_FORM),
+    ("a SOURCE of an absolute path", "/inputs/Outside.pd", {}, SOURCE_FORM),
+    ("a SOURCE of an absolute path in the folder's place", "PDLANG_FM_SRC//inputs/Outside.pd", {}, SOURCE_FORM),
+    ("a SOURCE that leaves its folder", "PDLANG_FM_SRC/../Outside.pd", {}, SOURCE_FORM),
+    ("a SOURCE that leaves its folder from inside", "PDLANG_FM_SRC/a/../../Outside.pd", {}, SOURCE_FORM),
+    ("a SOURCE of no .pd file", "PDLANG_FM_SRC/Outside.txt", {}, SOURCE_FORM),
+    ("a copy of a SOURCE patch under the patch's name", SOURCE_VALUE, {"ps.pd": PG_PD}, "patches/lib/ps.pd: " + COPY),
+    ("a copy of a SOURCE patch under the file's name", SOURCE_VALUE, {"Outside.pd": PG_PD},
+     "patches/lib/Outside.pd: " + COPY),
+]
+# The patch pg with a libpd golden of another rate or length: (name, argument lines, the golden, further rows, the files
+# added to the tree, the error or None).
+QUAL_CASES = [
+    ("a libpd golden at another rate passes", "", "libpd-sr44100", "", {}, None),
+    ("a libpd golden of another length passes", "", "libpd-f144000", "", {}, None),
+    ("a libpd golden of another rate and length passes", "", "libpd-sr44100-f144000", "", {}, None),
+    ("a patch's libpd and hvcc goldens of one rate pass", "", "libpd-sr44100",
+     "pg-hvcc: golden/hvcc-sr44100/pg.out\n\texact $@ $^\n", {}, None),
+    ("a patch's libpd and hvcc goldens of two rates", "", "libpd-sr44100",
+     "pg-hvcc: golden/hvcc/pg.out\n\texact $@ $^\n", {}, "pg: its goldens carry different qualifiers"),
+    ("a libpd golden with host sends", "", "libpd-sends", "", {}, "not golden/libpd[-sr<N>][-f<N>]/<patch>.out"),
+    ("a libpd golden with a descriptor", "", "libpd-f144000-info", "", {},
+     "not golden/libpd[-sr<N>][-f<N>]/<patch>.out"),
+    ("a libpd golden's qualifiers out of order", "", "libpd-f144000-sr44100", "", {},
+     "not golden/libpd[-sr<N>][-f<N>]/<patch>.out"),
+    ("a libpd golden at the default rate", "", "libpd-sr48000", "", {}, "a positive rate other than SR"),
+    ("a libpd golden of the default length", "", "libpd-f48128", "", {}, "a positive length other than FRAMES"),
+    ("a qualified libpd golden of a HOST_SEND patch", "HOST_SEND.pg := out\n", "libpd-f144000", "", {},
+     "a HOST_SEND patch's golden is golden/libpd/pg.out"),
+    ("a qualified libpd golden of a patch with a buffered host-block row", "HOST_BLOCKS.pg := 480\n", "libpd-f144000",
+     "", {"pg.events": "0 float x 1\n"}, "a host-block row against Pd's buffered render"),
+    ("a libpd golden at another rate of an INEXACT patch",
+     "INEXACT.pg := fprecision=single ch0:max_abs=1e-3 ch1:max_abs=1e-3\n", "libpd-sr44100", "", {},
+     "an INEXACT patch's golden has no -sr<N>"),
+]
 
 
-def validate(t, dev, rows=VALIDATE_ROWS):
-    """Runs validate.py on a suite of `rows` under t/v (its own ROOT_DIR and PATCHES_DIR) with deviations.tsv text
-    `dev` -> (exit code, stdout and stderr)."""
-    v = os.path.join(t, "v")
-    os.makedirs(os.path.join(v, "cases"), exist_ok=True)
-    os.makedirs(os.path.join(v, "patches", "lib"), exist_ok=True)
-    for path, text in (("cases/lib.mk", rows), ("patches/lib/pg.pd", PG_PD), ("deviations.tsv", dev)):
-        with open(os.path.join(v, path), "w") as f:
+def write_files(folder, files):
+    for path, text in files.items():
+        os.makedirs(os.path.dirname(os.path.join(folder, path)), exist_ok=True)
+        with open(os.path.join(folder, path), "w") as f:
             f.write(text)
+
+
+def validate(t, dev, rows=VALIDATE_ROWS, files=None, fm_src=None):
+    """Runs validate.py on a suite of `rows` under t/v (its own ROOT_DIR and PATCHES_DIR) with deviations.tsv text
+    `dev` and `files` ({name: text}) beside its patch pg.pd, PDLANG_FM_SRC set to `fm_src` (None: unset) -> (exit
+    code, stdout and stderr)."""
+    v = os.path.join(t, "v")
+    shutil.rmtree(v, ignore_errors=True)
+    write_files(v, {"cases/lib.mk": rows, "patches/lib/pg.pd": PG_PD, "deviations.tsv": dev})
+    write_files(os.path.join(v, "patches", "lib"), files or {})
     env = dict(os.environ, ROOT_DIR=v, PATCHES_DIR=os.path.join(v, "patches"))
+    env.pop("PDLANG_FM_SRC", None)
+    if fm_src:
+        env["PDLANG_FM_SRC"] = fm_src
     p = subprocess.run([sys.executable, os.path.join(HERE, "validate.py"), os.path.join(v, "deviations.tsv"),
                         os.path.join(os.path.dirname(HERE), "checks"), os.path.join(v, "cases", "lib.mk")],
                        capture_output=True, text=True, env=env)
     return p.returncode, p.stdout + p.stderr
+
+
+def source_checks(t, check):
+    """The SOURCE patch ps of t/s: cases.py's links, missing rows and results, with its variable set and unset."""
+    s = os.path.join(t, "s")
+    ext = os.path.join(s, "ext")
+    write_files(s, {"lib.mk": f"SOURCE.ps := {SOURCE_VALUE}\n" + SOURCE_ROWS + "\nps2-hvcc: golden/hvcc/ps2.out\n"
+                    "\texact $@ $^\nSOURCE.ps2 := PDLANG_FM_SRC/Gone.pd\n",
+                    "ext/Outside.pd": PG_PD, "ext/helper.pd": PG_PD})
+    mk = os.path.join(s, "lib.mk")
+    src, stamps = os.path.join(s, "src"), os.path.join(s, "stamps")
+    saved = os.environ.get("PDLANG_FM_SRC")
+
+    def links():
+        rc, out, err = run("--link-sources", src, stamps, mk)
+        return rc, out.split(), err
+
+    def times():
+        return [os.stat(os.path.join(d, f)).st_mtime_ns for d, f in ((src, "ps.links"), (stamps, "ps.args"))]
+    try:
+        os.environ["PDLANG_FM_SRC"] = ext
+        rc, gone, err = links()
+        d = os.path.join(src, "ps")
+        check("SOURCE: the patch is linked under its name, its folder's files under theirs", rc == 0
+              and gone == ["ps2"] and sorted(os.listdir(d)) == ["Outside.pd", "helper.pd", "ps.pd"]
+              and os.path.realpath(os.path.join(d, "ps.pd")) == os.path.realpath(os.path.join(ext, "Outside.pd")),
+              f"rc={rc} missing={gone} err={err!r}")
+        before = times()
+        links()
+        check("SOURCE: a second run rewrites neither the list of links nor the stamp", times() == before)
+        os.unlink(os.path.join(ext, "helper.pd"))
+        links()
+        check("SOURCE: a file gone from the folder loses its link", sorted(os.listdir(d)) == ["Outside.pd", "ps.pd"])
+        rc, out, err = run("--missing-rows", mk)
+        check("SOURCE: the rows of a file its folder lacks are missing, the derived ones too", rc == 0
+              and set(out.split()) == {"ps2-hvcc", "ps2-hvcc-wasm32", "ps2-hvcc-thumbv7em"}, f"rc={rc} out={out!r}")
+        rc, out, err = run("--derived-mk", mk)
+        check("SOURCE: derived.mk names the patch's family and its row file is a prerequisite", rc == 0
+              and "SOURCE_FAMILY.ps := lib" in out.splitlines() and "ARG_PATCHES := ps ps2" in out.splitlines(),
+              f"rc={rc} out={out!r} err={err!r}")
+        del os.environ["PDLANG_FM_SRC"]
+        rc, gone, err = links()
+        check("SOURCE: with the variable unset nothing is linked and the patch is missing", rc == 0
+              and gone == ["ps", "ps2"] and os.listdir(d) == [], f"rc={rc} missing={gone} err={err!r}")
+        rc, out, err = run("--missing-rows", "--match", "ps-*", mk)
+        check("SOURCE: --missing-rows lists the matching rows", rc == 0 and out.split() == ["ps-libpd", "ps-pdlang"],
+              f"rc={rc} out={out!r} err={err!r}")
+        res = os.path.join(s, "results")
+        rc, out, err = run("--missing-results", res, "--match", "ps-pdlang", mk)
+        got = {n: open(os.path.join(res, n)).read() for n in os.listdir(res)} if os.path.isdir(res) else {}
+        check("SOURCE: each check of a missing row is a FAIL naming the variable", rc == 0
+              and sorted(got) == ["ps-pdlang.exact", "ps-pdlang.trace"]
+              and all(x.startswith("FAIL PDLANG_FM_SRC is unset") for x in got.values()), f"rc={rc} got={got!r}")
+    finally:
+        os.environ.pop("PDLANG_FM_SRC", None)
+        if saved is not None:
+            os.environ["PDLANG_FM_SRC"] = saved
+    for name, value, files, want in VALIDATE_SOURCE_CASES:
+        for how, folder in (("unset", None), ("set", ext)):
+            rc, out = validate(t, "", f"SOURCE.ps := {value}\n" + SOURCE_ROWS, files, folder)
+            check(f"validate: {name}{'' if want is None else ' fails'} (variable {how})",
+                  (rc == 0) == (want is None) and (want is None or want in out), f"rc={rc} out={out!r}")
+
+
+def qualifier_checks(t, check):
+    """Libpd goldens at another rate or length: the values derived.mk writes and validate.py's rules."""
+    rows = "pg-libpd pg-pdlang: golden/{}/pg.out\n\texact $@ $^\n"
+    write_files(t, {"cases/qual.mk": rows.format("libpd-sr44100-f144000")})
+    rc, out, err = run("--derived-mk", "cases/qual.mk")
+    want = {"LIBPD_GOLDEN.pg := golden/libpd-sr44100-f144000/pg.out", "SR.pg := 44100", "FRAMES.pg := 144000",
+            "ARG_PATCHES := pg"}
+    check("a qualified libpd golden: derived.mk gives the patch's renders its rate and length",
+          rc == 0 and want <= set(out.splitlines()), f"rc={rc} out={out!r} err={err!r}")
+    for name, args, folder, more, files, want in QUAL_CASES:
+        rc, out = validate(t, "", args + rows.format(folder) + more, files)
+        check("validate: " + name + ("" if want is None else " fails"),
+              (rc == 0) == (want is None) and (want is None or want in out), f"rc={rc} out={out!r}")
 
 
 def main():
@@ -237,6 +382,8 @@ def main():
                 rc, out = validate(t, dev, arg + VALIDATE_ROWS)
                 check("validate: " + name, (rc == 0) == (want is None) and (want is None or want in out),
                       f"rc={rc} out={out!r}")
+            source_checks(t, check)
+            qualifier_checks(t, check)
         finally:
             os.chdir(env_cwd)
     print(f"tests/tools/test_cases.py: {bad} failure(s)")
