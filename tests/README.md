@@ -433,21 +433,40 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
     host", "Host blocks").
   - `INEXACT.<patch> := <spec> ch<N>:<measure>=<value>... [<spec> ...]`: the patch's `-fsingle`, `-fmathowl` and
     `-fsingleowl` rows and their `tol` limits (below, "Inexact builds").
-- Golden qualifiers: an attribute that decides how an hvcc golden renders is part of the golden's path,
-  `golden/<base>[-sr<N>][-f<N>][-sends][-info]/<patch>.out` (`tools/cases.py` `golden_dir`; base `hvcc`, or
-  `hvcc-wasm32` for an emcc golden, which takes its native golden's qualifiers), the qualifiers in that order. The
+  - `SOURCE.<patch> := <variable>/<file.pd>`: the patch is a file outside the repository, `<file.pd>` in the folder
+    the environment variable names (`tools/cases.py` `SOURCE_VARS`: `PDLANG_FM_SRC`, the FascinationMachine checkout,
+    and `PDLANG_PLIB_SRC`, the patch library; `ci/container.sh` mounts both), read where it is and never copied here.
+    `cases/fm.mk` has four: `SOURCE.fm_I := PDLANG_FM_SRC/FascinationMachineI.pd`. The rows are named after
+    `<patch>`, not the file, so one file may be several patches, each with its own golden qualifiers and `.events`
+    file (`fm_I_1s` against Pd without events, `fm_I` against hvcc with them). An `.events` or `.gui` file is the
+    suite's own and is in `patches/<family>/` as any patch's, with no `.pd` beside it. When make starts, `cases.py
+    --link-sources` fills `$BUILD/src/<patch>/` with a link `<patch>.pd` to the file and one to each other entry of
+    its folder, so the abstractions beside it are found; the rows and goldens depend on those files as on
+    `patches/`'s, on the list of links (`$BUILD/src/<patch>.links`) and on the argument's value. With the variable
+    unset, or no such file in its folder, `check` renders none of the patch's rows, derived ones included: each of
+    their checks is a `FAIL` whose text names the variable, the other rows run, and the total line ends the run
+    (`golden`, `golden-key` and `try` of such a row stop with the same text). `make validate` passes whether or not the
+    variable is set. It fails on another variable, a file that is absolute, leaves the folder (`..`) or is no `.pd`,
+    and on a file in `patches/` with the patch's name or the source file's (a copy). `tools/irrows.py` lists the
+    patches of `patches/` only, so an irdiff does not compile a `SOURCE` patch.
+- Golden qualifiers: an attribute that decides how a golden renders is part of the golden's path,
+  `golden/<base>[-sr<N>][-f<N>][-sends][-info]/<patch>.out` (`tools/cases.py` `golden_dir`; base `hvcc`,
+  `hvcc-wasm32` for an emcc golden, which takes its native golden's qualifiers, or `libpd`, which takes `-sr<N>` and
+  `-f<N>` only: `golden/libpd[-sr<N>][-f<N>]/<patch>.out`), the qualifiers in that order. The
   row line naming the golden is the one place it is written: every render of the patch takes the same values, the
-  golden's from its folder name (`rules.mk`'s hvcc golden templates, one per folder) and the rows' from the per-patch
+  golden's from its folder name (`rules.mk`'s golden templates, one per folder) and the rows' from the per-patch
   variables `derived.mk` holds (`SR.<patch>`, `FRAMES.<patch>`, `HOST_SENDS.<patch>`, `PARAM_INFO.<patch>`,
-  `HVCC_GOLDEN.<patch>`; never written by hand). `make validate` fails on a qualifier out of order or on a golden
-  other than an hvcc one, on goldens of one patch with different qualifiers (a qualified patch has no libpd golden),
-  and on `-sr` / `-f` values that are not positive or are the default.
+  `HVCC_GOLDEN.<patch>`, `LIBPD_GOLDEN.<patch>`; never written by hand). `make validate` fails on a qualifier out of
+  order or on a golden of another oracle, on goldens of one patch, libpd's and hvcc's, with different qualifiers, and
+  on `-sr` / `-f` values that are not positive or are the default. It also fails on a qualified libpd golden of a
+  patch whose rows another libpd oracle renders, which takes no qualifier (a `HOST_SEND` patch, a patch with a
+  host-block row against Pd's buffered render), and on a `-sr<N>` one of an `INEXACT` patch (`tol` measures at SR).
   - `-sr<N>`: a patch whose checks need a sample rate other than SR, 48000 (its timing is bound to the rate:
-    `p165k_sr`, a 441-point table written every 7 ms at 44.1 kHz): every render runs at N Hz, FRAMES frames as any
-    patch.
+    `p165k_sr`, a 441-point table written every 7 ms at 44.1 kHz; or its audio at another rate is what the row
+    judges: `fm_III_sr44100`): every render runs at N Hz, FRAMES frames as any patch.
   - `-f<N>`: a patch whose checks need a render longer than FRAMES (a print that comes later: `ctlvec-test-metro`,
-    `-pipe` and `-threshold`, which hvcc's own test runs for 100, 100 and 120 blocks of 1024 frames): every render
-    is N frames long.
+    `-pipe` and `-threshold`, which hvcc's own test runs for 100, 100 and 120 blocks of 1024 frames; a patch that
+    plays slowly: `fm_III_3s`): every render is N frames long.
   - `-sends`: a patch whose host sends its checks judge (MIDI output objects, `noteout` ... `polytouchout`, `midiout`
     and a user `s __hv_<x>out @hv_param`, whose messages leave the patch through the host hook, not a print:
     `cases/hvmidi.mk`, `cases/hvfmidi.mk`). Its hvcc golden's renders set hvcc's send hook and its rows' renders run
@@ -472,10 +491,11 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
   the folder. Each golden rule's recipe computes the golden's key (`tools/goldcache.sh`; the first 16 hex characters
   of a sha256) from its folder name (the qualifiers, the host block), the sha256 of each of its prerequisites (make's
   `$^`, named relative to `tests/`, or a file of a location variable's folder outside it as `patches/<path>`,
-  `cases/<path>` or `root/<path>` ("Running another repository's rows"): the patch, the abstractions it loads, its
-  `.events` file, the oracle's sources,
-  `tools/tap.py` or `tools/gen_sounds.py`, an emcc golden's native golden), the CI image tag `$PDLANG_IMAGE` in place
-  of `libpd.a` (libpd changes only with a new image), one hash of all hvcc's files for an hvcc golden, and SR and
+  `cases/<path>` or `root/<path>` ("Running another repository's rows"), and a `SOURCE` patch's files as
+  `src/<patch>/<file>`, the same in every checkout and wherever the variable's folder is: the patch, the abstractions
+  it loads, its `.events` file, the oracle's sources, `tools/tap.py` or
+  `tools/gen_sounds.py`, an emcc golden's native golden), the CI image tag `$PDLANG_IMAGE` in place of `libpd.a`
+  (libpd changes only with a new image), one hash of all hvcc's files for an hvcc golden, and SR and
   FRAMES. An entry is `<folder>/<key>/`: the golden's files (`.out`, `.trace`, `.info`), read-only, and a `MANIFEST`
   of those inputs. On a hit the run's golden folder gets symbolic links to the entry's files (the cache is mounted at
   its own path in the container, so the links resolve on both sides; a hard link cannot cross the container's bind

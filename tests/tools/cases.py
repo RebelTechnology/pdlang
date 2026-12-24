@@ -81,13 +81,17 @@ or the file's own family (cases/<family>.mk: every patch of the file's rows; a p
   spec (INEXACT_SPECS: `fprecision=single`, the row `<row>-fsingle`; `fmath=host`, `<row>-fmathowl`, linked with
   the OWL map; `fprecision=single+fmath=host`, `<row>-fsingleowl`), in the spec's modes (INEXACT_MODES), judged by
   the `tol` check against the row's own render with the limits that follow the spec, each
-  `ch<N>:<measure>=<value>` (inexact_rows).
+  `ch<N>:<measure>=<value>` (inexact_rows);
+- `SOURCE.<patch> := <variable>/<file.pd>`: the patch is a file outside the repository, `<file.pd>` in the folder the
+  environment variable (SOURCE_VARS) names, never copied into the tree; its rows take their name from `<patch>`, not
+  from the file, so one file may be several patches (sources, link_sources).
 The names derived.mk writes (GENERATED) are never written by hand.
 
 An attribute that decides how an hvcc golden is rendered is part of its path (golden_dir):
 golden/<base>[-sr<N>][-f<N>][-sends][-info]/<patch>.out, base `hvcc` or `hvcc-wasm32`, the qualifiers in that order:
 `-sr<N>` a sample rate N other than SR, `-f<N>` a render of N frames other than FRAMES, `-sends` each host send
-traced, `-info` the host-parameter descriptor written too (a `param-info` check). The row line naming the golden is
+traced, `-info` the host-parameter descriptor written too (a `param-info` check). A libpd golden takes the first two,
+golden/libpd[-sr<N>][-f<N>]/<patch>.out. The row line naming the golden is
 the one place it is written; derived.mk gives the patch's row outputs the same values (make_vars).
 
 derived_rows(rows) -> the rows no row file writes, which the suite derives from the hvcc-golden rows: each `<patch>-hvcc`
@@ -153,7 +157,9 @@ matching(rows, patterns) keeps the rows whose target matches one of the space-se
 Command line (for rules.mk): cases.py --rows|--goldens|--derived-mk|--host-blocks [--match PATTERNS] FILE...: the
 rows' targets (the derived rows' too), the goldens they name, the make text of the derived rows and the patches'
 generated variables (rules.mk includes it), of the matching rows only with --match, or the host blocks the HOST_BLOCKS
-arguments name.
+arguments name. cases.py --link-sources FOLDER STAMPS FILE...: link_sources, then the SOURCE patches whose file is
+missing; --missing-rows [--match PATTERNS] FILE...: the rows of those patches; --missing-results RESULTS
+[--match PATTERNS] FILE...: a FAIL naming the variable for each check of those rows.
 """
 import fnmatch
 import glob
@@ -169,7 +175,10 @@ ARG = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\.(\S+)\s*:=\s*(.*)$")
 ARGS = ("RECEIVE_ALL", "EXT_PATH", "WASM_GOLDEN", "FMATH_HOST", "HOST_BLOCKS", "HOST_ATOMS", "HOST_PENDING",
         "HOST_MAX_ATOMS", "HOST_SEND", "HOST_GUI", "HOST_MIDI", "WERROR", "COMPILE_ONLY", "ARM_CPU", "EXT_LIB",
         "INEXACT", "ORACLE_C", "ORACLE_INC", "ORACLE_SHARED", "ORACLE_ONLY", "HOST_MULT", "HOST_HEAP", "EXT_LIB_TRACE_EXTRA",
-        "EXT_LIB_WASM32_TOL", "EXT_LIB_REFUSED", "EXT_LIB_WASM32_STACK")
+        "EXT_LIB_WASM32_TOL", "EXT_LIB_REFUSED", "EXT_LIB_WASM32_STACK", "SOURCE")
+# The variables a SOURCE argument may name (ci/container.sh mounts each one's folder), and the argument's form.
+SOURCE_VARS = ("PDLANG_FM_SRC", "PDLANG_PLIB_SRC")
+SOURCE_ITEM = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)/([^$\\]+\.pd)$")
 # The arguments whose key may be the row file's own family (every patch of its rows) as well as a patch.
 FAMILY_ARGS = ("RECEIVE_ALL", "HOST_BLOCKS", "WERROR", "COMPILE_ONLY", "ORACLE_INC", "HOST_MULT")
 # The linked-C oracle's golden of an ORACLE_C patch's libpd / pdlang rows.
@@ -181,13 +190,13 @@ GUI_GOLDEN = re.compile(r"^golden/libpd-gui/([^/]+)\.out$")
 # The MIDI oracle's golden of a HOST_MIDI patch's libpd / pdlang rows.
 MIDI_GOLDEN = re.compile(r"^golden/libpd-midi/([^/]+)\.out$")
 # The per-patch variables derived.mk writes (make_vars), taken from the qualifiers of the patch's goldens.
-GENERATED = ("SR", "FRAMES", "HOST_SENDS", "PARAM_INFO", "HVCC_GOLDEN")
+GENERATED = ("SR", "FRAMES", "HOST_SENDS", "PARAM_INFO", "HVCC_GOLDEN", "LIBPD_GOLDEN", "SOURCE_FAMILY")
 # The check whose patches' builds also write their IR (fma_patches) and whose thumbv7em rows keep it (derived_rows).
 FMA_CHECK = "fma"
 # rules.mk's SR and FRAMES: a golden's -sr<N> / -f<N> qualifier names another value.
 SR, FRAMES = 48000, 48128
-# An hvcc golden's path (golden_dir).
-GOLDEN = re.compile(r"^golden/(hvcc-wasm32|hvcc)((?:-sr([0-9]+))?(?:-f([0-9]+))?(-sends)?(-info)?)/([^/]+)\.out$")
+# An hvcc or libpd golden's path (golden_dir).
+GOLDEN = re.compile(r"^golden/(hvcc-wasm32|hvcc|libpd)((?:-sr([0-9]+))?(?:-f([0-9]+))?(-sends)?(-info)?)/([^/]+)\.out$")
 # The derived rows' suffixes, after the -hvcc of the row they come from.
 WASM32, THUMBV7EM = "-wasm32", "-thumbv7em"
 # The ARM_CPU values (a CPU rules.mk has link flags for) and the suffix each adds to the thumbv7em row's: the
@@ -222,11 +231,11 @@ TOL_LIMIT = re.compile(r"^ch([01]):([a-z_]+)=(\S+)$")
 
 
 def golden_dir(g):
-    """-> (base, qualifiers, sr, frames, sends, info, patch) of an hvcc golden path `g` (GOLDEN: base `hvcc` or
-    `hvcc-wasm32`, qualifiers the rest of the folder's name, sr / frames None when the qualifier is absent, sends /
-    info booleans), or None for any other path."""
+    """-> (base, qualifiers, sr, frames, sends, info, patch) of an hvcc or libpd golden path `g` (GOLDEN: base `hvcc`,
+    `hvcc-wasm32` or `libpd`, qualifiers the rest of the folder's name, sr / frames None when the qualifier is absent,
+    sends / info booleans, never set for libpd), or None for any other path."""
     m = GOLDEN.match(g)
-    if not m:
+    if not m or (m.group(1) == "libpd" and (m.group(5) or m.group(6))):
         return None
     return (m.group(1), m.group(2), int(m.group(3)) if m.group(3) else None,
             int(m.group(4)) if m.group(4) else None, bool(m.group(5)), bool(m.group(6)), m.group(7))
@@ -237,6 +246,13 @@ def hvcc_golden(g, patch):
     None."""
     d = golden_dir(g)
     return d[1] if d and d[0] == "hvcc" and d[6] == patch else None
+
+
+def libpd_golden(g, patch):
+    """-> the qualifiers of `g` when it is `patch`'s libpd golden (golden/libpd[-sr<N>][-f<N>]/<patch>.out), else
+    None."""
+    d = golden_dir(g)
+    return d[1] if d and d[0] == "libpd" and d[6] == patch else None
 
 
 _PARSED = {}
@@ -306,13 +322,14 @@ def arguments(paths):
 def read(paths, derived=False):
     rows, _, errors = _parse(paths)
     if derived:
-        written = list(rows)
-        rows.extend(derived_rows(written, wasm_golden_patches(paths), arm_cpus(paths)))
-        rows.extend(host_block_rows(written, paths))
-        rows.extend(fmath_host_rows(written, paths))
-        rows.extend(ext_lib_rows(written, paths))
-        rows.extend(inexact_rows(written, paths))
+        rows.extend(all_derived(rows, paths))
     return rows, errors
+
+
+def all_derived(rows, paths):
+    """Every row the suite derives from the written `rows`, in read()'s order."""
+    return (derived_rows(rows, wasm_golden_patches(paths), arm_cpus(paths)) + host_block_rows(rows, paths)
+            + fmath_host_rows(rows, paths) + ext_lib_rows(rows, paths) + inexact_rows(rows, paths))
 
 
 def wasm_golden_patches(paths):
@@ -381,6 +398,86 @@ def patch_files(pdir):
     return _PATCH_FILES[pdir]
 
 
+def source_item(value):
+    """-> (variable, file) of a SOURCE value, or None when it is not `<variable>/<file.pd>`: the variable one of
+    SOURCE_VARS, the file a path inside its folder, written the shortest way (no `..`, `.` or double slash)."""
+    m = SOURCE_ITEM.match(value)
+    if not m or m.group(1) not in SOURCE_VARS or m.group(2).startswith(("/", "../")) \
+            or os.path.normpath(m.group(2)) != m.group(2):
+        return None
+    return m.group(1), m.group(2)
+
+
+def sources(paths):
+    """-> {patch: (path, why)} of the SOURCE arguments: the file's path and None, or None and why there is no file
+    (the variable is unset, its folder has no such file, or the value is malformed)."""
+    out = {}
+    for patch, (value, _) in arguments(paths)[0]["SOURCE"].items():
+        item = source_item(value)
+        if item is None:
+            out[patch] = (None, f"SOURCE.{patch} := {value}: not <variable>/<file.pd>, the variable one of "
+                                f"{', '.join(SOURCE_VARS)}")
+            continue
+        var, name = item
+        folder = os.environ.get(var)
+        path = os.path.join(os.path.abspath(folder), name) if folder else ""
+        if not folder:
+            out[patch] = (None, f"{var} is unset: set it to the folder that holds {name}, the patch of {patch}")
+        elif not os.path.isfile(path):
+            out[patch] = (None, f"{var} names a folder without {name}, the patch of {patch}")
+        else:
+            out[patch] = (path, None)
+    return out
+
+
+def _write_changed(path, text):
+    """Write `text` to `path` unless it holds it already: the file's time moves only with its content."""
+    if os.path.isfile(path) and open(path).read() == text:
+        return
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        f.write(text)
+
+
+def link_sources(paths, folder, stamps):
+    """Makes `<folder>/<patch>/` for each SOURCE patch: a link to every entry of its file's folder, so its
+    abstractions are beside it, and `<patch>.pd`, the link to the file itself. `<folder>/<patch>.links` lists the
+    links (or why there are none), and `<stamps>/<patch>.args` holds the argument's value: each is rewritten only
+    when it changes, so what depends on it is made again then and only then. -> the patches whose file is missing."""
+    values = arguments(paths)[0]["SOURCE"]
+    missing = []
+    for patch, (path, why) in sorted(sources(paths).items()):
+        want = {}
+        if path is None:
+            missing.append(patch)
+        else:
+            src = os.path.dirname(path)
+            want = {n: os.path.join(src, n) for n in os.listdir(src) if not n.startswith(".")}
+            want[patch + ".pd"] = path
+        d = os.path.join(folder, patch)
+        have = {n: os.readlink(os.path.join(d, n)) for n in os.listdir(d)} if os.path.isdir(d) else {}
+        os.makedirs(d, exist_ok=True)
+        for n in have:
+            if want.get(n) != have[n]:
+                os.unlink(os.path.join(d, n))
+        for n in want:
+            if have.get(n) != want[n]:
+                os.symlink(want[n], os.path.join(d, n))
+        _write_changed(d + ".links", why + "\n" if why else "".join(f"{n} -> {want[n]}\n" for n in sorted(want)))
+        _write_changed(os.path.join(stamps, patch + ".args"), values[patch][0] + "\n")
+    return missing
+
+
+def missing_rows(paths):
+    """-> [(row, why)] of the rows, derived ones too, of the SOURCE patches whose file is missing (sources)."""
+    why = {p: w for p, (path, w) in sources(paths).items() if path is None}
+    out = []
+    for patch in sorted(why):
+        own = [r for r in _parse(paths)[0] if r[0].rpartition("-")[0] == patch]
+        out += [(r, why[patch]) for r in own + all_derived(own, paths)]
+    return out
+
+
 def root_dir():
     """The folder the arguments' relative paths (EXT_PATH, ORACLE_C, ORACLE_INC, ORACLE_SHARED, ORACLE_ONLY) are
     relative to: ROOT_DIR from the environment (rules.mk exports its location variable), else this repository's root."""
@@ -418,6 +515,7 @@ def host_block_rows(rows, paths):
     if not blocks_of:
         return []
     pdir = patches_dir(paths)
+    outside = sources(paths)
     family = {os.path.splitext(os.path.basename(p))[0]: os.path.abspath(p) for p in paths}
     out = []
     for row, pre, checks in rows:
@@ -430,6 +528,9 @@ def host_block_rows(rows, paths):
             continue
         found = patch_files(pdir).get(patch, [])
         stem = found[0][:-3] if found else ""
+        if patch in outside:
+            stem = os.path.join(pdir, fam, patch)
+            found = [outside[patch][0]] if outside[patch][0] else []
         events = bool(stem) and os.path.isfile(stem + ".events")
         blocks = None
         if patch in blocks_of:
@@ -438,7 +539,7 @@ def host_block_rows(rows, paths):
             blocks = blocks_of[fam][1]
         if not blocks:
             continue
-        adc = bool(stem) and re.search(r"(^|[ ;])adc~[ ;\n]", open(found[0]).read()) is not None
+        adc = bool(found) and re.search(r"(^|[ ;])adc~[ ;\n]", open(found[0]).read()) is not None
         for n in blocks:
             if adc:
                 gold = [f"golden/libpd-hb{n}-in/{patch}.out"]
@@ -577,7 +678,7 @@ def matching(rows, patterns):
 
 
 def qualified(rows):
-    """-> {patch: qualifiers} of each patch with an hvcc golden whose folder carries qualifiers (golden_dir), from the
+    """-> {patch: qualifiers} of each patch with a golden whose folder carries qualifiers (golden_dir), from the
     goldens of `rows` (the first one found; validate.py holds each patch to one set)."""
     out = {}
     for _, pre, checks in rows:
@@ -602,22 +703,27 @@ def make_rules(rows, others=()):
 
 
 def make_vars(rows, paths):
-    """The generated variables of `rows` (all the rows, derived ones too) as make text: for each patch whose hvcc
-    golden is qualified (qualified()), `HVCC_GOLDEN.<patch>` (its native hvcc golden) and the values its rows' renders
+    """The generated variables of `rows` (all the rows, derived ones too) as make text: for each patch whose
+    golden is qualified (qualified()), `HVCC_GOLDEN.<patch>` (its native hvcc golden), `LIBPD_GOLDEN.<patch>` (its
+    libpd golden at the same rate and length, when either is qualified) and the values its rows' renders
     take from the qualifiers, `SR.<patch>`, `FRAMES.<patch>`, `HOST_SENDS.<patch>` and `PARAM_INFO.<patch>` (each only
-    when the qualifier is there); then `ARG_PATCHES`, the patches whose row outputs depend on their row file: those
+    when the qualifier is there); `SOURCE_FAMILY.<patch>`, the family of a SOURCE patch (the row file that names it);
+    then `ARG_PATCHES`, the patches whose row outputs depend on their row file: those
     with an argument (their own, or a FAMILY_ARGS one of their row file's family), a derived host-block row or a
     qualified golden."""
     lines = []
     quals = qualified(rows)
     for patch, (_, q, sr, frames, sends, info, _) in sorted(quals.items()):
         lines.append(f"HVCC_GOLDEN.{patch} := golden/hvcc{q}/{patch}.out")
+        pd_q = (f"-sr{sr}" if sr else "") + (f"-f{frames}" if frames else "")
+        lines += [f"LIBPD_GOLDEN.{patch} := golden/libpd{pd_q}/{patch}.out"] if pd_q else []
         lines += [f"SR.{patch} := {sr}"] if sr else []
         lines += [f"FRAMES.{patch} := {frames}"] if frames else []
         lines += [f"HOST_SENDS.{patch} := 1"] if sends else []
         lines += [f"PARAM_INFO.{patch} := 1"] if info else []
     names = {r.rsplit("-", 1)[0] for r, _, _ in rows if r.rsplit("-", 1)[-1] in ("libpd", "pdlang", "hvcc")}
     args = arguments(paths)[0]
+    lines += [f"SOURCE_FAMILY.{p} := {family_of(w)}" for p, (_, w) in sorted(args["SOURCE"].items())]
     with_args = {k for n in ARGS for k in args[n] if k in names}
     fams = {k for n in FAMILY_ARGS if n != "HOST_BLOCKS" for k, (_, w) in args[n].items() if k == family_of(w)}
     with_args |= {r.rsplit("-", 1)[0] for r, _, checks in rows
@@ -643,13 +749,30 @@ if __name__ == "__main__":
         if not args:
             sys.exit("usage: cases.py --rows-with-check CHECK [--match PATTERNS] cases/*.mk")
         check, args = args[0], args[1:]
+    if sys.argv[1] == "--link-sources":
+        print(" ".join(link_sources(args[2:], args[0], args[1])))
+        sys.exit(0)
+    results = None
+    if sys.argv[1] == "--missing-results":
+        results, args = args[0], args[1:]
     if args[:1] == ["--match"]:
         match, args = args[1], args[2:]
+    if sys.argv[1] in ("--missing-rows", "--missing-results"):
+        gone = {r[0]: (r, why) for r, why in missing_rows(args)}
+        gone = [gone[r[0]] for r in (matching([r for r, _ in gone.values()], match) if match is not None
+                                     else [r for r, _ in gone.values()])]
+        if results is None:
+            print(" ".join(r[0] for r, _ in gone))
+        for (row, _, checks), why in gone if results is not None else []:
+            os.makedirs(results, exist_ok=True)
+            for c, _, _ in checks:
+                with open(os.path.join(results, f"{row}.{c}"), "w") as f:
+                    f.write(f"FAIL {why}\n")
+        sys.exit(0)
     rows, _ = read(args, derived=True)
     written = read(args)[0]
     if sys.argv[1] == "--derived-mk":
-        rows = (derived_rows(written, wasm_golden_patches(args), arm_cpus(args)) + host_block_rows(written, args)
-                + fmath_host_rows(written, args) + ext_lib_rows(written, args) + inexact_rows(written, args))
+        rows = all_derived(written, args)
     if match is not None:
         rows = matching(rows, match)
     if sys.argv[1] == "--host-blocks":
