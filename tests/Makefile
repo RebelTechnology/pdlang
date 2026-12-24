@@ -56,7 +56,9 @@
 # (the shared golden cache's folder: a golden whose inputs an entry was rendered from is linked from it, not rendered;
 # unset: no cache; tests/README.md "Golden cache"), OWL_HOSTMATH (an absolute path to the OWL map libowl_hostmath.a,
 # tests/tools/inexact/build_owl_hostmath.sh, which the -fmathowl / -fsingleowl rows link; unset: those rows fail, naming it,
-# except in coverage-code, which skips them).
+# except in coverage-code, which skips them). The environment variables PDLANG_FM_SRC and PDLANG_PLIB_SRC name the
+# folders of the patches kept outside the repository (the SOURCE arguments, tests/README.md "Arguments"; unset: their
+# rows fail, naming the variable, except in coverage-code, which skips them unless OWL_HOSTMATH is set).
 # ROWS="<pattern> ..." runs `check` and `golden` on the rows whose name (`<patch>-<mode>`) matches one of the
 # space-separated shell patterns (`*`, `?`, `[...]`, or make's `%` for `*`): `make check ROWS='p301*'`,
 # `ROWS='%-hvcc'`, `ROWS='p164a_ramp-hvcc p301*-pdlang'`; their goldens only, and the report counts only them. A
@@ -165,7 +167,12 @@ coverage-code:
 	@ln -sfn $(GOLDEN) $(COV)/run/golden
 	@if [ -n "$(OWL_HOSTMATH)" ]; then echo check > $(COV)/goals; else \
 	    PATCHES_DIR=$(PATCHES_DIR) ROOT_DIR=$(ROOT_DIR) python3 $(TESTS)/tools/cases.py --rows \
-	        $(if $(ROWS),--match '$(ROWS)') $(sort $(wildcard $(CASES_DIR)/*.mk)) | tr ' ' '\n' | grep . > $(COV)/rows; \
+	        $(if $(ROWS),--match '$(ROWS)') $(sort $(wildcard $(CASES_DIR)/*.mk)) | tr ' ' '\n' | grep . > $(COV)/rows.all; \
+	    PATCHES_DIR=$(PATCHES_DIR) ROOT_DIR=$(ROOT_DIR) python3 $(TESTS)/tools/cases.py --missing-rows \
+	        $(if $(ROWS),--match '$(ROWS)') $(sort $(wildcard $(CASES_DIR)/*.mk)) | tr ' ' '\n' > $(COV)/rows.missing; \
+	    sed '/^$$/d' $(COV)/rows.missing | grep -vxFf - $(COV)/rows.all > $(COV)/rows; \
+	    [ ! -s $(COV)/rows.missing ] || [ -z "$$(cat $(COV)/rows.missing)" ] || echo "coverage code: note: the source" \
+	        "folder of $$(grep -c . $(COV)/rows.missing) rows is not set (their SOURCE arguments): they are skipped"; \
 	    grep -Ev -- '$(OWL_ROWS_RE)' $(COV)/rows > $(COV)/goals; \
 	    echo "coverage code: note: OWL_HOSTMATH unset, the $$(grep -Ec -- '$(OWL_ROWS_RE)' $(COV)/rows) -fmathowl /" \
 	        "-fsingleowl rows are skipped (set it to the OWL map libowl_hostmath.a to run them)"; fi

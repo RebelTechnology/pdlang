@@ -25,7 +25,8 @@ folder (tools/cases.py ARGS), hvcc's library abstractions (hvcc's `hvcc/interpre
 refusal (`refused`) is not judged: its patch names an unknown class on purpose.
 
 Command line:
-  absdeps.py --mk FILE...           the make text rules.mk includes: `absdeps.<patch> := $(TESTS)/patches/...` for
+  absdeps.py --mk FILE...           the make text rules.mk includes: `absdeps.<patch> := $(TESTS)/patches/...`
+                                    (`src/<patch>/...` for a SOURCE argument's patch) for
                                     each row's patch (cases/*.mk FILE...) that loads an abstraction, then
                                     `ABS_PATCHES := <patch>...`
   absdeps.py --list PATCH.pd...     each patch's dependencies, one `<patch>: <file>...` line each
@@ -280,7 +281,8 @@ def missing(patch, known, ext_path=None):
 
 
 def row_patches(paths):
-    """The patch file of each row of the row files `paths` (cases/*.mk), found in patches/*/: {patch: path}."""
+    """The patch file of each row of the row files `paths` (cases/*.mk), found in patches/*/ or named by a SOURCE
+    argument (one whose file is missing is left out): {patch: path}."""
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import cases
 
@@ -288,6 +290,7 @@ def row_patches(paths):
     for p in sorted(glob.glob(os.path.join(cases.patches_dir(paths), "*", "*.pd"))):
         files.setdefault(os.path.basename(p)[:-3], p)
     names = {r.rsplit("-", 1)[0] for r, _, _ in cases.read(paths)[0]}
+    files.update((n, p) for n, (p, _) in cases.sources(paths).items() if p)
     return {n: files[n] for n in sorted(names) if n in files}
 
 
@@ -320,12 +323,23 @@ def problems(paths):
 
 
 def make_text(paths):
+    """The text of absdeps.mk. A SOURCE patch's abstractions are named as the build folder links them,
+    `src/<patch>/<file>` (cases.link_sources), so the text holds no path outside the repository; one outside the
+    patch's folder has no link and is left out."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import cases
+
+    outside = cases.sources(paths)
     lines, with_deps = [], []
     for name, path in row_patches(paths).items():
-        d = deps(path)
+        if name in outside:
+            rel = [os.path.relpath(p, os.path.dirname(path)) for p in deps(path)]
+            d = [f"src/{name}/{p}" for p in rel if not p.startswith("..")]
+        else:
+            d = ["$(TESTS)/" + os.path.relpath(p, TESTS) for p in deps(path)]
         if d:
             with_deps.append(name)
-            lines.append(f"absdeps.{name} := {' '.join('$(TESTS)/' + os.path.relpath(p, TESTS) for p in d)}")
+            lines.append(f"absdeps.{name} := {' '.join(d)}")
     lines.append(f"ABS_PATCHES := {' '.join(with_deps)}")
     return "\n".join(lines) + "\n"
 

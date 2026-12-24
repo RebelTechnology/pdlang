@@ -3,7 +3,8 @@
 
 Each file of tests/patches/ belongs in a folder: a row's patch in tests/patches/<family>/, the family being the row file
 tests/cases/<family>.mk that names it (a row target is <patch>-<mode>, also on a row written but not enabled, a line
-`#off<targets>: ...`); each file of its patch's stem with a suffix of MARKERS beside it (its .events and .gui files); a sub-folder
+`#off<targets>: ...`); each file of its patch's stem with a suffix of MARKERS beside it (its .events and .gui files;
+those of a SOURCE argument's patch, which is outside the repository, in its family's folder alone); a sub-folder
 of a family's folder (an abstraction folder its patches name by path, `a/which48` or `declare -path abs`) where it is,
 holding .pd files only, which are not placed; an abstraction in the folder of the one family whose patches load it, or
 in tests/patches/shared/ when several families do, with a symbolic link to it in each of those families' folders (Pd and
@@ -75,6 +76,14 @@ def families():
     return fam_of, errors
 
 
+def source_patches():
+    """The patches of the SOURCE arguments (tools/cases.py): files outside the repository, so that only their .events
+    and .gui files are here."""
+    folder = os.path.join(TESTS, "cases")
+    return set(cases.arguments([os.path.join(folder, mk) for mk in sorted(os.listdir(folder))
+                                if mk.endswith(".mk")])[0]["SOURCE"])
+
+
 def inventory():
     """-> ({name: folder ('' for a flat file)} of the files (not links), [(folder, name, target)] of the links,
     [error]: a name in two folders, a sub-folder's file that is not a .pd)."""
@@ -114,6 +123,7 @@ def atoms(path):
 def placement(fam_of, where):
     """-> ({name: folder}, {shared abstraction: [families]}, [error])."""
     want, errors = {}, []
+    outside = source_patches()
     abstractions, markers = [], []
     for name in where:
         stem, ext = os.path.splitext(name)
@@ -121,6 +131,8 @@ def placement(fam_of, where):
             want[name] = fam_of[stem]
         elif ext == ".pd":
             abstractions.append(name)
+        elif ext in MARKERS and stem in outside and stem in fam_of:
+            want[name] = fam_of[stem]
         elif ext in MARKERS and stem + ".pd" in where:
             markers.append(name)
         else:
