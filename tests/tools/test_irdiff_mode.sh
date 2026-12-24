@@ -527,7 +527,7 @@ mk_all=$(argv_n pmark .); mk_hr=$(argv_n pmark --host-receive-all)
 nm_all=$(argv_n pnomark .); nm_hr=$(argv_n pnomark --host-receive-all)
 check "default-receive: pmark's 4 render emits have no --host-receive-all ($mk_hr of $mk_all)" [ "$mk_all:$mk_hr" = 4:0 ]
 check "default-receive: pnomark's 4 render emits keep --host-receive-all ($nm_hr of $nm_all)" [ "$nm_all:$nm_hr" = 4:4 ]
-# Suite rows: a tree with no corpus and a fabricated test suite (tests/cases/fam.mk, tests/patches/fam/, the real
+# Suite rows: a tree with no probes and a fabricated test suite (tests/cases/fam.mk, tests/patches/fam/, the real
 # tests/tools/irrows.py and cases.py). Its rows: srall (libpd, pdlang; a RECEIVE_ALL argument), srext (libpd, pdlang;
 # an EXT_PATH argument naming desc), srplain (libpd, pdlang; no argument) and srhv (hvcc only, against an hvcc golden);
 # srabs.pd is an abstraction srplain loads, named by no row. Fakes record their argv ($t/sargv.log) and accept all.

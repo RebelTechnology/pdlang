@@ -352,7 +352,9 @@ A unit test's fixtures (the probes, dumps and expected outputs only `cargo test`
 the other reading it through `/../<crate>/testdata/`), never under `tests/`; among them the render-ABI refs
 (`crates/pdlang-codegen/testdata/render-refs/`), the unit tests' forms probes (`crates/*/testdata/forms-probes/`) and
 `extpath`'s descriptors (`crates/pdlang-control/testdata/extpath/`), which `tests/cases/extpath.mk`'s `EXT_PATH` reads
-too. A probe that is an `irdiff_mode.sh` row is found there through `tests/tools/irdiff-sets.txt` or a `probes/` folder.
+too. A probe that is an `irdiff_mode.sh` row is found there through `tests/tools/irdiff-sets.txt` or a `probes/` folder;
+its other rows are the suite's (`tests/tools/irrows.py`, `SOURCE` patches included), compared on the public driver's
+kinds only: the render commands are compared on the probes alone.
 
 ### 7.5 The `jbat` and `jtop` probes
 
