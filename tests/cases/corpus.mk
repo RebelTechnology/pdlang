@@ -1,3 +1,25 @@
+# The signal kernels and the load-time control that drives them, in patches both hvcc and Pd run: small patches that
+# play by themselves (no host events), each with a `-hvcc` row against mainline hvcc's own C (golden/hvcc/, also run
+# on wasm32 and linked for thumbv7em) and `-libpd` / `-pdlang` rows against libpd. They were chosen by kernel and by the
+# ways two kernels meet: one operator or filter at a time (cps_slice0_*, the crates' unit-test patches of the same
+# name), then mixes and cascades of them, feedback, the reader of a delay line or bus before its writer, fan-in at
+# `dac~` with signed zeros and channel arguments, `throw~` / `catch~`, `samphold~`, the `mtof~` and `powtodb~` classes on
+# ramps and on non-finite, denormal and large input, `osc~` with a signal frequency, delay lines inside signal
+# sub-patches, and load-time control (`del`, `line~` retargets, trigger order, prints, control binops) into signal
+# objects. Three are hvcc's own signal tests, verbatim (cps_v_test-delwrite, cps_v_test-vd, cps_verbatim_test-line,
+# tests/PROVENANCE), here at more host blocks and rates than in cases/hvsignal.mk, whose other patches are not repeated.
+# cps_p314* and cps_p316t send a list from `pack` / `list append` straight into a signal object, which hvcc reads as
+# its element 0; the pd modes refuse three of the four (`refused`).
+#
+# hvcc mode is `exact` on every row. The pd modes are too, except (deviations.tsv, each line with its measure): `/~`,
+# exp~ and powtodb~, whose loops in libpd.a are -ffast-math vector code (DIV2, j1_exp, j8, l7), and pdlang mode's
+# binary32 vd~ / delread4~ (vd-float). A `trace-except` row is one where Pd posts to its console and pdlang does not.
+#
+# HOST_BLOCKS: the patches whose pd rows also run at host blocks of 1 or 37 frames. A <patch>_sr<N> is a copy of
+# <patch> with a `-hvcc` row alone, at N Hz (golden/hvcc-sr<N>/). cps_o3_neg_hi (a 30 kHz osc~): hvcc's emcc build parts
+# from its native build (44031 of 96256 samples, at most 3.6e-07), so its wasm32 row is judged against the emcc build
+# (WASM_GOLDEN).
+
 HOST_BLOCKS.cps_v_test-delwrite := 37
 HOST_BLOCKS.cps_p6_feedback := 1
 HOST_BLOCKS.cps_j18_quirk25 := 37
