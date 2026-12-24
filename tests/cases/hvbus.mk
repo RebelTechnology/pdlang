@@ -41,3 +41,12 @@ hvbus-names-hvcc: golden/hvcc/hvbus-names.out
 hvbus-echo-hvcc: golden/hvcc/hvbus-echo.out
 	exact $@ $^
 	trace $@ $^
+
+# A root `r~` of an `s~` inside a signal sub-patch: hvcc orders the two across graphs.
+e71b_sr_root_and_sub-libpd e71b_sr_root_and_sub-pdlang: golden/libpd/e71b_sr_root_and_sub.out
+	exact $@ $^
+	trace $@ $^
+
+e71b_sr_root_and_sub-hvcc: golden/hvcc/e71b_sr_root_and_sub.out
+	exact $@ $^
+	trace $@ $^
