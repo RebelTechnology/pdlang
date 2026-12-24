@@ -1,0 +1,7 @@
+#N canvas 0 0 300 200 10;
+#X obj 119 62 sig~ 2;
+#X obj 119 95 clip~ -0.7 1.1;
+#X obj 119 128 dac~;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 1 0 2 1;
