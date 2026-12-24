@@ -32,6 +32,49 @@ bqsn_t1_timer0_q-pdlang	trace-except	Pd posts "tempo setting needs time unit ...
 osc-sweep-hvcc	snr	hvcc mode's osc~ is hvcc's sine approximation, not Pd's table	docs/HVCC-SCOPE.md (hvcc mode matches hvcc's output)
 osc-sweep-hvcc	level	hvcc mode's osc~ is hvcc's sine approximation, not Pd's table	docs/HVCC-SCOPE.md (hvcc mode matches hvcc's output)
 netreceive-pdlang	refused	netreceive is outside the vanilla compliance scope (network objects)	docs/VANILLA-SCOPE.md
+cps_slice0_TEST_DIV2_PD-libpd	snr	TODO 150.04 dB	TODO
+cps_slice0_TEST_DIV2_PD-pdlang	snr	TODO 150.04 dB	TODO
+cps_slice0_TEST_SR_MULTISEND_PD-libpd	trace-except	TODO m: multiply defined	TODO
+cps_slice0_TEST_SR_MULTISEND_PD-pdlang	trace-except	TODO m: multiply defined	TODO
+cps_j1_exp-libpd	snr	TODO 142.15 dB	TODO
+cps_j1_exp-pdlang	snr	TODO 142.15 dB	TODO
+cps_j8_exp_abs_wrap-libpd	snr	TODO 143.34 dB	TODO
+cps_j8_exp_abs_wrap-pdlang	snr	TODO 143.34 dB	TODO
+cps_v2_frac-pdlang	snr	TODO 161.32 dB	TODO
+cps_v3_mod-pdlang	snr	TODO 164.21 dB	TODO
+cps_v4_zeroneg-pdlang	snr	TODO 219.65 dB	TODO
+cps_v5_mix-pdlang	snr	TODO 161.49 dB	TODO
+cps_v6_fb-pdlang	snr	TODO 157.87 dB	TODO
+cps_v7_lop-pdlang	snr	TODO 169.30 dB	TODO
+cps_v8_first-pdlang	snr	TODO 162.99 dB	TODO
+cps_v9_mulin-pdlang	snr	TODO 163.85 dB	TODO
+cps_v_test-vd-libpd	trace-except	TODO delread4~: name: no such delwrite~	TODO
+cps_v_test-vd-pdlang	trace-except	TODO delread4~: name: no such delwrite~	TODO
+cps_j20_clampboth-pdlang	snr	TODO 175.41 dB	TODO
+cps_j21_modfb-pdlang	snr	TODO 160.85 dB	TODO
+cps_j22_twolines_edge-pdlang	snr	TODO 278.72 dB	TODO
+cps_j23_sweep_filt-pdlang	snr	TODO 148.92 dB	TODO
+cps_j24_vdfirst_mix-pdlang	snr	TODO 161.00 dB	TODO
+cps_tc8-libpd	trace-except	TODO a: multiply defined	TODO
+cps_tc8-pdlang	trace-except	TODO a: multiply defined	TODO
+cps_l7_clamp_zero-libpd	snr	TODO 302.17 dB	TODO
+cps_l7_clamp_zero-pdlang	snr	TODO 302.17 dB	TODO
+cps_herr32_e_edge-libpd	trace-except	TODO audio signal outlet connected to nonsignal inlet	TODO
+cps_herr32_e_edge-pdlang	trace-except	TODO audio signal outlet connected to nonsignal inlet	TODO
+cps_j72c_sig_into_delread_default-libpd	trace-except	TODO audio signal outlet connected to nonsignal inlet	TODO
+cps_j72c_sig_into_delread_default-pdlang	trace-except	TODO audio signal outlet connected to nonsignal inlet	TODO
+cps_p314s_hv_pack_list_sig-libpd	refused	TODO	TODO
+cps_p314s_hv_pack_list_sig-pdlang	refused	TODO	TODO
+cps_p314u_hv_pack_list_mul_right-libpd	refused	TODO	TODO
+cps_p314u_hv_pack_list_mul_right-pdlang	refused	TODO	TODO
+cps_p316t_hv_append_list_sig-libpd	refused	TODO	TODO
+cps_p316t_hv_append_list_sig-pdlang	refused	TODO	TODO
+cps_p325a_tc_recv-pdlang	snr	TODO 162.97 dB	TODO
+cps_p325b_tc_send-pdlang	snr	TODO 162.97 dB	TODO
+cps_p325c_sr_recv-pdlang	snr	TODO 162.97 dB	TODO
+cps_p325d_sr_send-pdlang	snr	TODO 162.97 dB	TODO
+cps_p325f_tc_free-pdlang	snr	TODO 162.98 dB	TODO
+cps_p325h_dollar_sub-pdlang	snr	TODO 165.17 dB	TODO
 ctlvec-test-pack_wrong_args-hvcc	refused	hvcc refuses a `pack s` argument (ERROR_PACK_FLOAT_ARGUMENTS, hvcc's test_pack_wrong_args); hvcc mode refuses it too	docs/HVCC-SCOPE.md
 ctlvec-test-pack_wrong_args-libpd	trace-except	Pd posts "pack: <sym>: bad type" when it creates `[pack a]` and `[pack l]` (a float slot holding 0 each); pdlang builds them so and posts nothing, the print lines match	src/x_connective.c:725-755 at f009fd8d
 ctlvec-test-pack_wrong_args-pdlang	trace-except	Pd posts "pack: <sym>: bad type" when it creates `[pack a]` and `[pack l]` (a float slot holding 0 each); pdlang builds them so and posts nothing, the print lines match	src/x_connective.c:725-755 at f009fd8d

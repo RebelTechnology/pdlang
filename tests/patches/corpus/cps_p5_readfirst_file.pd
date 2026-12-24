@@ -1,0 +1,8 @@
+#N canvas 0 0 300 200 10;
+#X obj 29 79 delread~ rf 10;
+#X obj 29 108 dac~;
+#X obj 29 25 noise~;
+#X obj 29 53 delwrite~ rf 10;
+#X connect 2 0 3 0;
+#X connect 0 0 1 0;
+#X connect 0 0 1 1;

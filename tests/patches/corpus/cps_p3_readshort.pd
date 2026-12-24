@@ -1,0 +1,8 @@
+#N canvas 0 0 300 200 10;
+#X obj 29 25 phasor~ 97.3;
+#X obj 29 108 dac~;
+#X obj 29 53 delwrite~ rs 100;
+#X obj 29 79 delread~ rs 30.7;
+#X connect 0 0 2 0;
+#X connect 3 0 1 0;
+#X connect 0 0 1 1;
