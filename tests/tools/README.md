@@ -1,19 +1,23 @@
-# pdlang parity harness (the SNR-cluster oracle)
+# tests/tools/: the parity harness and the suite's tools
 
-Measures pdlang's parity with **mainline hvcc**: a pdlang render (the "candidate") is scored against N
-seeded hvcc builds of the same patch.
+The compliance suite's own tools (`render.sh`, `cases.py`, `validate.py`, ...) are described in `../README.md`. This
+page is about the parity harness, the SNR-cluster oracle, and the tools beside it. The harness measures pdlang's
+parity with **mainline hvcc**: a pdlang render (the "candidate") is scored against N seeded hvcc builds of the same
+patch.
 
 ## Files
 - `harness.py` — stdlib-only oracle: runs hvcc → C, compiles with gcc/g++,
   renders N seeded builds, computes SNR clusters. No numpy/scipy/tinywav.
 - `render_driver.c` — self-contained renderer driver (writes raw float32; no WAV lib).
-- The other runners, libraries, shims, corpora and self-tests: each is run by a `ci/run.sh` tier, a test or a
-  command of `AGENTS.md` section 5 (`docs/DESIGN-suite-legs.md` section 7 lists them by role). Sub-directories:
-  `baselines/` (the gate legs' baselines, its `README.md`), `forms/` (the vanilla form table), `inexact/` (the
-  inexact leg), `owl/` (the OwlProgram link recipe and the OWL host shim, its `README.md`), `plib/` (the OWL patch
-  library legs, its `README.md`), `testdata/` (what a corpus, leg or self-test reads).
-- Not here: the measuring tools no gate or test runs (the soft-double and loop censuses, the OWL device test kit,
-  hvcc's OWL reference script) are kept in a separate tools collection outside this repository.
+- The other runners, libraries, shims and self-tests: each is run by a `ci/run.sh` tier, a test or a command of
+  `AGENTS.md` section 5 (`docs/DESIGN-suite-legs.md` section 7 lists them by role). Sub-directories: `forms/` (the
+  vanilla form table), `inexact/` (the inexact leg), `owl/` (the OwlProgram link recipe and the OWL host shim, its
+  `README.md`), `plib/` (the OWL patch library legs, its `README.md`).
+- Their inputs are beside this folder: `../corpus/` (the corpus and its probes), `../fixtures/` (what a runner or a
+  self-test reads) and `../baselines/` (the pd-mode legs' baselines, its `README.md`).
+- Not here: the measuring tools no gate or test runs (the soft-double and loop censuses, the refusal lister, the stack
+  report, the OWL device test kit, hvcc's OWL reference script) are kept in a separate tools collection outside this
+  repository.
 
 ## Why not reuse hvcc's own test harness directly?
 Its template `Makefile` hardcodes `clang` (absent as the default CC path we rely
@@ -24,7 +28,7 @@ SNR — no external deps.
 
 ## Run
 ```bash
-cd pdlang/harness
+cd pdlang/tests/tools
 python3 harness.py <patch.pd> --n 4 --sr 48000 --bs 480 --blocks 100
 ```
 Exit 0 iff hvcc is self-consistent (intra-cluster min SNR ≥ 90 dB).
@@ -56,7 +60,7 @@ Pinned, the seeds are identical across builds and test-noise.pd is **inf dB**
 self-consistent. pdlang takes the SAME integers: `pdlang render-emit-mul[-wasm]
 <pd> <o> [ll] --noise-seed s1[,s2..]` (one per `noise~` in FILE order — the order
 hvcc reduces objects and emits `cRandom_init`). pdlang never re-implements
-Python's Mersenne Twister; without `--noise-seed` each `noise~` gets its default seed (`../docs/CLI.md`,
+Python's Mersenne Twister; without `--noise-seed` each `noise~` gets its default seed (`../../docs/CLI.md`,
 `--noise-seed`). With `--hvcc-seed` absent nothing is inserted: the generation script and argv are hvcc's own,
 the path `ci/run.sh full` uses.
 
@@ -88,7 +92,7 @@ connected renders silence on both sides.
 ## Persistent-state ABI shims
 `pdlang render-emit-ctx[-wasm|-arm] <file.pd> <out.o> [out.ll] [--noise-seed ..]`
 emits `pdlang_ctx_size` / `pdlang_init(ctx, sr)` / `pdlang_process(ctx, out, n)`
-for the same graphs as `render-emit-mul` (spec: `../docs/STATE-ABI.md`). Two shims
+for the same graphs as `render-emit-mul` (spec: `../../docs/STATE-ABI.md`). Two shims
 drive it (`pdlang_ctx_shim.c`, `pdlang_ctx_shim_wasm.c`), beside the render shims:
 ```
 gcc -O2 -o ctx_exe pdlang_ctx_shim.c ctx.o -lm        # native, same argv as pdlang_render_shim
@@ -108,7 +112,7 @@ discrimination candidate; it must fail the oracle).
 ## ARM objects: hard-float link
 `render-emit-mul-arm <file.pd>` and `render-emit-ctx-arm <file.pd>`
 emit Cortex-M4F objects (AAPCS-VFP hard-float calling convention, FPv4-SP-D16 only;
-`../docs/STATE-ABI.md` §ARM). Link them with the OWL flags, against the UNMODIFIED
+`../../docs/STATE-ABI.md` §ARM). Link them with the OWL flags, against the UNMODIFIED
 shims:
 ```
 BIN=$HOME/.local/arm-toolchain/xpack-arm-none-eabi-gcc-10.3.1-2.3/bin
@@ -166,9 +170,9 @@ atoms, arrays and the common vanilla classes with Pd 0.56's argument rules, e.g.
 an abstraction is not checked), an `array` box that is not `NAME SIZE [FLAGS]`, or an `#A` line that is empty, comes
 before any box, follows a connection or `canvas` line instead of its box, or follows a box that is not an `obj` or an
 `array`. No other subpatches, no graph of several arrays, no `#X declare` lines. The probe rules of
-`../AGENTS.md` section 6 (a `p<topic>_` name, a static-path probe's idle `[r pin]` and `[*~ 0]` carrier) are the
+`../../AGENTS.md` section 6 (a `p<topic>_` name, a static-path probe's idle `[r pin]` and `[*~ 0]` carrier) are the
 author's: the helper writes only what the spec says. `test_mkprobe.py` (in `quick`) rebuilds six committed probes
-byte for byte (`p195a_get` with its `#A` record, `p157a_load` with its array: suite patches in `../tests/patches/vanobj`) and
+byte for byte (`p195a_get` with its `#A` record, `p157a_load` with its array: suite patches in `../patches/vanobj`) and
 checks every error.
 
 ## The `-march` CPU list: `check_march_cpus.sh`
@@ -181,13 +185,13 @@ runs the check, then plants a missing and an extra name in a copy of the source 
 
 ## Inexact builds: `inexact/` (tolerance, the OWL maths map, kernel accuracy)
 The two inexact build flags (`-fmath=host`, `-fprecision=single`) are judged by tolerance against the default
-build, never bit for bit (`../docs/DESIGN-inexact.md`).
+build, never bit for bit (`../../docs/DESIGN-inexact.md`).
 - `python3 tests/tools/inexact/tolerance.py REF.f32 CAND.f32 [--geom SR:BS:NBLK] [--limits FILE --kernel NAME...]`
   (any host): per channel the oracle's sample-wise SNR (SER), the max absolute and relative error, the pitch error in cents over the tonal
   windows (a bin's phase advance per sample; within 3e-6 cents on float32 tones from 110 Hz to 15 kHz), the
   fundamental's phase, pdref's lag report and spectrum; with `--limits` (`inexact/limits.tsv`, per kernel) a
   verdict, exit 1 on FAIL. Renders are pdref's (`--out DIR` keeps `pd.f32` / `pdlang.f32` per row).
-  `test_inexact.py` (in `quick`) runs it on synthetic renders and the limits fixtures in `testdata/inexact/`.
+  `test_inexact.py` (in `quick`) runs it on synthetic renders and the limits fixtures in `../fixtures/inexact/`.
 - `PDLANG_OWLPROG_SRC=<OwlProgram> ci/container.sh run sh tests/tools/inexact/build_owl_hostmath.sh OUT` builds
   `OUT/libowl_hostmath.a`: the 32 `pdlang_*` imports a `-fmath=host` object calls, mapped as an OWL host maps them
   (`owl_hostmath.c`: OwlProgram's `fast_*` / CMSIS kernels for exp, pow, log, log2, log10, sin, cos; libm for the

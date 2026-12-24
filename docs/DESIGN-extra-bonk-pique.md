@@ -240,7 +240,7 @@ Each step is one change with its files, rows and checks, and passes the checks o
   and `CORE_HDR` holds the class (the header getbytes); its `sources` query prints each `<class>:<source>` item, which
   the suite's and plibpd's search for a class's source (`tests/tools/render.sh`, `tests/tools/plibpd.py`) reads first, as
   the file that defines `bonk_tilde_setup` is the vendored `bonk~.c` the wrapper includes; nothing else searches
-  `externals/src` for a setup (read in `ci/`, `tests/tools/`, `harness/`). `tests/tools/ext_descgen.py` `MANIFEST` holds
+  `externals/src` for a setup (read in `ci/`, `tests/tools/`). `tests/tools/ext_descgen.py` `MANIFEST` holds
   the wrapper with `getbytes-header` and the vectors `-` and `-hop 64`, its library line the vendored file's sha256
   (the manifest's `vendored` key). The generated `externals/descriptors/bonk~.desc` is 4.1's lines but
   `heap_ctor const 22464`: the header getbytes adds 16 bytes to each of the constructor's 15 blocks (22,224 without it,

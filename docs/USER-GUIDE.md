@@ -37,8 +37,10 @@ messages sent to the host) is compared line for line. [STATUS.md](STATUS.md) has
 
 **Which output you get.** Where vanilla Pd and hvcc behave differently (an `osc~` table, a `phasor~` step, when a message
 is delivered), pdlang follows the reference that `-fcompat=` names ([CLI.md](CLI.md)). The default is `-fcompat=pdlang`:
-vanilla Pd 0.56-5's kernels and rules, measured against libpd, with room for faster kernels that stay virtually
-indistinguishable from it (none yet, so today it is `-fcompat=libpd` exactly; [DESIGN-compat.md](DESIGN-compat.md)).
+vanilla Pd 0.56-5's kernels and rules, measured against libpd, except for faster kernels that stay virtually
+indistinguishable from it and a clock that places host messages at their exact sample; each such deviation is listed
+with its measured difference in [DESIGN-compat.md](DESIGN-compat.md) "pdlang-mode deviations". For vanilla Pd's kernels
+and timing with no deviation, add `-fcompat=libpd`.
 **To get hvcc's output** (for example to match an existing OWL or Daisy build), add `-fcompat=hvcc` to the command line;
 the hvcc comparisons above are made in that mode. There is no separate OWL mode: the OWL pedal's build is a mode with
 the device flags ("Compiling for the OWL" below). The commands in this guide use the default.

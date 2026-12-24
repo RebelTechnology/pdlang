@@ -21,10 +21,7 @@ use pdlang_front::ids::OutletIdx;
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 
 /// The fixture descriptors' directory.
-const FIXTURES: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/testdata/extpath/fixtures"
-);
+const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/extpath/fixtures");
 
 /// Register every fixture descriptor (once per process).
 fn load_fixtures() {

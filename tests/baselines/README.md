@@ -1,8 +1,9 @@
 # tests/baselines/: the pd-mode baselines
 
-The pd modes' regression check (gated in `ci/run.sh full`; see "The gate" below) compares a current `tests/tools/pdref.py --json` report against `pdref-pd.json` with
-`tests/tools/pdref_baseline.py` (rows keyed by row name, so the `pd` -> `libpd` rename does not matter): a row
-that was >= 90 dB SNR vs libpd here must stay >= 90 dB, unless the deviations file lists it.
+The pd modes' regression check (gated in `ci/run.sh full`; see "The gate" below) compares a current
+`tests/tools/pdref.py --json` report against `pdref-pd.json` with `tests/tools/pdref_baseline.py` (rows keyed by row
+name, so the `pd` -> `libpd` rename does not matter): a row that was >= 90 dB SNR vs libpd here must stay >= 90 dB,
+unless the deviations file lists it.
 
 `pdref-pd.json` is from an earlier tree, before the
 `-fcompat=pd` -> `-fcompat=libpd` rename. Paths inside the files (`bin`, `rows_file`, pdcheck's `patch`) point at the

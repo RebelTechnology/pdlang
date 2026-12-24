@@ -33,8 +33,9 @@ Everything is measured by the SNR-cluster oracle, never assumed.
 - Parity is measured per target as an SNR cluster (>= 90 dB, seeds pinned). In pdlang mode a deviation from libpd
   also needs spectrum and phase very close (`tests/tools/pdref.py --spectrum`) and its row in `docs/DESIGN-compat.md`.
 - A unit test's fixtures (the probes, dumps and expected outputs only `cargo test` reads) live in its crate's
-  `crates/<crate>/testdata/<topic>/`; `harness/testdata/<topic>/` holds only what a corpus, gate leg, self-test or
-  the `pdref` tier reads (`docs/DESIGN-suite-legs.md` 7.3, 7.4). Evidence (results, logs, measurements) goes outside the project tree (never committed), cited by path.
+  `crates/<crate>/testdata/<topic>/`; `tests/corpus/` holds the corpus legs' row list and probes, `tests/fixtures/<topic>/`
+  what a leg's runner or a tool's self-test reads (`docs/DESIGN-suite-legs.md` 7.3, 7.4). Evidence (results, logs,
+  measurements) goes outside the project tree (never committed), cited by path.
 - A change that moves an object's status edits its row in `docs/STATUS.md` (protocol at its end) and regenerates
   `docs/OBJECTS.md` (`python3 tests/tools/gen_objects.py > docs/OBJECTS.md`) in the same commit; `full` fails if they disagree.
 - Diagnostics are an interface: do not change an existing error text unless the task says so. The driver follows clang conventions.
@@ -43,7 +44,7 @@ Everything is measured by the SNR-cluster oracle, never assumed.
 - Use your own `SCRATCH_DIR` (10km's `gate` sets it; parallel runs in one scratch collide). Builds and logs go there,
   never in the tree.
 - Comments and doc comments describe the current code: no references to the process that produced the code (development iterations, agents' roles and task names, planning ids, planning documents and evidence) and no change history; review rejects a diff that adds them. The quick tier's `ci/commentlint.py` fails on the process references it can tell from the text (its docstring lists them and the files it skips).
-- The same holds for every file outside `ci/` and this file, not only comments: docs, test data notes, help and report strings name no part of the development process (its gates, sessions, roles, planning ids, cycle or issue numbers, evidence paths). Nothing cites a commit hash of this repository (name a build or a measurement in plain words: "an earlier tree", the date) or a path that is gone from the tree; outside commits (Pd, hvcc, a pinned library) are cited by their own hash. The quick tier's `ci/publint.py` fails on what it can tell of this (a commit-like hash that is no listed outside commit or pin, a gone `harness/` path, the process's vocabulary; its docstring has the rules and the reasons of what it skips).
+- The same holds for every file outside `ci/` and this file, not only comments: docs, test data notes, help and report strings name no part of the development process (its gates, sessions, roles, planning ids, cycle or issue numbers, evidence paths). Nothing cites a commit hash of this repository (name a build or a measurement in plain words: "an earlier tree", the date) or a path that is gone from the tree; outside commits (Pd, hvcc, a pinned library) are cited by their own hash. The quick tier's `ci/publint.py` fails on what it can tell of this (a commit-like hash that is no listed outside commit or pin, a gone path under the folders of `tests/`, the process's vocabulary; its docstring has the rules and the reasons of what it skips).
 - No file names a machine's own paths: inputs are named by their variable (`$PDLANG_HVCC_SRC/...`) and mounted under `/inputs` in the container; the quick tier's `ci/hostpathlint.py` fails on a home directory path (`/home/<name>` followed by a slash, a quote, a backquote, whitespace or the line end; its docstring has the rule).
 - `cargo fmt`, clippy with no warnings. Read logs through the gate summaries and `grep`, never `cat` a whole log.
 
@@ -60,13 +61,15 @@ Everything is measured by the SNR-cluster oracle, never assumed.
     the `render-emit-*` / `dev` commands and `main_entry`).
 - `src/` — the root crate `pdlang`: `lib.rs` re-exports the member crates' modules under their old paths (`pdlang::lower`,
   `pdlang::control`, ...), `main.rs` is only the thin `pdlang` binary that forwards to the driver, plus one test module.
-- `harness/` — parity harness against hvcc and libpd (`harness.py`, `sweep.py`, `pdref.py`, `pdcheck.py`), corpora
-  (`corpus*.txt`), models, C shims; `harness/testdata/` holds only the inputs a corpus, gate leg, self-test or the `pdref`
-  tier reads (probes, rows, expected outputs, committed references); a unit test's fixtures are in its crate's
-  `testdata/` (section 3). The measuring tools no gate, test or command here runs (the soft-double and loop censuses,
-  the OWL device test kit, hvcc's OWL reference script) are kept outside this repository (in the loop repo's
-  `pdlang-tools/harness/`); a doc or comment names such a tool in plain words (what it is, what it measured, that it is
-  kept outside this repository), never by a path, and keeps the measurement it gave.
+- `tests/` — the compliance test suite and the end-to-end legs' tools and inputs (`tests/README.md`): the suite's rows
+  `cases/`, `patches/`, `checks/`, `oracle/`; `tools/`, the suite's own tools and the parity harness against hvcc and
+  libpd (`harness.py`, `sweep.py`, `pdref.py`, `pdcheck.py`, ..., C shims); `corpus/` (`corpus.txt` and its probes);
+  `fixtures/` (what a leg's runner or a self-test reads); `baselines/` (the pd-mode legs' baselines). A unit test's
+  fixtures are in its crate's `testdata/` (section 3). The measuring tools no gate, test or command here runs (the
+  soft-double and loop censuses, the refusal lister, the stack report, the OWL device test kit, hvcc's OWL reference
+  script) are kept outside this repository (in the loop repo's `pdlang-tools/`); a doc or comment names such a tool in
+  plain words (what it is, what it measured, that it is kept outside this repository), never by a path, and keeps the
+  measurement it gave.
 - `docs/` — `STATUS.md` (scoreboard), `CLI.md`, `USER-GUIDE.md`, `STATE-ABI.md`, `ARCHITECTURE.md` (the measured architecture,
   the target layering and the ranked refactor steps), `DESIGN-*.md`, `RESEARCH-*.md`, `BENCH.md`,
   `OWL-PROFILING.md` (every OWL pedal measurement and Cortex-M4 estimate), `TOOLCHAIN.md`.
@@ -192,17 +195,18 @@ Tests, probes and evidence:
   a change that does not own them declares its test module from a file it owns (e.g. `crates/pdlang-codegen/src/lower/delay.rs`
   declares the tests in `crates/pdlang-codegen/src/lower/delay/`).
 - A unit test's fixtures go in its crate's `testdata/<topic>/` (a path joined to `env!("CARGO_MANIFEST_DIR")`; a test
-  in another crate reads them through `/../<crate>/testdata/...`), a harness runner's or leg's inputs under
-  `harness/testdata/<topic>/`, run results in the loop's evidence dir (section 3).
+  in another crate reads them through `/../<crate>/testdata/...`), a corpus probe under
+  `tests/corpus/<entry>/`, a leg runner's or a tool self-test's inputs under `tests/fixtures/<topic>/`, run results in
+  the loop's evidence dir (section 3).
 - A new probe that runs from its own `loadbang`, `metro`, `adc~`, ... or from host bangs and floats into its plain
-  receives goes in the compliance test suite, not `harness/testdata/`: its patch in `tests/patches/<family>/` (its host
+  receives goes in the compliance test suite, not `tests/corpus/`: its patch in `tests/patches/<family>/` (its host
   events in `tests/patches/<family>/<patch>.events`), its rows in `tests/cases/<family>.mk`, a check below exact with its
   `tests/deviations.tsv` line (`tests/README.md`).
 - An `-hvcc` suite row's host event goes to an `[r NAME @hv_param]` (or `@hv_event`) receive: the hvcc oracle takes an event
   only for a receive hvcc lists, and an event to any other name fails the golden (exit 3; `tests/oracle/hvcc_render.c`
   `receiver_hash`, `tests/README.md` "hvcc takes a host event by name only ...").
-- A runner under `harness/testdata/` that writes beside itself is not re-run by a later change: call the underlying runner
-  with output in scratch.
+- A runner under a `testdata/` or `tests/fixtures/` folder that writes beside itself is not re-run by a later change:
+  call the underlying runner with output in scratch.
 - Name a probe file with a prefix (`p<topic>_....pd`), never after an object: a probe dir is an abstraction search path
   (`pow.pd` shadows `pow` for every other probe).
 - A hand-written `.pd` writes a box's dollar argument as Pd saves it, `\$1` (`#X msg 20 20 foo \$1 7;`): Pd reads the

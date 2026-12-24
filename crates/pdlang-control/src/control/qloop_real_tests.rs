@@ -20,10 +20,7 @@ use super::hvcc_test::load_patch_file;
 use super::*;
 use pdlang_front::diag::Diag;
 
-const DIR: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/testdata/polycount/probes"
-);
+const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/polycount/probes");
 
 const SR: f64 = 48000.0;
 

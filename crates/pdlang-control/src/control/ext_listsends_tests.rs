@@ -7,10 +7,7 @@
 use super::*;
 
 /// The fixture descriptors' directory.
-const FIXTURES: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/testdata/extpath/fixtures"
-);
+const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/extpath/fixtures");
 
 /// The measured calls of `unmerge` and `delace`.
 const CALLS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/listsends/calls.txt");

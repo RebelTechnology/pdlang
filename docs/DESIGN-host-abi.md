@@ -409,7 +409,7 @@ bang, index out of range (0), a `$0` receive in two instances. The historical co
 and probes that only mention the old names in comments or quotes stay as they
 are (they record what was measured then). Probably two steps: H2a the compiler and header, H2b the shims, examples and
 the harness's Python drivers (`tests/tools/midi_vectors.py`, the bench scripts' `bench_pd.py`, `test_plib.py`, the soft-double census,
-`harness/forms/*`).
+the forms probe runners).
 
 H2 is split into two steps. **H2a (built)** is additive: every module that exports `pdlang_send_message` also exports
 `pdlang_send(ctx, receiver, delay_ms, atoms, n)` by descriptor index (floats, and a bang as `n == 0` only where

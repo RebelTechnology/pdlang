@@ -10,10 +10,10 @@ tables of S (docs/VANILLA-SCOPE.md); an alias counts as its target. A cell is on
 inlet, read from Pd's source D (class_addmethod / class_addfloat / ... and CLASS_MAINSIGNALIN on every class
 the object's name creates, A_CANT methods left out), or one further inlet (the inventory's inlet count). Pd
 names a two-word object's class by both words (`class_new(gensym("list append")`), so a box is the object
-`<atom0> <atom1>` when the in-scope objects hold that name (`list append 1`, `text get t`), else `<atom0>`. The object `pd` has no cells: its name's
-class is m_glob.c's receiver of Pd's own messages (`dsp`, `quit`, `menunew`, ...), which no patch box is, and a
-`[pd ...]` box's inlets are its sub-patch's `inlet` boxes, objects with cells of their own. A row covers a cell when
-its patch has a connection into that inlet that delivers that method: from a message box, its first atom (a number
+`<atom0> <atom1>` when the in-scope objects hold that name (`list append 1`, `text get t`), else `<atom0>`. The
+object `pd` has no cells: its name's class is m_glob.c's receiver of Pd's own messages (`dsp`, `quit`, `menunew`,
+...), which no patch box is, and a `[pd ...]` box's inlets are its sub-patch's `inlet` boxes, objects with cells of
+their own. A row covers a cell when its patch has a connection into that inlet that delivers that method: from a message box, its first atom (a number
 is `float`, a word the method of that name, else `anything`); from a signal outlet, `signal`; from another object,
 `float` into a float or signal inlet, else `anything`. Only rows in libpd or pdlang mode with a check other than
 `refused` and `compiles` count: those two judge whether the patch builds, not what it does. This is a static

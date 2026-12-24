@@ -449,8 +449,8 @@ OPTIONS:
   -fcompat=<hvcc|libpd|pdlang>
                           Which reference to follow where vanilla Pd and hvcc differ: pdlang
                           (the default: libpd mode with faster kernels that stay virtually
-                          indistinguishable from vanilla Pd; none yet), libpd (vanilla Pd
-                          0.56-5's kernels and rules) or hvcc (hvcc's output).
+                          indistinguishable from vanilla Pd), libpd (vanilla Pd 0.56-5's
+                          kernels and rules) or hvcc (hvcc's output).
   -ffast-math, -ffinite-math-only
                           With -fcompat=hvcc: assume max~, min~ and clip~ never see a
                           NaN (LLVM's nnan on their maxnum / minnum), so a Cortex-M4F

@@ -60,7 +60,7 @@ Sections 2 and 3:
 | llvm-objdump | yes | adopt (in use) | `docs/OWL-PROFILING.md`, `AGENTS.md` (libpd kernels) |
 | llvm-readobj / llvm-readelf | yes | adopt | one-off recipe: sections, `--stack-sizes` |
 | llvm-dwarfdump | yes | no (for now) | pdlang emits no debug information (`-g` has no effect) |
-| stack sizes (`llc -stack-size-section`, prologepilog remarks) | yes | adopt (built) | the report-only `stacks` tier (`stack_report.py`, `ci/README.md`): every gated OWL library patch, three modes |
+| stack sizes (`llc -stack-size-section`, prologepilog remarks) | yes | adopt (built) | a stack report kept outside this repository: every gated OWL library patch, three modes |
 | clang-tidy | yes | no gate | one-off run: no real defect in the C shims |
 | scan-build (clang static analyzer) | yes | no gate | one-off run: 24 reports, none a real defect |
 
@@ -439,8 +439,8 @@ in-process pipeline, so every opt-based entry re-runs pdlang's own `-O2` pipelin
   size-diff` fm1 hvcc -> pdlang: `pdlang_process` +2295 instructions, +952 stack bytes. These are frame sizes, not
   the deepest call chain (pdlang_process calls only the queue functions; no call-graph sum was run). OWL's stack
   budget for a patch is unknown here.
-- Verdict: adopted as a per-patch report, built: the report-only `stacks` tier (`stack_report.py`,
-  `ci/README.md`) gives every gated OWL library patch's frames, `.text` and deepest static call chains in all three
+- Verdict: adopted as a per-patch report, built: a stack report kept outside this repository gives every gated OWL
+  library patch's frames, `.text` and deepest static call chains in all three
   modes, on the M4 and the M7 (measured table: `docs/OWL-PROFILING.md` section 39); not a gate until the OWL stack
   budget is known.
 
@@ -449,7 +449,7 @@ in-process pipeline, so every opt-based entry re-runs pdlang's own `-O2` pipelin
   sensitive static analyzer over a build.
 - Targets: the C sources, compiled for the host.
 - Image: yes (`clang-tidy`, `scan-build`, `scan-view`).
-- Tried: 10 of the 16 `harness/*.c` plus `examples/host-c/main.c`; the other 6 harness files include an
+- Tried: 10 of the parity harness's 16 C files (now `tests/tools/*.c`) plus `examples/host-c/main.c`; the other 6 harness files include an
   hvcc-generated `Heavy_heavy.h` or the per-run `param_meta.h` and were not analysed. A first clang-tidy run (its counts are in `s3_tidy.sh`'s header; its output was not kept) was noise
   (94 unchecked-`printf`-return, 42 `atoi`/`atof`, 30 reserved-identifier warnings and "insecure fprintf" advice); with
   those checks off, clang-tidy gives 62 warnings: 23 `bugprone-*` (12 of them in libpd's `m_pd.h`; the rest style:

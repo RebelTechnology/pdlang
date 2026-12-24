@@ -3888,8 +3888,7 @@ The probes, the irdiff logs and the per-function checker are kept outside this r
 **The question.** How much stack does each OWL library patch's compiled code take, in each mode? This is a report,
 not a bar: the OWL's stack budget for a patch is unknown here, so no number below is judged.
 
-**Method.** The `stacks` tier (`bash ci/gate.sh stacks`, `stack_report.py`, `ci/README.md`) on the tree of
-18 December 2026, with a release build. It takes every patch of `tests/tools/plib/gate-patches.txt` (61 patches, the
+**Method.** A stack report kept outside this repository, run on the tree of 18 December 2026 with a release build. It takes every patch of `tests/tools/plib/gate-patches.txt` (61 patches, the
 ones that match hvcc), its main file from `tests/tools/plib/main-files.txt`, and builds it in hvcc, libpd and pdlang mode
 with OwlProgram `pdlang.mk`'s flags (e4d9ccd): `-c -O2 -fcompat=<mode> -fmath=host -fprecision=single -I <the
 patch's folder> --host-receive=Channel-A,...,Channel-Push -Wno-unused-host-receive --target=thumbv7em-none-eabihf`,
@@ -3908,7 +3907,7 @@ through its in-process `TargetMachine`, which has no stack-size-section option, 
 - `blx` / `bx` through a register as an indirect call.
 
 A function's chain is its frame plus the deepest chain of its calls, or the deepest chain of its tail calls when that
-is larger. The whole run takes 18 s at `--jobs 8` on the 16-core host, 24 s for the tier with a warm build. The M7
+is larger. The whole run takes 18 s at `--jobs 8` on the 16-core host, 24 s with pdlang's warm build before it. The M7
 build adds about 2 s of that.
 
 **llc's object against pdlang's.** The report prints both `.text` sizes, so a reader can see how close the measured
@@ -3927,7 +3926,7 @@ in all three modes. Their cycles are the queue's re-entrant procedures (`pdlang_
 reach itself again), whose depth is set at run time by the patch's messages. No patch has an indirect call.
 `pdlang_process` calls only the queue functions (`pdlang_q_*`) and, on silent input, `pdlang_process_in`.
 
-**Summary** (bytes; `ci/run.sh stacks` prints the per-mode lines):
+**Summary** (bytes; the report prints the per-mode lines):
 
 | Mode | Built | `pdlang_process` frame, median / largest | Process chain, median / deepest | Chains >= 1 KB | `pdlang_init` / `pdlang_send` chain, deepest | M7 - M4 process chain |
 |---|---|---|---|---|---|---|
@@ -3940,7 +3939,7 @@ mode) and _Lich_Polysequencer in hvcc mode. _Lich_Polysequencer's pd-mode chain 
 `pdlang_process` calls: its own frame is 248 bytes, and the rest is in `pdlang_q_run` and the queue functions below
 it. In every mode no patch is refused: each builds in all three.
 
-**The table** (as `ci/run.sh stacks` prints it; "process chain functions" is the deepest path from
+**The table** (as the report prints it; "process chain functions" is the deepest path from
 `pdlang_process`; "functions" counts the object's functions):
 
 | patch | mode | process frame | process chain | process chain functions | init chain | send chain | functions | .text pdlang | .text llc | M7 process frame | M7 process chain |

@@ -9,10 +9,7 @@ use pdlang_front::ids::NodeId;
 use pdlang_front::ids::OutletIdx;
 
 /// The fixture descriptors' directory.
-const FIXTURES: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/testdata/extpath/fixtures"
-);
+const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/extpath/fixtures");
 
 /// The text of the descriptor of `class`: a built-in one, or a fixture.
 fn text_of(class: &str) -> String {

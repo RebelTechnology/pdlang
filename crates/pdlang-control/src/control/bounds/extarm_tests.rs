@@ -16,10 +16,7 @@ use pdlang_front::diag::Diag;
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
 /// The fixture descriptors' directory.
-const FIXTURES: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/testdata/extpath/fixtures"
-);
+const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/extpath/fixtures");
 
 fn pt(body: &str, mode: CompatMode) -> Patch {
     static DONE: std::sync::Once = std::sync::Once::new();

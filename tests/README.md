@@ -743,6 +743,22 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
 `ci/run.sh tests` (`bash ci/gate.sh tests`), a leg of the full gate, runs `validate check` with the gate's pdlang,
 building in `$SCRATCH_DIR`.
 
+## Beside the suite: `tools/`, `corpus/`, `fixtures/`, `baselines/`
+
+The full gate also runs end-to-end legs that are no suite rows (the corpus, the OWL Patch Library and FascinationMachine
+against hvcc and vanilla Pd). Their code and inputs are in this folder too; `docs/DESIGN-suite-legs.md` lists the legs
+and what each folder holds.
+
+- `tools/`: the suite's own tools (named above) and the parity harness: the legs' runners, their C shims and
+  self-tests, the generators and the hand-run tools (`tools/README.md`).
+- `corpus/`: `corpus.txt`, the row list of the corpus legs, and the probes it names, a folder per entry. No suite row
+  reads it, and a new probe goes in `patches/` with a suite row instead, unless only the corpus sweep can judge it.
+- `fixtures/`: what a leg's runner or a tool's self-test reads, a folder per topic.
+- `baselines/`: the pd-mode legs' baselines and their deviation lists (`baselines/README.md`). A suite row has no
+  baseline: its bar is in `cases/`.
+
+A unit test's fixtures are not here but in its crate's `testdata/`.
+
 ## Timing the suite
 
 The leg prints `tests step wall times: extlib <s> s, validate check <s> s` before its `tests wall time:` line. Host
@@ -894,8 +910,8 @@ with a check other than `refused` or `compiles` counts.
 
 A probe leg of `ci/run.sh` moves here as rows (`cases/<family>.mk`, `patches/<family>/`), and the leg is deleted in the same
 change. What `ci/run.sh full` runs beside the suite, the checks that are suite rows and as which families, and the
-generators kept outside `tests/`: `docs/DESIGN-suite-legs.md` sections 1-3. `tools/mkrows.py` writes the rows from the leg's rows file (`exact` and `trace`, or with `--held` an `snr` bar
-per pd mode from a list of each row's dB, and with `--reasons` the `deviations.tsv` lines of those bars). The
+generators: `docs/DESIGN-suite-legs.md` sections 1-3. `tools/mkrows.py` writes the rows from the leg's rows file
+(`exact` and `trace`, or with `--held` an `snr` bar per pd mode from a list of each row's dB, and with `--reasons` the `deviations.tsv` lines of those bars). The
 block units and reblocked canvases (`fft~`, `ifft~`, `rfft~`, `rifft~`, `framp~`, `block~ N [overlap]` and what runs
 inside it) are `cases/blockunit.mk`: a row matching Pd bit for bit is `exact`, one below it an `snr` bar of at least
 120 dB (pdlang mode's binary32 transforms, `fft-float`; a binary64 transform's results that cancel to near zero), every

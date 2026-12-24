@@ -241,7 +241,7 @@ comments stripped; an estimate is labelled as one.
   suggests `pub(crate)` ([doc.rust-lang.org/rustc/lints/listing/allowed-by-default.html](https://doc.rust-lang.org/rustc/lints/listing/allowed-by-default.html),
   fetched, "unreachable-pub"). rust-analyzer marks which crates are API boundaries (1.4).
 - **For pdlang:** `lower` already uses `pub(super)` as `docs/DESIGN-modules.md` prescribes; `control` keeps 405 plain
-  `pub` items. Choosing the real API (what `src/main.rs`, `src/driver/` and `harness/` need) and making the rest
+  `pub` items. Choosing the real API (what `src/main.rs`, `src/driver/` and the parity harness need) and making the rest
   `pub(crate)` is a mechanical, output-neutral step; `unreachable_pub` would then guard it, but only once the library
   no longer exports every module (`pub mod` in `src/lib.rs`).
 
@@ -370,7 +370,7 @@ One line each, not ranked; part 2 scores them.
     `build_module_from_graph_opts` at 330-332, `emit_*_object_opt` at 349-353) and `src/driver/mod.rs` (lines 259,
     447, 579-588); the `-cc1` analogue of 1.1.
   - Remove dead `lower::build_module_from_text` (`src/lower/kernels.rs` line 106, re-exported by `src/lib.rs` line
-    33): no caller in `src/`, `harness/`, `ci/`, `examples/` or `devx/`, only a comment in `src/lower/tests.rs`;
+    33): no caller in `src/`, the parity harness, `ci/`, `examples/` or `devx/`, only a comment in `src/lower/tests.rs`;
     `rustc`'s dead-code lint cannot see it because the library exports it.
   - Explicit imports in `control/` and `lower/` in place of the glob facade (40 non-test files `use super::*;`,
     `src/control.rs` 22 and `src/lower.rs` 4 `pub use x::*;`; 3.1): it makes each file's real dependencies visible,
@@ -565,7 +565,7 @@ Done in `docs/ARCHITECTURE.md`, re-measured on a later tree.
   - errors and tests: 234 `Result<_, String>` signatures (196 outside tests), 124 test files of which 98 were
     then named by an iteration number (the first measurement's count; every test file is named by feature now);
   - legacy names (`lower`).
-  - `harness/` and `ci/` are evaluated after `src/`.
+  - the parity harness and `ci/` are evaluated after `src/`.
 - **The target architecture.**
 - **A ranked list of opportunities.** Score each by:
   - value: maintainability, and whether it unblocks planned work (the block processing work among it);

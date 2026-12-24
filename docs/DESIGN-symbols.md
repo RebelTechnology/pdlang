@@ -7,7 +7,7 @@ steps S2 and S3 (`control/text.rs`), step S5 part 1 (`control/makefilename.rs`) 
 `control/symvals.rs`, `makefilename`'s `set`) and part 2b for the control table readers.
 
 Measured basis: a census of every `makefilename`, `text` and `symbolatom` box in ELSE's 275 abstractions, cyclone's
-abstractions, the OWL PatchLibrary, FascinationMachine, hvcc's `tests/pd` and pdlang's `harness/` patches.
+abstractions, the OWL PatchLibrary, FascinationMachine, hvcc's `tests/pd` and pdlang's own test patches.
 
 ## What the census found
 
@@ -195,8 +195,8 @@ more than a print), with hvcc's hash representation, not this design. The pd mod
   the constant's branch of a `sel`) and the order. A probe must not make Pd post (the trace would hold the post),
   except a probe that pins one of Pd's posts on purpose ("no such object", "couldn't find").
 - **The formatter**: a unit test over a committed table of (format, input, glibc output) rows under
-  `harness/testdata/<topic>/`, the outputs made once by a C program in the image (glibc's `sprintf`), covering every
-  conversion, flag, width, precision, the clamps, `%%`, an empty result and the 1000-byte limit; plus probes vs libpd.
+  `crates/pdlang-control/testdata/<topic>/`, the outputs made once by a C program in the image (glibc's `sprintf`),
+  covering every conversion, flag, width, precision, the clamps, `%%`, an empty result and the 1000-byte limit; plus probes vs libpd.
 - **Shape closure (text)**: unit tests of the shape fixpoint (finite, capped, refused) in `crates/pdlang-control`;
   probes that write lines of several shapes and read them back in every order.
 - **Layout**: a release irdiff per step: hvcc mode identical; in the pd modes only the step's new probes differ.
