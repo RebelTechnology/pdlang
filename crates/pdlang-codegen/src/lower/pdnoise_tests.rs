@@ -40,11 +40,15 @@ const TWO: &str = "#N canvas 0 0 300 200 10;\n#X obj 23 10 noise~;\n#X obj 90 10
                    #X obj 23 40 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n";
 
 fn jit(text: &str, compat: CompatMode, seeds: Option<&[i64]>, nblk: usize) -> Vec<f32> {
+    let patch = pdparse::parse_patch(text).expect("parses");
+    jit_patch(patch, compat, seeds, nblk)
+}
+
+fn jit_patch(mut patch: Patch, compat: CompatMode, seeds: Option<&[i64]>, nblk: usize) -> Vec<f32> {
     use inkwell::targets::{InitializationConfig, Target};
     use inkwell::OptimizationLevel;
     Target::initialize_native(&InitializationConfig::default()).expect("native target");
     let ctx = Context::create();
-    let mut patch = pdparse::parse_patch(text).expect("parses");
     patch.compat = compat;
     let m = build_module_from_graph_opts(&ctx, "pdlang_graph", &patch, seeds, DEFAULT_MAX_SR)
         .expect("builds");
@@ -163,6 +167,31 @@ fn hvcc_mode_unchanged() {
         chan(&out, 0)[0].to_bits(),
         ((s2 as f32) * HV_NOISE_OUT_SCALE).to_bits()
     );
+}
+
+/// hvcc mode ranks a sub-patch's noise~ where the sub-patch appears, before a later one of the root canvas, as
+/// hvcc's constructor orders its `cRandom_init` calls; listed seeds follow the same order.
+#[test]
+fn hvcc_mode_ranks_nested_noise_in_file_order() {
+    let nested = "#N canvas 0 0 300 200 10;\n#N canvas 0 0 300 200 sub 0;\n#X obj 23 10 noise~;\n\
+                  #X obj 23 40 outlet~;\n#X connect 0 0 1 0;\n#X restore 23 10 pd sub;\n\
+                  #X obj 90 10 noise~;\n#X obj 23 40 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n";
+    let first = |seed: i64| {
+        let s = hv_noise_init_state(seed).wrapping_mul(16807);
+        ((s as f32) * HV_NOISE_OUT_SCALE).to_bits()
+    };
+    let default = [0, 1].map(|k| i64::from(pd_noise_init_state(k)));
+    for (seeds, want) in [(None, default), (Some(&[7, 11][..]), [7, 11])] {
+        let patch = pdlang_front::pdtree::load_patch_file("t.pd", nested).expect("loads");
+        let out = jit_patch(patch, CompatMode::Hvcc, seeds, 1);
+        for (ch, seed) in want.into_iter().enumerate() {
+            assert_eq!(
+                chan(&out, ch)[0].to_bits(),
+                first(seed),
+                "channel {ch}, seeds {seeds:?}"
+            );
+        }
+    }
 }
 
 /// A noise-free patch is not marked in pd mode.

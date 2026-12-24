@@ -2450,15 +2450,13 @@ fn bgm_noise_inits(
         .map(|n| n.index)
         .collect();
     all_noise.sort_unstable();
-    // docs/DESIGN-compat.md "Step 5": under -fcompat=libpd the rank is Pd's
-    // CREATION order (d_osc.c:379-380 seeds from one counter per `noise_new`): the `#X obj` order
-    // of the whole file, sub-patch contents where they appear. A flattened sub-patch puts its nodes
-    // after its parent's, so the file position (`patch.nesting`) orders them when it is filled.
+    // docs/DESIGN-compat.md "Step 5": in every mode the rank is the `#X obj` order of the whole
+    // file, the contents of a sub-patch or an abstraction where it appears. It is Pd's CREATION
+    // order (d_osc.c:379-380 seeds from one counter per `noise_new`) and the order of the
+    // `cRandom_init` calls in hvcc's constructor. A flattened sub-patch puts its nodes after its
+    // parent's, so the file position (`patch.nesting`) orders them when it is filled.
     let pd_noise = patch.compat.rules().kernels() == Kernels::Pd;
-    if pd_noise
-        && !patch.nesting.is_empty()
-        && all_noise.iter().all(|i| patch.nesting.contains_key(i))
-    {
+    if !patch.nesting.is_empty() && all_noise.iter().all(|i| patch.nesting.contains_key(i)) {
         all_noise.sort_by_key(|i| patch.nesting[i].1);
     }
     // A supplied list longer than the patch's noise~ count is refused even when no noise~ is
