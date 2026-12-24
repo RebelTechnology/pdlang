@@ -1412,7 +1412,7 @@ fn eval_vd<'ctx>(
         }
         Signal::VdRead(_, k, input) => {
             // `vd~` / `delread4~` — hvcc's `libs/pd/vd~.pd` as
-            // its GENERATED process() runs it on HV_SIMD_NONE (`harness/testdata/vd/`),
+            // its GENERATED process() runs it on HV_SIMD_NONE (`tests/corpus/vd/`),
             // op for op, f32 unless noted:
             //   H    = (float) table->head        __hv_tabhead_f (u32 -> f32)
             //   a0   = H + -1.0f                  __hv_var_k_f_r(-1) ; __hv_add_f

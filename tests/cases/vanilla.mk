@@ -1,5 +1,5 @@
-# Vanilla Pd 0.56-5's boxes: written by harness/forms/vanilla.py --rows (or --build) from a measurement that equals
-# harness/forms/vanilla-0.56-5.tsv, never by hand (tests/README.md "Vanilla Pd's boxes"). One patch per probe of a box
+# Vanilla Pd 0.56-5's boxes: written by tests/tools/forms/vanilla.py --rows (or --build) from a measurement that equals
+# crates/pdlang-front/data/vanilla-0.56-5.tsv, never by hand (tests/README.md "Vanilla Pd's boxes"). One patch per probe of a box
 # (patches/vanilla/pvan_<slug>.pd the box probe, _a its args probe, _q its queue probe) and one row per probe and mode,
 # whose one check is the compile's result: `compiles`, or `refused` with the first error's whole message. Nothing
 # renders: the family's rows compile only (COMPILE_ONLY), with the dropped-box warnings as errors (WERROR), every

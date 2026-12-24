@@ -45,20 +45,20 @@ VERDICT = re.compile(r"(: (PASS|FAIL)\b|tier: (PASS|FAIL)|SWEEP (PASS|FAIL)|^tes
                      r"pdref tier: done|"
                      # the gated pdref leg of `full`: per mode held / fell / still-low, its rows
                      r"^pdref-baseline mode=|"
-                     # the driven OWL library leg (harness/plibpd.py): tallies, failure count
+                     # the driven OWL library leg (tests/tools/plibpd.py): tallies, failure count
                      r"^plibpd \(\S+\): \d+ rows|^plibpd gate \(\S+\): \d+ failure|"
                      # its count of rows moved vs the baseline (the per-row `moved` lines are not kept)
                      r"^plibpd moved \(\S+\): \d+ row\(s\) changed vs |"
-                     # the FascinationMachine vs libpd leg (harness/fmpd.py): moved total, failure count
+                     # the FascinationMachine vs libpd leg (tests/tools/fmpd.py): moved total, failure count
                      r"^fmpd moved \(\S+\): \d+ row\(s\) changed vs |"
                      r"^fmpd gate \(\S+\): \d+ failure|"
                      # the compliance test suite's leg (make -C tests validate check): its totals
                      r"^validate: \d+ rows, |^check: \d+ passed, |"
-                     # the midi gate leg (harness/midi_vectors.py): its row total
+                     # the midi gate leg (tests/tools/midi_vectors.py): its row total
                      r"^# midi rows=\d+ |"
                      # the irlint tier (tests/tools/irlint.sh): its module total
                      r"^irlint: modules=\d+ |"
-                     # the report-only stacks tier (harness/stack_report.py): its totals and end line
+                     # the report-only stacks tier (stack_report.py): its totals and end line
                      r"^stacks: patches=\d+ |^stacks \(\S+\): built=|stacks tier: done|"
                      # the report-only sanitize tier (tests/tools/sanitize.sh): its total and end line
                      r"^sanitize: rows=\d+ |sanitize tier: done|"
@@ -87,7 +87,7 @@ def uncut(line):
 SUITE_ROW = re.compile(r"^(FAIL|MISSING) \S+-(libpd|pdlang|hvcc) \S+|^validate: (?!\d+ rows, )|^ERROR \S")
 # a pdcheck crash line: `<patch> crash <compat> <emit>: <first panic line>`, or a missing patch
 PDCHECK = re.compile(r"^\S+ (crash (libpd|pdlang|hvcc) (drv|mul|ctx): |MISSING \()")
-# a row a gated pdref / plibpd / fmpd leg failed on (harness/pdref_baseline.py, plibpd.py, fmpd.py)
+# a row a gated pdref / plibpd / fmpd leg failed on (tests/tools/pdref_baseline.py, plibpd.py, fmpd.py)
 PDREF_ROW = re.compile(r"^(FELL|MISSING) +\S+: |^plibpd gate \(\S+\): (FELL|MISSING|TRACE|NEWERR|ROSE|LEFT_INF) |"
                        r"^fmpd gate \(\S+\): (FELL|BELOW90|BELOW80|ERROR|MISSING|NEW) ")
 TEST_FAIL = re.compile(r"^test \S+ \.\.\. FAILED")
@@ -97,7 +97,7 @@ IRLINT_ROW = re.compile(r"^(LINT|VERIFY): \S+ (libpd|pdlang|hvcc) (host|wasm32|t
 SANITIZE_ROW = re.compile(r"^(FINDING|DIFFER): \S+ ")
 # a sweep / vector row that failed; negative-control rows ("EXPECTED-FAIL ok") passed
 ROW = re.compile(r"^([A-Za-z0-9_@./-]+)\s+(fail|FAIL|ERR|error|mismatch|MISMATCH|crash)\b(?!.*EXPECTED-FAIL ok)")
-# a harness/midi_vectors.py row (`<row> <exp> <8 columns> <result> <wall_s> <detail>`, an optional ninth column
+# a tests/tools/midi_vectors.py row (`<row> <exp> <8 columns> <result> <wall_s> <detail>`, an optional ninth column
 # hvT=N) whose result is not PASS / EXPECTED-FAIL ok; ORACLE-BLOCKED is kept too, since the midi gate fails on it
 MIDI_ROW = re.compile(r"^\S+ +(pass|fail) +(\S+ +){8,9}(FAIL|ERROR|ORACLE-BLOCKED|UNEXPECTED PASS|EVENTS-MISMATCH|"
                       r"HVCC-OK) +\d")
@@ -176,7 +176,7 @@ TAIL = 15  # non-empty lines shown from a log with no verdict line
 
 def self_test():
     """`python3 ci/logsum.py --self-test` (run by ci/run.sh quick). Exit 1 on a failed check."""
-    report_only = ["=== pdref: harness/pdref.py (vanilla Pd vs hvcc vs pdlang, report-only) ===",
+    report_only = ["=== pdref: tests/tools/pdref.py (vanilla Pd vs hvcc vs pdlang, report-only) ===",
                    "verbatim_test-osc                             2              inf  ...",
                    "pdref summary: 250 renders (row x geometry, the sweep's set; report-only, no verdict)",
                    "  banded by worst-channel snr(pd,pdlang): inf: 127  >=90: 67  60-90: 2  <60: 54",
@@ -184,7 +184,7 @@ def self_test():
                    "  intra-pd: 250 rows rendered N>=2 times", "pdref wall time: 15.6 s",
                    "pdref: 250 renders (report-only, no verdict)", "pdref tier wall time: 40 s",
                    "", "=== pdref tier: done (report-only) ==="]
-    gated = ["=== pdref gate (libpd): harness/pdref.py --pdlang-arg=-fcompat=libpd vs pdref-pd.json ===",
+    gated = ["=== pdref gate (libpd): tests/tools/pdref.py --pdlang-arg=-fcompat=libpd vs pdref-pd.json ===",
              "FELL   m1_osc@48000: >=90 (inf dB) -> 60-90 (70.00 dB)",
              "MISSING m2_gone: <60 (10.00 dB) in the baseline, no row in the current report",
              "IMPROVED m3: <60 (1.00 dB) -> inf (inf dB)",
@@ -194,7 +194,7 @@ def self_test():
              "x.pd crash pdlang mul: exit 101: boom"]
     plibpd = ["Jet_Engine                            67.08 audible  0/0 same           ch=67.08/70.00",
               "plibpd moved (pdlang): Jet_Engine: audible 95.00 dB -> audible 67.08 dB",
-              "plibpd moved (pdlang): 1 row(s) changed vs harness/baselines/plibpd-pdlang.json",
+              "plibpd moved (pdlang): 1 row(s) changed vs tests/baselines/plibpd-pdlang.json",
               "plibpd (pdlang): 45 rows: 32 audible (21 >= 90 dB), 8 silent on both sides, 5 refused, 0 error; ...",
               "plibpd gate (pdlang): MOVED Kick: 97.20 -> 96.00 dB",
               "plibpd gate (pdlang): IMPROVED Flanjoe: was 51.55 dB, now 142.48 dB",
@@ -204,16 +204,16 @@ def self_test():
               "plibpd gate (pdlang): ROSE Chorus: was 147.03, now inf dB: retake the baseline (--write-baseline) "
               "with this change",
               "plibpd gate (pdlang): LEFT_INF Delay: was inf, now 150.00 dB: the row is no longer exact",
-              "plibpd gate (pdlang): 5 failure(s), 1 improvement(s) vs harness/baselines/plibpd-pdlang.json",
+              "plibpd gate (pdlang): 5 failure(s), 1 improvement(s) vs tests/baselines/plibpd-pdlang.json",
               "plibpd gate wall time (pdlang): 90 s"]
     # a `full`-sized log: 100 leg verdicts with every gated leg's totals in the middle
     totals = ["pdref-baseline mode=libpd: held=193 improved=0 fell=0 listed=0 still-low=54 new=0 missing=0",
               "pdref-baseline mode=pdlang: held=190 improved=0 fell=0 listed=0 still-low=57 new=0 missing=0",
-              "plibpd moved (libpd): 0 row(s) changed vs harness/baselines/plibpd-libpd.json",
+              "plibpd moved (libpd): 0 row(s) changed vs tests/baselines/plibpd-libpd.json",
               "plibpd (libpd): 45 rows: 32 audible", "plibpd gate (libpd): 0 failure(s), 0 improvement(s)",
-              "plibpd moved (pdlang): 2 row(s) changed vs harness/baselines/plibpd-pdlang.json",
+              "plibpd moved (pdlang): 2 row(s) changed vs tests/baselines/plibpd-pdlang.json",
               "plibpd (pdlang): 45 rows: 32 audible", "plibpd gate (pdlang): 0 failure(s), 0 improvement(s)",
-              "fmpd moved (libpd): 1 row(s) changed vs harness/baselines/fmpd-libpd.json",
+              "fmpd moved (libpd): 1 row(s) changed vs tests/baselines/fmpd-libpd.json",
               "fmpd gate (libpd): 0 failure(s), 0 improvement(s)"]
     long_log = ([f"leg a{n:02d}: PASS" for n in range(50)] + totals[:5] + [f"leg b{n:02d}: PASS" for n in range(10)]
                 + totals[5:] + [f"leg c{n:02d}: PASS" for n in range(40)])
@@ -263,7 +263,7 @@ def self_test():
          "improvements and per-row moved lines not",
          summarise(plibpd),
          ["plibpd (pdlang): 45 rows:", "plibpd gate (pdlang): FELL Jet_Engine:", "plibpd gate (pdlang): TRACE addi:",
-          "plibpd moved (pdlang): 1 row(s) changed vs harness/baselines/plibpd-pdlang.json",
+          "plibpd moved (pdlang): 1 row(s) changed vs tests/baselines/plibpd-pdlang.json",
           "plibpd gate (pdlang): NEWERR Roto:", "plibpd gate (pdlang): ROSE Chorus:",
           "plibpd gate (pdlang): LEFT_INF Delay:", "plibpd gate (pdlang): 5 failure(s)", "plibpd gate wall time (pdlang): 90 s"],
          ["IMPROVED Flanjoe", "MOVED Kick", "plibpd moved (pdlang): Jet_Engine:"]),
@@ -295,7 +295,7 @@ def self_test():
           "check: 92 passed, 1 failed, 1 missing", "tests wall time: 3 s"],
          ["gcc -O2", "make[1]"]),
         ("the midi gate leg: its total, its bad and oracle-blocked rows and time; its passing rows and header not",
-         summarise(["=== midi gate: harness/midi_vectors.py --midi-out --gate ===",
+         summarise(["=== midi gate: tests/tools/midi_vectors.py --midi-out --gate ===",
                     "midi_vectors: 26 row(s); pdlang=/s/pdlang; events=/e.txt; cc=gcc; emcc=True; verbatim=False",
                     "row                                exp  hvN=G  hvE=G  natG   natH   wasmG  wasmE  wasmH  arm    "
                     "result            wall_s  detail",
@@ -333,7 +333,7 @@ def self_test():
           "irlint: modules=9 clean=5 lint=70 verify=1", "irlint wall time: 5 s", "CI FAIL: irlint", "lines cut"],
          ["Undefined behavior", "dominate"]),
         ("a stacks tier: its totals past the cap, time and end line; not the table rows",
-         summarise(["=== stacks: harness/stack_report.py (thumbv7em frames and call chains) ==="]
+         summarise(["=== stacks: stack_report.py (thumbv7em frames and call chains) ==="]
                    + [f"| P{k} | hvcc | 24 | 264 | pdlang_process > pdlang_q_p0 | 64 | 104 | 17 | 4594 | 4594 |"
                       for k in range(70)]
                    + ["stacks: patches=61 modes=3 rows=183 built=183 refused=0 wall=17s",

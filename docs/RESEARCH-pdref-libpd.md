@@ -6,7 +6,7 @@ for the library patches and FascinationMachine are `docs/RESEARCH-plib-libpd.md`
 ## What was measured
 
 `ci/gate.sh pdref-gate` lists 9 rows in libpd mode and 19 in pdlang mode that were below 90 dB vs libpd in the baseline taken before `pdlang`
-became the default mode (`harness/baselines/pdref-pd.json`) and still are ("still-low": the gate counts them but does not fail on them).
+became the default mode (`tests/baselines/pdref-pd.json`) and still are ("still-low": the gate counts them but does not fail on them).
 A pdlang-mode run without `osc-1word` splits the pdlang list:
 
 - 10 rows are `osc-1word` only (inf without it). Which `osc~` to keep is an open question, so they wait for it.

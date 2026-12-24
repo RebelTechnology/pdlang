@@ -390,7 +390,7 @@ Steps (each one outcome; the files it changes; its check):
 | E6 | Two ctxs with externals run in one process: every `pdlang_ext_*` call after the start passes the block (the current-state pointer of 2.6) (done: `EXTRT_ABI` 3, the start takes the ctx; the module defines `pdlang_ext_failed(ctx)`, `pdlang_ext_inert(ctx, k)` and `pdlang_ext_set_print(ctx, ...)` over the runtime's `pdlang_extrt_*`; `PDLANG_CTX_ABI` stays 2; "E6, measured" below) | `externals/extrt/extrt.c` (the current pointer, `_Thread_local` on native), `crates/pdlang-codegen/src/lower/unit/ext.rs` (module-defined `pdlang_ext_failed(ctx)`, `pdlang_ext_inert(ctx, k)`, `pdlang_ext_set_print(ctx, ...)`), `crates/pdlang-driver/src/driver/header.rs` (`EXT_HOST_BLOCK`), `examples/host-c/`, `tests/host.c`, `externals/test_extrt_two.c` (new), `docs/STATE-ABI.md` (lifetime rules 1 and 5), `docs/USER-GUIDE.md` | a native program linking p1 and p3 under `--symbol-prefix=a_` / `b_`, and p1 twice in two ctxs, renders each output bit for bit equal to the patch alone; needs decision A below |
 | E7 | Measured: the runtime as bitcode linked into a module works on each target (done: "E7, measured" below) | `research/extrt-embed/` | evidence: the suite's native externals rows render equal to the archive build; a wasm32 row with a refused allocation runs under wasmtime; a thumbv7em link with `--gc-sections` keeps no more runtime code than 1.2's link of the same patch (needs per-function sections) |
 | E8 | pdlang carries the runtime and links it into the object (R3), `-fextrt=external` keeps the archive (done: `crates/pdlang-extrt/`, `compile::write_object` / `write_object_with`, groups `pdlang_extrt_3.<name>`, the driver's `-fextrt=embed\|external` on all three targets, `external` the default on Mach-O and from a pdlang built without clang; "E8, measured" below) | a new crate `crates/pdlang-extrt/` (`build.rs` compiles `externals/extrt/extrt.c` per target with the LLVM prefix's clang; the bitcode included), `crates/pdlang-codegen/src/compile.rs` (link before emit, the COMDAT), `crates/pdlang-driver/src/driver/` (the flag), `docs/CLI.md`, `docs/TOOLCHAIN.md` | an object of each target defines `gensym` in the group `pdlang_extrt_1.gensym`; a native program linking two patch objects and a class library (no runtime archive) keeps one `gensym` (`nm`) and renders as E6; two objects of different ABI numbers fail the link with a duplicate `gensym`; needs decisions B, C and D below |
-| E9 | Hosts link a patch with externals as any other patch plus its class libraries (done: "E9, measured" below) | `docs/USER-GUIDE.md`, `tests/tools/render.sh`, `harness/plibpd.py` (`ext_link_objects`), `tests/tools/extlib.sh`, pdlang-cyclone and pdlang-else `README.md` and `Makefile` | the suite's `EXT_LIB` rows, `cyclone-ext`, `else-ext` and `plibpd-gate` pass with link lines that name no runtime library |
+| E9 | Hosts link a patch with externals as any other patch plus its class libraries (done: "E9, measured" below) | `docs/USER-GUIDE.md`, `tests/tools/render.sh`, `tests/tools/plibpd.py` (`ext_link_objects`), `tests/tools/extlib.sh`, pdlang-cyclone and pdlang-else `README.md` and `Makefile` | the suite's `EXT_LIB` rows, `cyclone-ext`, `else-ext` and `plibpd-gate` pass with link lines that name no runtime library |
 
 Each step depends on the one before it, except E7, which may run at any time. E1 to E5 need no decision: they change no
 `pdlang.h` declaration and keep every project rule. The later steps wait for these decisions:
@@ -502,7 +502,7 @@ In each cell the compiler's size and the runtime's are equal; the thumbv7em colu
 from 2,848 B to 2,864 B (the block's base-pointer word). A native host rendering p1 750 ticks with `pdlang_init` on one
 allocation and with `pdlang_init_blocks` on one `aligned_alloc` per block (each filled with `0xA5` first) writes the same
 384,000 bytes (`make -C tests extlib`). The arm `extrt.o` is unchanged (`extrt_state` 80,768 B): its static storage goes in
-E4b. hvcc mode, which has no externals, is unchanged (`harness/irdiff_mode.sh hvcc`: `comparisons=4859 identical=4859
+E4b. hvcc mode, which has no externals, is unchanged (`tests/tools/irdiff_mode.sh hvcc`: `comparisons=4859 identical=4859
 differing=0`); in libpd mode the 56 differing comparisons (`differing=56` of 5,815) are the drv and arm builds of 28 suite
 patches, each with a C external: each base build calls `pdlang_ext_start`, each branch build `pdlang_ext_start_block`.
 
@@ -526,7 +526,7 @@ then `arm-none-eabi-size -A <dir>/obj/extrt.o` and `arm-none-eabi-nm -S`:
 `make -C tests extlib` checks the sum is under 2,048 B and that `arm-none-eabi-nm` shows no `extrt_state`.
 
 - **What stays static, and why.** The introspection build (`-DEXTRT_DESCRIBE`) keeps `extrt_state`, `extrt_defaults`
-  (the `-D` counts) and `pdlang_ext_reset`. The descriptor generator (`harness/ext_descgen_driver.c`) and
+  (the `-D` counts) and `pdlang_ext_reset`. The descriptor generator (`tests/tools/ext_descgen_driver.c`) and
   `externals/ext_pool_check.sh`'s measure (`externals/ext_pool_main.inc`) run classes outside any patch and so have no
   block; neither is linked into a patch. `K` stays process-wide (1.5).
 - **The pool `-D` macros.** `EXTRT_HEAP_BYTES`, `EXTRT_OBJ_BYTES` and `MAX_CLASSES` ... `CHAIN_WORDS` are defaults of the
@@ -544,7 +544,7 @@ then `arm-none-eabi-size -A <dir>/obj/extrt.o` and `arm-none-eabi-nm -S`:
   known `object pool` line and pdlang-else's eight object-pool lines and its methods line print `known (not checked)`;
   pdlang-else's symbols (447) and characters (3,099) stay `KNOWN:`. The legs' tamper cases lower build.sh's chain words,
   then its symbols (with the repo's `symbols` known line dropped), one below the use, and each must fail naming the pool.
-- **Unchanged output.** `harness/irdiff_mode.sh hvcc`: `comparisons=4859 identical=4859 differing=0` (suite: `rows=1657
+- **Unchanged output.** `tests/tools/irdiff_mode.sh hvcc`: `comparisons=4859 identical=4859 differing=0` (suite: `rows=1657
   comparisons=3314 differing=0`); `libpd`: `comparisons=5819 identical=5819 differing=0` (suite: `rows=2137
   comparisons=4274 differing=0`). The ctx-ABI builds the irdiff compares already called `pdlang_ext_start_block`, and its
   suite rows use only the driver kinds, so the render ABI's new array is not among them. The suite's externals rows
@@ -605,7 +605,7 @@ host's to put in SDRAM.
   as before, its `choice` heap now a block.
 - **Placed apart.** `make -C tests extlib` renders `p259g_two_boxes` (two `choice` boxes, block 2 and block 3 of
   16,400 B each) flat and with each block placed apart by `pdlang_init_blocks`: equal.
-- **Output.** `harness/irdiff_mode.sh hvcc`: `comparisons=4859 identical=4859 differing=0` (suite: `rows=1657
+- **Output.** `tests/tools/irdiff_mode.sh hvcc`: `comparisons=4859 identical=4859 differing=0` (suite: `rows=1657
   comparisons=3314 differing=0`). `libpd`: `comparisons=5825 identical=5769 differing=56` (suite: `rows=2140
   comparisons=4280 differing=56`), the 56 the `drv` and `arm` kinds of 28 suite rows, each holding a C external
   (`--tag --sel 'bob~|choice|lrshift~|loop~'`: `own` for all 28, `loop~` the extpath descriptor's): their IR names
@@ -656,7 +656,7 @@ static state (the descriptor generator and `externals/ext_pool_main.inc` call it
   process's: the setups run in every `pdlang_init`, so two ctxs' `pdlang_init` must not run on two threads at once, and a
   class that reads at run time a symbol or class pointer its setup cached sees the one of the ctx started last
   (`bob~`, `choice` and `lrshift~` read none).
-- **Output.** `harness/irdiff_mode.sh hvcc`: `comparisons=4859 identical=4859 differing=0` (suite: `rows=1657
+- **Output.** `tests/tools/irdiff_mode.sh hvcc`: `comparisons=4859 identical=4859 differing=0` (suite: `rows=1657
   comparisons=3314 differing=0`). The suite's rows `p25* p26* %-extlib %-extlib-wasm32 %-extlib-thumbv7em`
   (`check: 340 passed, 0 failed, 0 missing`), `make -C tests extlib` (`19 passed, 0 failed`), `cyclone-ext` and
   `else-ext` pass.
@@ -693,14 +693,14 @@ base's. pdlang's wasm32 emit sets `-wasm-enable-sjlj -wasm-use-legacy-eh=false` 
   runtime built `-DEXTRT_ABI=4` fails the link: 118 duplicate definitions, `multiple definition of 'gensym'`
   (`.text.gensym[pdlang_extrt_4.gensym]` against `[pdlang_extrt_3.gensym]`). Linked beside the runtime library, as
   today's lines do, the objects take no member of it (`--trace-symbol=gensym`: the definition is `a_`'s object's).
-- **The hosts that compile the runtime themselves.** `tests/tools/render.sh` and `harness/plibpd.py`
+- **The hosts that compile the runtime themselves.** `tests/tools/render.sh` and `tests/tools/plibpd.py`
   (`ext_link_objects`) tell a patch with externals by an undefined `pdlang_ext_*`, then compile `extrt.c` and link it
   as an object beside the patch's; an object carrying the runtime imports none, so they link no class C (`undefined
   reference to 'lrshift_tilde_setup'`), and an `extrt.o` beside it would define `gensym` twice. They need to tell such an
   object by its defined `pdlang_extrt_abi_<N>` and link the classes alone, as does `tests/checks/header`, which reads the
   ABI symbol from the undefined ones; with that, the suite's externals, `extpath` and `swext` rows pass with the runtime
   in every native object (`check: 376 passed, 0 failed`), and `cyclone-ext`, `else-ext` and `plibpd-gate` pass.
-- **IR.** The IR is unchanged: `harness/irdiff_mode.sh hvcc` `comparisons=4859 identical=4859 differing=0` (suite:
+- **IR.** The IR is unchanged: `tests/tools/irdiff_mode.sh hvcc` `comparisons=4859 identical=4859 differing=0` (suite:
   `rows=1657 comparisons=3314 differing=0`).
 - **The opt-out, `-fextrt=embed|external`** (docs/CLI.md). The public driver's `-c` passes it on every target:
   `compile::emit_object_with` for native and wasm32, `compile::write_object_with` for thumbv7em (whose TargetMachine
@@ -715,7 +715,7 @@ base's. pdlang's wasm32 emit sets `-wasm-enable-sjlj -wasm-use-legacy-eh=false` 
   lrshift~ / bob~ / choice class objects of `externals/build.sh native` and `--extrt-only`'s `libpdlang_extrt.a`
   renders 48,128 frames equal (`cmp`) to the `-fextrt=embed` object linked with `tests/host.c` and the classes alone;
   without `libpdlang_extrt.a` the external object's link fails on the runtime's symbols. The flag moves no IR:
-  `harness/irdiff_mode.sh hvcc` `comparisons=4859 identical=4859 differing=0` (suite: `rows=1657 comparisons=3314
+  `tests/tools/irdiff_mode.sh hvcc` `comparisons=4859 identical=4859 differing=0` (suite: `rows=1657 comparisons=3314
   differing=0`).
 
 ### E9, measured
@@ -733,7 +733,7 @@ native, wasm32 and arm): `libpdlang_ext.a` `pd_lrshift~.o pd_bob~.o pd_choice.o`
   hold no `extrt/`. The user guide's cyclone line was `cc ... patch.o <dir>/lib/native/libpdlang_cyclone.a
   <extrtdir>/libpdlang_extrt.a -lm`, now `cc ... patch.o <dir>/lib/native/libpdlang_cyclone.a -lm` (the pdlang-cyclone
   and pdlang-else READMEs alike, each with a note that a `-fextrt=external` object still links the runtime).
-  `tests/tools/render.sh` and `harness/plibpd.py` compile `extrt.c` beside an object only when it imports `pdlang_ext_*`
+  `tests/tools/render.sh` and `tests/tools/plibpd.py` compile `extrt.c` beside an object only when it imports `pdlang_ext_*`
   and defines no `pdlang_extrt_abi_*`, which only a pdlang without the runtime writes. The thumbv7em rows link with the
   arm class library alone, so the driver's thumbv7em object carries the runtime too.
 - **The header.** `-emit-header` says the object carries the runtime and names the class libraries to link
@@ -878,7 +878,7 @@ large ones the host placed apart are now one region, placed whole.
   `pdlang_init(ctx, sr)` keeps its signature and places a heap of `pdlang_heap_size()` bytes after the last block of
   its one allocation (`pdlang_ctx_size()` counts it). A host that sizes or places the heap uses the block form, which is
   already the form for placing memory. Cost: the callers of `pdlang_init_blocks` (`git grep -l pdlang_init_blocks`:
-  `examples/host-c/main.c`, `harness/owl/pdlang_owl_shim.c` and its `README.md`, `harness/test_plib.py`'s fake module,
+  `examples/host-c/main.c`, `tests/tools/owl/pdlang_owl_shim.c` and its `README.md`, `tests/tools/test_plib.py`'s fake module,
   `tests/tools/extlib.sh`'s placed host, and 31 lines of nine Rust files, `git grep -c '"pdlang_init_blocks"' --
   crates src`) and the IR of every ctx object, whose `pdlang_init_blocks` signature and `pdlang_init` call move in every mode.
 - **H2, both init calls take the heap.** A flat host could give more without the block form, but every C host that
@@ -951,7 +951,7 @@ int32_t pdlang_heap_stats(void *ctx, pdlang_heap_stats_t *stats);
 - **OwlProgram's wrapper** (outside the tree, its `feature/pdlang` branch) calls `pdlang_init_blocks` with its blocks
   as today, plus a heap of `pdlang_heap_size()` bytes it places in SDRAM (or NULL and 0 when the value is 0), allocated
   with the blocks; it may read `pdlang_heap_stats` after `pdlang_init_blocks` to report a heap too small.
-  `harness/owl/pdlang_owl_shim.c`, which mirrors it, does the same.
+  `tests/tools/owl/pdlang_owl_shim.c`, which mirrors it, does the same.
 
 ### 5.3 The runtime
 
@@ -991,7 +991,7 @@ int32_t pdlang_heap_stats(void *ctx, pdlang_heap_stats_t *stats);
   before the first constructor, with the largest transform of the patch's boxes (`emit_init`,
   `crates/pdlang-codegen/src/lower/unit/ext.rs`), and `pdlang_heap_size()` counts its `pdlang_ext_fft_bytes` beside the
   boxes' heaps (5.4); the descriptor generator's driver calls it for the class it measures (`fft N`,
-  `harness/ext_descgen_driver.c`).
+  `tests/tools/ext_descgen_driver.c`).
 
 ### 5.4 The compiler
 
@@ -1056,7 +1056,7 @@ control or signal seam of C externals (docs/DESIGN-externals.md 1.2, 2.5, 2.6), 
 | Step | Files | Rows | Checks |
 |---|---|---|---|
 | 1. One heap per ctx in the runtime and the compiler, placed as one block of the block table (H4 as a bridge: `externals heap`, the minimum's size, SAMPLE when a box is a unit); `EXTRT_ABI` 4; the stats in the runtime (`pdlang_extrt_heap_stats`) | `externals/extrt/extrt.c`; the runtime's tests, each calling the start (`git grep -l pdlang_ext_start_block`: `externals/test_extrt_heap.c` rewritten for one heap, `test_extrt_init.c`, `test_extrt_two.c`, `test_extrt_keep.c`, `test_extrt_fmt.c`, `test_extrt_objects.c`) and `tests/tools/extlib.sh`; `crates/pdlang-extrt/build.rs`, `src/lib.rs`; `crates/pdlang-codegen/src/lower/unit/ext.rs`; `crates/pdlang-control/src/control/ext.rs`, `ext_q.rs`, `ext_tests.rs`; `crates/pdlang-driver/src/driver/header.rs`, `driver/tests.rs`, `driver/extrt_flag_tests.rs`; `crates/pdlang-codegen/src/compile/extrt_tests.rs`; `ci/README.md` (its `make -C tests extlib` lines); `docs/STATE-ABI.md` "C externals as units", `docs/USER-GUIDE.md` "C externals", `docs/DESIGN-externals.md` 1.1, 1.1a, 1.1b, this section | the suite's rows with C externals (5.1's census: `ROWS='p249* p25* p301* pextlib_* pvan_bob_* pvan_choice* pvan_lrshift_* xmeth_*'`), every row of both legs (the heap rows `pel_hp_avg_grow`, `pel_hp_avg_shrink`, `pel_hp_apr_size`, `pel_hp_seq_set`, `pel_hp_limit_quiet` and the multi-heap rows of 5.1 by name) | `make -C tests extlib` (one heap: two instances share it; a drop undone; the stats); `cyclone-ext`, `else-ext`; `plibpd-gate`; the libpd irdiff with `--base-tree`: every differing row holds a C external (`--tag`); hvcc `differing=0`. It does not pass in halves: the runtime the object embeds is built from `extrt.c`, so its start and the module's call change together. Not beside a seam change |
-| 2. ctx ABI 3: the host gives the heap (H1); `pdlang_heap_size`, `pdlang_heap_stats` and their stubs; the bridge block goes | `crates/pdlang-codegen/src/lower/build.rs` (`pdlang_init_blocks`' parameters), `lower/abi.rs` (`pdlang_init`'s heap after the blocks, `pdlang_ctx_size`, the entries and stubs), `lower/rt.rs` (the flat layout's heap offset), `lower/unit/ext.rs`; `crates/pdlang-driver/src/driver/header.rs` (the shared header's tables, `PDLANG_BLOCKS_ABI` 2, `PDLANG_HEAP_SIZE`), `include/pdlang.h` (written by `PDLANG_WRITE_SHARED_HEADER=1`), `driver/tests.rs`; the Rust files that call `pdlang_init_blocks` (`compile.rs`, `lower/eval/tr4float_tests.rs`, `lower/rt/blocks_tests.rs`, `lower/tests.rs`); `crates/pdlang-codegen/src/lower/unit/golden/*.ctx.*.ll` (written by `PDLANG_UNIT_GOLDEN_DIR`); the hosts that place blocks: `examples/host-c/main.c` (and `examples/check_example.py` if its check moves), `harness/owl/pdlang_owl_shim.c`, `harness/owl/README.md`, `harness/test_plib.py`, `tests/tools/extlib.sh`; `docs/STATE-ABI.md` ("Entry points", "Blocks", the version history), `docs/USER-GUIDE.md`, and the docs that quote `pdlang_init_blocks(blocks, sr)` (`git grep -l 'pdlang_init_blocks(' -- docs`) | the whole suite (every object's init changed) | `quick`; `tests`; `pdref-gate`, `plibpd-gate`; both legs; `make -C tests extlib` (placed blocks and a heap placed apart render as flat; a heap 16 bytes below the minimum posts and counts 1); the hvcc and libpd irdiffs: every differing comparison differs only in `pdlang_init`, `pdlang_init_blocks`, `pdlang_heap_size` and `pdlang_heap_stats` (a census of `--keep-names`' IR pairs). An ABI change every host needs at once: all the tree's hosts move in this step. Not beside a seam change |
+| 2. ctx ABI 3: the host gives the heap (H1); `pdlang_heap_size`, `pdlang_heap_stats` and their stubs; the bridge block goes | `crates/pdlang-codegen/src/lower/build.rs` (`pdlang_init_blocks`' parameters), `lower/abi.rs` (`pdlang_init`'s heap after the blocks, `pdlang_ctx_size`, the entries and stubs), `lower/rt.rs` (the flat layout's heap offset), `lower/unit/ext.rs`; `crates/pdlang-driver/src/driver/header.rs` (the shared header's tables, `PDLANG_BLOCKS_ABI` 2, `PDLANG_HEAP_SIZE`), `include/pdlang.h` (written by `PDLANG_WRITE_SHARED_HEADER=1`), `driver/tests.rs`; the Rust files that call `pdlang_init_blocks` (`compile.rs`, `lower/eval/tr4float_tests.rs`, `lower/rt/blocks_tests.rs`, `lower/tests.rs`); `crates/pdlang-codegen/src/lower/unit/golden/*.ctx.*.ll` (written by `PDLANG_UNIT_GOLDEN_DIR`); the hosts that place blocks: `examples/host-c/main.c` (and `examples/check_example.py` if its check moves), `tests/tools/owl/pdlang_owl_shim.c`, `tests/tools/owl/README.md`, `tests/tools/test_plib.py`, `tests/tools/extlib.sh`; `docs/STATE-ABI.md` ("Entry points", "Blocks", the version history), `docs/USER-GUIDE.md`, and the docs that quote `pdlang_init_blocks(blocks, sr)` (`git grep -l 'pdlang_init_blocks(' -- docs`) | the whole suite (every object's init changed) | `quick`; `tests`; `pdref-gate`, `plibpd-gate`; both legs; `make -C tests extlib` (placed blocks and a heap placed apart render as flat; a heap 16 bytes below the minimum posts and counts 1); the hvcc and libpd irdiffs: every differing comparison differs only in `pdlang_init`, `pdlang_init_blocks`, `pdlang_heap_size` and `pdlang_heap_stats` (a census of `--keep-names`' IR pairs). An ABI change every host needs at once: all the tree's hosts move in this step. Not beside a seam change |
 | 3. The warning `ext-message-heap` | `crates/pdlang-front/src/diag.rs` (the name, `NAMES`), `crates/pdlang-control/src/control/warn.rs` (the re-export), `lower/unit/ext.rs` (`emit_init` raises it), `docs/CLI.md` ("Warnings"), a codegen unit test (its text and node for a `mov.avg~` box, none for `lrshift~`), the driver's named-warning tests | none: the objects do not move | `quick`; the libpd irdiff: the differing comparisons are `stderr-only`, the patches of 5.1's 71 builds, and with `--drop-warning ext-message-heap` `differing=0`. Beside a seam change that does not edit `emit_init` |
 | 4. The deviation and a larger host heap | `docs/DESIGN-compat.md` (`ext-heap-cap`, 5.5), `tests/deviations.tsv` (the `p259z_heap_cap` and `pextlib_f_choice_heapfull` lines), `tests/host.c` (`HOST_HEAP`: `pdlang_init_blocks` with a heap of that many bytes in place of the flat init), `tests/rules.mk`, `tests/tools/cases.py`, `tests/tools/render.sh`, `tests/README.md` (the `HOST_HEAP` argument); pdlang-else: the two `mov.avg~` rows of 5.5, their cases and `deviations.tsv` line, then pdlang's `ci/else.pin` (moved once, last); `docs/STATUS.md` where a row names the per-box heap | `p259z_heap_cap`, `pextlib_f_choice_heapfull`; the new pdlang-else rows, with their `-extlib` rows | `tests` (those rows); `else-ext`. Beside a seam change (no compiler file) |
 

@@ -19,7 +19,7 @@ From the Bela project's own integration notes: the per-block processing entry po
 is **`libpd_process_*()` for libpd** and **`hv_processInline()` for heavy (hvcc)**.
 These are the SAME shape of call — give it a block of input, get a block of output.
 
-pdlang's existing parity oracle (`harness/render_driver.c`) already drives
+pdlang's existing parity oracle (`tests/tools/render_driver.c`) already drives
 `hv_processInline()` in a fixed-geometry loop (sr=48000, bs=480, nblk=100, 2ch →
 96000 samples) and clusters the result against pdlang's `pdlang_render()` via the
 SNR oracle. **Adding vanilla Pd is therefore not a new harness — it is a THIRD
@@ -77,7 +77,7 @@ an automated harness.
 
 1. **Vendor libpd** under the harness (submodule or pinned checkout), BSD-3, built once
    like the hvcc runtime. A toolchain-truth step records the libpd + pd version.
-2. **`harness/pd_render_driver.c`** — a sibling of `render_driver.c` that links libpd,
+2. **`tests/tools/pd_render_driver.c`** — a sibling of `render_driver.c` that links libpd,
    opens the patch, `pd dsp 1`, renders 1500×64-frame ticks into the pinned
    96000-sample / 384000-byte geometry, writes the same `.f32` candidate format the
    oracle already consumes.
@@ -125,16 +125,16 @@ cross-check. BSD-3, deterministic-by-SNR-cluster, limited to the vanilla Pd comp
 ## Status
 
 The libpd reference renderer and its report are built; `ci/gate.sh pdref-gate` gates pdlang vs libpd per mode
-(`harness/baselines/pdref-pd.json`).
+(`tests/baselines/pdref-pd.json`).
 
 - **Pins:** libpd **0.16.1** (`ba0dc632…`) with vanilla Pd **0.56-5** (`f009fd8d…`, the commit libpd 0.16.1's
   `pure-data` submodule points at), two sha256-checked archives, built static float32 with libpd's default
   (Pd's own) flags into `/opt/libpd` of the **`pdlang-ci:c31`** image (`docs/TOOLCHAIN.md` has the digests).
-- **Renderer:** `harness/pd_render_driver.c` opens the patch with libpd, `pd dsp 1`, renders 64-frame ticks
+- **Renderer:** `tests/tools/pd_render_driver.c` opens the patch with libpd, `pd dsp 1`, renders 64-frame ticks
   until `bs * nblk` frames are covered (the last partial tick is cut), and writes `render_driver.c`'s `.f32`
   layout. It asserts the sample count and counts `couldn't create` console lines (`create_errors=`).
   Correction to section 2 above: 96000 samples at the default geometry are 2 channels × 48000 frames, i.e.
   **750** ticks, not 1500.
-- **Report:** `harness/pdref.py` prints `snr(pd,pdlang)`, `snr(pd,hvcc)`, `snr(hvcc,pdlang)` per channel,
+- **Report:** `tests/tools/pdref.py` prints `snr(pd,pdlang)`, `snr(pd,hvcc)`, `snr(hvcc,pdlang)` per channel,
   native target only (the first-named render is the reference). Command, inside the image from the repo root:
-  `python3 harness/pdref.py --bin $CARGO_TARGET_DIR/debug/pdlang [--rows FILE]`.
+  `python3 tests/tools/pdref.py --bin $CARGO_TARGET_DIR/debug/pdlang [--rows FILE]`.

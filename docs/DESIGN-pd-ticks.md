@@ -146,7 +146,7 @@ STATE-ABI section.
   cases (t01 448 / 384, t02 0, t03 448, t17 768, t22 448 / 192 / 64, t04 / t20 every bang), and `pd_tpt` against `tpt.txt`
   for the twelve listed rates. A libpd-mode `line~` model (`nticks`, the per-tick values) against
   the dump of a C model of Pd's `line~` (`line_model.c`, not kept in the tree).
-- **Renders**: `harness/pdref.py --rows <the probe rows> --pdlang-arg -fcompat=libpd`:
+- **Renders**: `tests/tools/pdref.py --rows <the probe rows> --pdlang-arg -fcompat=libpd`:
   snr(pd, pdlang) = inf on t01-t05, t12, t14, t17, t18, t20-t22 at every geometry; t07-t09, t16
   and hvcc's `test-line.pd` at 44.1 / 48 kHz (`k_line48`) inf or above 90 dB. `check_rule.py`'s pd prediction applied to the
   pdlang column instead of hvcc's.

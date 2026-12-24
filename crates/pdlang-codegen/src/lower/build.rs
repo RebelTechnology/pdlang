@@ -1787,7 +1787,7 @@ fn bgm_sigctl(
     // the model does not prove takes the plan-index tie order with an `unproven-signal-order` warning
     // (`hv_snap_order`). Every other patch: plan order (identity, same IR).
     // (`hv_tree`: S5 or historical flattening -- a sub-patch with snapshot~ and no outlet~ is historical, and its
-    // plan order is NOT hvcc's order in general: probes p70a-c, `harness/testdata/fm6/`.)
+    // plan order is NOT hvcc's order in general: probes p70a-c, `crates/pdlang-codegen/testdata/fm6/`.)
     let qsnap_order: Vec<usize> = if qsnap_nodes.len() >= 2 && !patch.hv_tree.is_empty() {
         hv_snap_order(patch, &qsnap_nodes)?
     } else {

@@ -302,7 +302,7 @@ built $OUT/arm
 ```
 
 The gate also renders the same patch the way the project's test harness does (`pdlang render-emit-ctx` and a test shim,
-`harness/pdlang_param_shim.c`) with the same parameter values at the same times, and requires the file this program wrote to be
+`tests/tools/pdlang_param_shim.c`) with the same parameter values at the same times, and requires the file this program wrote to be
 identical to it, byte for byte, on native and on wasm32.
 
 ## C externals
@@ -493,11 +493,11 @@ What a host must know:
 
 A class with no built-in descriptor can be compiled from its own: describe its C once, compile the patch with
 `--ext-path=<dir>` naming the folder of descriptors, and link the external's C beside the object. `byogain~`
-(`harness/testdata/extpath/src/byogain~.c`, a signal times a gain, its creation argument or its `gain` method's float)
+(`crates/pdlang-control/testdata/extpath/src/byogain~.c`, a signal times a gain, its creation argument or its `gain` method's float)
 is the example:
 
 ```sh
-python3 harness/ext_descgen.py --class 'byogain~' --setup byogain_tilde_setup --src 'harness/testdata/extpath/src/byogain~.c' > mydesc/byogain~.desc
+python3 tests/tools/ext_descgen.py --class 'byogain~' --setup byogain_tilde_setup --src 'crates/pdlang-control/testdata/extpath/src/byogain~.c' > mydesc/byogain~.desc
 ```
 
 The generator runs the C under the externals runtime (in the build container, with `SCRATCH_DIR` set) and refuses a class that calls
@@ -505,12 +505,12 @@ what the runtime does not provide (files, the GUI, threads), naming the symbol. 
 methods, the object size and the heap; the file is named `<class>.desc`. Then compile with the folder and read the header:
 
 ```sh gate
-pdlang -c --ext-path=harness/testdata/extpath/descriptors -emit-header tests/patches/extpath/p365a_arg_gain.pd -o "$OUT/gain.o"
+pdlang -c --ext-path=crates/pdlang-control/testdata/extpath/descriptors -emit-header tests/patches/extpath/p365a_arg_gain.pd -o "$OUT/gain.o"
 grep -E 'byogain' "$OUT/gain.h"
 ```
 
 ```text gate-expect
- *   byogain~  (setup symbol byogain_tilde_setup; loaded from --ext-path, library byo byogain~.c  sha256 d96452236ce0a5f66e6105e533e9c724b637df946877de453d97616379fe18d8  licence unknown)
+ *   byogain~  (setup symbol byogain_tilde_setup; loaded from --ext-path, library byo byogain~.c  sha256 6092acd51685a55b3f9abe103dae45cbed8b8ca6424fa4e864ce9990e62531b9  licence unknown)
 void byogain_tilde_setup(void);
 ```
 
@@ -518,7 +518,7 @@ and link the external's C, compiled with `-DPD` (as Pd compiles its externals) a
 object, which carries the runtime the external calls (`libpdlang_ext.a` for the patch's built-in classes, if any):
 
 ```sh
-cc -O2 -DPD -I externals/include -c 'harness/testdata/extpath/src/byogain~.c' -o gain.o
+cc -O2 -DPD -I externals/include -c 'crates/pdlang-control/testdata/extpath/src/byogain~.c' -o gain.o
 cc -O2 -I include -o host main.c patch.o gain.o <outdir>/libpdlang_ext.a -lm
 ```
 
@@ -1000,7 +1000,7 @@ What you cannot do yet, or that differs from what you may expect:
 The commands marked `gate` and `gate-fail` in this file are the ones `ci/run.sh example` runs, in the order they appear here,
 from the repository root, with `pdlang` the driver of the commit under test. A `gate-fail` block must exit with status 1 and write
 no output file, and a `text gate-expect` block must equal the output of the command above it. The `c from=` snippets must be lines
-of `examples/host-c/main.c`. The page [OBJECTS.md](OBJECTS.md) must equal what `python3 harness/gen_objects.py` makes from
+of `examples/host-c/main.c`. The page [OBJECTS.md](OBJECTS.md) must equal what `python3 tests/tools/gen_objects.py` makes from
 `docs/STATUS.md`.
 
 The commands of [C externals](#c-externals) are not marked `gate`: the compliance suite runs their equivalents (the library

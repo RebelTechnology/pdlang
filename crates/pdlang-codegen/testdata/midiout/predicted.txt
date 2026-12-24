@@ -13,7 +13,7 @@ What changes in the compiler (plan, written before the code):
   output object.
 
 Predictions:
-1. harness/corpus.txt (2388 emits): 2388 identical, 0 differing, 0 emit errors. No row has a MIDI output object.
+1. tests/corpus/corpus.txt (2388 emits): 2388 identical, 0 differing, 0 emit errors. No row has a MIDI output object.
 2. the negative corpus (336): 336 identical. No row has a MIDI output object.
 3. the error corpus, the base's version (169 rows): every row identical (same refusal text / same bytes) EXCEPT
    r54_04_notein_to_noteout (the only row with a MIDI output object): base refuses (`noteout` is not lowered by the

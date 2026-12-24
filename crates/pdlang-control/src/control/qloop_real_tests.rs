@@ -1,5 +1,5 @@
 //! The run-time queue's synchronous-loop path on real patches: libs/pd/poly.pd's `pd count` sub-patch in the
-//! `harness/testdata/polycount/` probes, built on the reference machine ([`QueuePlan::run`] /
+//! `crates/pdlang-control/testdata/polycount/` probes, built on the reference machine ([`QueuePlan::run`] /
 //! [`QueuePlan::run_host`]).
 //!
 //! - On every real build the loop path is on but gated to the WIDENED poly counting-loop shape
@@ -22,7 +22,7 @@ use pdlang_front::diag::Diag;
 
 const DIR: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../harness/testdata/polycount/probes"
+    "/../../crates/pdlang-control/testdata/polycount/probes"
 );
 
 const SR: f64 = 48000.0;

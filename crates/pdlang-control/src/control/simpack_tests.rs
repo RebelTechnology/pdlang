@@ -5,7 +5,7 @@
 //! an `unpack` symbol slot in the pd modes, `simsym_tests.rs`), the
 //! messages where Pd and hvcc differ, a list into a signal object that Pd spreads over its inlets (the pd modes) and a
 //! `del` dispatch stay refused, and the public build keeps the old text for each. The renders against libpd and
-//! hvcc: `tests/patches/vanobj/p314*` (rows of `tests/cases/vanobj.mk`; the hvcc rows of `harness/corpus.txt`).
+//! hvcc: `tests/patches/vanobj/p314*` (rows of `tests/cases/vanobj.mk`; the hvcc rows of `tests/corpus/corpus.txt`).
 use crate::control::*;
 use crate::pdparse::CompatMode;
 use pdlang_front::diag::Diag;

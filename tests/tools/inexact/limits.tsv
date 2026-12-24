@@ -1,0 +1,44 @@
+# Tolerance limits per kernel for the inexact builds (tests/tools/inexact/tolerance.py --limits; docs/DESIGN-inexact.md
+# section 3). Each limit is about twice the kernel's measured worst error (tests/tools/inexact/kernel_err.c over the
+# object's input domain; the table in docs/DESIGN-inexact.md), rounded up. They bound a probe that exposes the
+# object's output (its signal, or a tone whose pitch it sets); a whole patch is judged by the limits of the kernels
+# it uses (--kernel, repeatable: the loosest of each).
+#   host:<object>    -fmath=host with the OWL map (tests/tools/inexact/owl_hostmath.c), firmware-size tables
+#   single:<object>  -fprecision=single (Pd's formula in binary32)
+# The compliance suite's inexact probes (tests/cases/inexact.mk: the -fsingle, -fmathowl and -fsingleowl rows) take
+# these values of their kernels, written in their row file (combined, host: and single:, under both flags;
+# tests/tools/test_inexact.py holds them equal); the lines here judge any render pair tolerance.py --kernel names.
+# max_cents bounds a tone the object's output sets (mtof~ -> osc~; ftom~ -> mtof~ -> osc~); max_abs is in the
+# output's own unit (MIDI pitch for ftom~, dB for rmstodb~); spec_max_db bounds the loud bands' level difference.
+# Columns are tab-separated; `-` = not checked.
+kernel	ser_min_db	max_abs	max_rel	max_cents	spec_max_db
+host:mtof~	-	-	4e-4	0.6	-
+host:ftom~	-	1.1e-3	-	0.11	-
+host:dbtorms~	-	-	3.5e-4	-	0.003
+host:rmstodb~	-	5.4e-4	-	-	-
+host:exp~	-	-	3.5e-4	-	0.003
+host:pow	-	-	4.4e-4	-	0.004
+host:sin	-	3.8e-5	-	-	-
+single:mtof~	-	-	8.5e-7	0.0015	-
+single:ftom~	-	2.9e-5	-	0.003	-
+single:dbtorms~	-	-	2e-6	-	0.00002
+single:rmstodb~	-	2.5e-5	-	-	-
+single:dbtopow~	-	-	4e-6	-	0.000035
+single:powtodb~	-	2.5e-5	-	-	-
+single:exp~	-	-	1.2e-7	-	-
+single:pow	-	-	1.2e-7	-	-
+single:sin	-	6.5e-8	-	-	-
+# The control kernels under -fprecision=single (the control mtof .. rmstodb take their signal objects' rows): line
+# for |s|, |t| <= 1000 (max_rel with tolerance.py's 1e-3 floor), tabread4 for a table within [-1, 1], array sum of
+# at most 64 points within [-1, 1], array quantile's index (it moves by one where the float walk crosses zero
+# first), env~'s dB output.
+single:line	-	6.6e-4	3.2e-4	-	-
+single:tabread4	-	3.2e-7	-	-	-
+single:array-sum	-	8e-6	-	-	-
+single:array-quantile	-	1	-	-	-
+single:env~	-	2.3e-5	-	-	-
+single:tabread4~	-	1.2e-5	-	-	-
+single:tabosc4~	-	-	-	0.071	-
+single:vd~	155	2.4e-7	-	-	-
+single:vcf~	132	-	-	-	-
+single:hip~	121	3.8e-6	-	-	-

@@ -1,6 +1,6 @@
 #!/bin/sh
 # tests/tools/test_irpipe.sh: the IR normaliser of tests/tools/irpipe.sh (`--norm`), on the committed modules of
-# harness/testdata/irpipe/ (no build, no LLVM; ci/run.sh quick runs it):
+# tests/fixtures/irpipe/ (no build, no LLVM; ci/run.sh quick runs it):
 #   preds_a.ll / preds_b.ll  one function, the same but for the order of a loop header's predecessors (its
 #       `; preds` comment and both phis, each phi with two forward references, so the renumbering alone would
 #       name them in the other order) and of an exit block's two predecessors: equal once normalised, and equal to
@@ -11,7 +11,7 @@ set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
 IRP="$HERE/irpipe.sh"
-T="$ROOT/harness/testdata/irpipe"
+T="$ROOT/tests/fixtures/irpipe"
 W=$(mktemp -d) || exit 1
 trap 'rm -rf "$W"' EXIT
 fails=0

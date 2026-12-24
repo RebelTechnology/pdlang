@@ -1,0 +1,16 @@
+class              pfxctor~
+setup              pfxctor_tilde_setup
+library            fixture  pdlang unit tests, no C source
+pd                 0.56-5 f009fd8d  extrt 1
+creation           A_GIMME
+inlets             s s s
+outlets            s
+methods            signal dsp(!)
+size               80
+heap_ctor          const 0
+heap_msg           0
+clocks             0
+alloc_in_perform   no
+emits_from_perform no
+variadic           none
+inlet_scalars      1=arg0:0 2=ctor

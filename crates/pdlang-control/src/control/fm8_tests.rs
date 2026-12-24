@@ -2,7 +2,7 @@ use super::*;
 use crate::pdparse::parse_patch_hvcc as parse_patch;
 
 fn load(rel: &str) -> Patch {
-    load_in("harness/testdata/fm8", rel)
+    load_in("crates/pdlang-control/testdata/fm8", rel)
 }
 
 /// The compliance suite's hvcc-mode refusal patch `rel` (`tests/patches/hvrefused/`, also its `refused` rows).

@@ -4,7 +4,7 @@
 # error); pinx_ftom: ftom~ -> mtof~ -> osc~ over 200..400 Hz (left) and ftom~ over 8.18..12500 Hz (right); the others
 # their object on two ramps over its domain (dbtorms~ over 0..120 and 0..60 dB, rmstodb~ over 1e-5..10 and
 # 1e-5..0.01, exp~ over [-10, 10] and [-10, 0], expr~ pow(x, 1.5) over (0, 1] and (0, 0.001], expr~ sin over
-# [-pi, pi] and [0, pi/2]). Each was written by harness/mkprobe.py; pinx_pow's and pinx_sin's `$v1` are unescaped,
+# [-pi, pi] and [0, pi/2]). Each was written by tests/tools/mkprobe.py; pinx_pow's and pinx_sin's `$v1` are unescaped,
 # as hvcc's expr parser needs them (Pd reads both forms).
 #
 # The pd modes vs libpd: every probe is exact but pinx_exp and pinx_sin, where libpd's -ffast-math vector loops call
@@ -17,10 +17,10 @@
 # -fprecision=single, Pd's formulas in binary32), `<row>-fmathowl` (libpd, pdlang, hvcc: with -fmath=host, linked with
 # the OWL map, rules.mk OWL_HOSTMATH: OwlProgram's kernels and the firmware-size tables, as on the pedal; also judged by
 # `nolibm`) and `<row>-fsingleowl` (libpd, pdlang: both flags) (tools/cases.py inexact_rows), each judged by `tol`
-# against the row's own render, the default build. The limits are the kernel limits of harness/inexact/limits.tsv,
-# about twice each kernel's measured worst error over its input domain (harness/inexact/kernel_err.c; the table of
+# against the row's own render, the default build. The limits are the kernel limits of tests/tools/inexact/limits.tsv,
+# about twice each kernel's measured worst error over its input domain (tests/tools/inexact/kernel_err.c; the table of
 # docs/DESIGN-inexact.md): `single:<object>` for -fsingle, `host:<object>` for -fmathowl, the looser of the two for
-# -fsingleowl (the host: ones, each the looser here; harness/test_inexact.py holds the arguments to the file). A pitch
+# -fsingleowl (the host: ones, each the looser here; tests/tools/test_inexact.py holds the arguments to the file). A pitch
 # kernel's tone (mtof~ into osc~) is held to cents only, since its phase drifts by the pitch error and a sample-wise
 # measure on the tone grows without bound; the object's own output to its relative or absolute error (max_abs in the
 # output's unit: MIDI pitch for ftom~, dB for rmstodb~); dbtorms~, exp~ and pow also to the level of their loud

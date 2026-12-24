@@ -49,7 +49,7 @@ import sys
 import tokenize
 
 # The roots the quick tier checks.
-SCOPE = ["crates", "src", "ci", "examples", "tests", "harness", "devx"]
+SCOPE = ["crates", "src", "ci", "examples", "tests", "devx"]
 
 # Files the lint does not read, each with its reason: (path or folder prefix ending in `/`, or a glob over one
 # folder's file names as `folder/*.ext`, reason).

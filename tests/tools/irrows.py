@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""irrows.py [TESTS]: the suite's rows as harness/irdiff_mode.sh compares them, one line per patch a row of
+"""irrows.py [TESTS]: the suite's rows as tests/tools/irdiff_mode.sh compares them, one line per patch a row of
 TESTS/cases/*.mk names (TESTS: default the tests/ folder holding this file), in path order:
 
     <patch>\t<modes>\t<receive-all modes>\t<ext-path>\t<copy>

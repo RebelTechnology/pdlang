@@ -250,7 +250,7 @@ fn diag_opts(args: &[String], cmd: &str, extra: &str) -> Result<DiagOpts, u8> {
     let (rest, seeds) = split_seed_flag(args, "--random-seed")
         .map_err(|e| usage_err(format!("pdlang: error: {}", e)))?;
     // `-fcompat=` as the render commands (default pdlang), so a caller that explains an
-    // hvcc-mode emit (harness/plib/plib_report.py) asks in hvcc mode.
+    // hvcc-mode emit (tests/tools/plib/plib_report.py) asks in hvcc mode.
     let (rest, compat) = split_compat(&rest).map_err(usage_err)?;
     let (rest, text_line_cap) = split_text_line_cap(&rest).map_err(usage_err)?;
     let (rest, pool_cap) = split_max_pending_messages(&rest).map_err(usage_err)?;

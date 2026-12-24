@@ -10,7 +10,7 @@ v0.17.3 (`6fa166d`, the bind-mounted oracle checkout); it is gated in `full`.
 ## 1. Method
 
 **The class table** is the compliance suite's `hvscope` family (`tests/cases/hvscope.mk`, its probes
-`tests/patches/hvscope/phvs_*.pd`, written by `harness/hvcc_scope.py --write`; tests/README.md): one row per object or
+`tests/patches/hvscope/phvs_*.pd`, written by `tests/tools/hvcc_scope.py --write`; tests/README.md): one row per object or
 abstraction listed in supported.md's sections Message Objects, Signal Objects, Cyclone, Other externals and Supported
 Abstractions (214 rows), each mapped to its suite row by a `# supported.md <row>, <section>: <name>` line, and
 `make -C tests validate` fails when the mapped rows are not supported.md's (a new supported.md row fails the `tests`
@@ -18,7 +18,7 @@ leg until the generator writes its probe). Each row gets one typical probe:
 
 | source of the box | rows | probe |
 |---|---|---|
-| vanilla Pd 0.56-5 creates it (`harness/forms/vanilla-0.56-5.tsv`) | 173 | `harness/forms/vanilla.py`'s args probe unchanged: its typical creation arguments and partners, a `[loadbang]` into a control box's left inlet, `[sig~ 1]` into every signal inlet, every outlet observed; ports as Pd reports them when it opens the box |
+| vanilla Pd 0.56-5 creates it (`crates/pdlang-front/data/vanilla-0.56-5.tsv`) | 173 | `tests/tools/forms/vanilla.py`'s args probe unchanged: its typical creation arguments and partners, a `[loadbang]` into a control box's left inlet, `[sig~ 1]` into every signal inlet, every outlet observed; ports as Pd reports them when it opens the box |
 | one of Pd's extra abstractions (hilbert~, complex-mod~, rev1~, rev2~, rev3~) | 5 | the same probe, the abstraction files (copied unchanged from the pinned Pd archive into `tests/patches/hvscope/`, `tests/PROVENANCE`) next to it; `hilbert~`'s row is `tests/cases/hvhilbert.mk`'s `philbert_abs-hvcc`, which loads it |
 | an hvcc library abstraction (pd2hv `libs/cyclone`, `libs/else`, `libs/heavy`) | 23 | the same probe shape, ports read from the abstraction's top-level inlets / outlets |
 | an hvcc built-in binop (cyclone's `equals~` ... `notequals~`, pd2hv `PdBinopObject`) | 6 | the same probe shape, two signal inlets, one signal outlet |
@@ -134,7 +134,7 @@ undefined, hvcc mode's rule is **phase 0**, the same point of the cycle as phase
 renders nothing to compare with. hvcc's emcc build saturates the conversion to 0xffffffff instead (a `phasor~` then
 outputs 1 - 2^-23 where the native build outputs 0): pdlang's wasm32 build follows the native one. Gated vs hvcc's
 native C by the compliance suite's `tests/cases/hvphase.mk` (exact, native and wasm32; the infinity row compiles and
-renders only) and the OWL library patches gamAray and modulAtron (`harness/plib/gate-patches.txt`). The pd modes keep
+renders only) and the OWL library patches gamAray and modulAtron (`tests/tools/plib/gate-patches.txt`). The pd modes keep
 Pd's own phase path; their static schedule still refuses a phase whose hvcc wrap is undefined.
 
 **Delay time messages.** A message into `delread~`'s delay-time inlet (inlet 0; hvcc's libs/pd/delread~.pd) lowers in
@@ -155,7 +155,7 @@ the table's start at the same sample, before anything is read, so the reader rea
 rule as measured; a delay of 0 or below is hvcc's one sample. Gated vs hvcc's native C by the compliance suite's
 `tests/cases/hvdelt.mk` (exact, native and wasm32: a loadbang message, a host parameter, a ramp of fractional delays,
 0 ms and a negative delay, delays at and past the line, delays sent at the write head's wrap, two readers of one line,
-one in its writer's feedback loop) and the OWL library patch Pluck (`harness/plib/gate-patches.txt`). The model was
+one in its writer's feedback loop) and the OWL library patch Pluck (`tests/tools/plib/gate-patches.txt`). The model was
 checked sample by sample against hvcc's goldens before the lowering (each sample's delay measured from a delayed
 `phasor~`). The pd modes keep Pd's own path (`sigdelread_float`, re-seeked at the next 64-sample tick).
 
@@ -199,7 +199,7 @@ The methods per `tests/*.py` and the legs that pass them:
 |---|---|---|---|---|---|---|---|
 | test_control.py | 108 | test_select | test_list_store2 (documented, not run: hvcc's own emcc build prints garbage, hvN = G, hvE != G; `docs/DESIGN-control-runtime.md`; p52e, the same patch with numeric lists, is a row of `tests/cases/ctlprobe.mk`, `ctlprobe-p52e_list_store2_numeric-hvcc`) | tests (the `ctlvec-test-*-hvcc` rows of `tests/cases/ctlvec.mk`, vs hvcc's own C; HV_SIMD_NONE, gcc; the 5 expect-error vectors `refused` / `warned` rows, test_empty_message a trace row) | yes | 106 of 108 (107 run) | 106 of 108 (107 run) |
 | test_control_expr.py | 48 | test_complex_expr2 (commented out) | - | tests (the `ctlexpr-test-*-hvcc` rows of `tests/cases/ctlexpr.mk`, vs hvcc's own C; HV_SIMD_NONE, gcc) | yes | 47 of 48 (47 run) | 47 of 48 (47 run) |
-| test_midi.py | 14 | test_midiin | test_midiin (`harness/midi_vectors.py --all`: hvcc's native build prints 0 of the golden's 465 lines) | tests (the `hvmidi-test-*-hvcc` rows of `tests/cases/hvmidi.mk`, vs hvcc's own C; HV_SIMD_NONE, gcc) | yes | 13 of 14 (13 run) | 13 of 14 (13 run) |
+| test_midi.py | 14 | test_midiin | test_midiin (`tests/tools/midi_vectors.py --all`: hvcc's native build prints 0 of the golden's 465 lines) | tests (the `hvmidi-test-*-hvcc` rows of `tests/cases/hvmidi.mk`, vs hvcc's own C; HV_SIMD_NONE, gcc) | yes | 13 of 14 (13 run) | 13 of 14 (13 run) |
 | test_midi_out.py | 14 | test_midiout (no golden file) | - | tests (the `hvmidi-test-*out*-hvcc` rows of `tests/cases/hvmidi.mk`, the host sends in the trace) | yes | 13 of 14 (13 run) | 13 of 14 (13 run) |
 | test_signal.py | 2 | - | - | sweep (corpus rows verbatim_test-line, verbatim_test-phasor-control; SNR vs hvcc, not vs hvcc's golden .wav) | yes (`sweep_quick`) | 2 of 2 (2 run) | 2 of 2 (2 run) |
 | test_signal_cyclone.py | 14 | test_bit_shift | - | tests (the `hvcyclone-test-*-hvcc` rows of `tests/cases/hvcyclone.mk`, vs hvcc's own C; HV_SIMD_NONE, gcc) | yes | 13 of 14 (13 run) | 13 of 14 (13 run) |
@@ -283,7 +283,7 @@ crash under HV_SIMD_SSE_FMA / AVX; pdlang's hvcc mode compares with HV_SIMD_NONE
    through poly.pd's `f`: poly.pd's `Clear` counting loop is unrolled, `docs/DESIGN-control-runtime.md` section 86;
    the loop texts name the user boxes, section 100.5 there); with `stop` only, or
    load-driven, it builds.
-   The counting loop (`harness/testdata/polycount/`, probes `pc223a`-`i`) builds on the run-time queue as a
+   The counting loop (`crates/pdlang-control/testdata/polycount/`, probes `pc223a`-`i`) builds on the run-time queue as a
    `QStmt::Loop`: `qsim.rs` `send_loop` gates the loop to the WIDENED counting-loop shape only, and a finite,
    exactly-unrollable recursion (the vanilla `until`) keeps unrolling into its plain program byte-for-byte
    (`ActiveKey::widened_hdr`). The suite rows `hvctl-pc223a_n0_print-hvcc` .. `hvctl-pc223d_twice_print-hvcc`

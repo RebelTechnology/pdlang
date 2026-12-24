@@ -1,0 +1,10 @@
+# The flat patch sets tests/tools/irdiff_mode.sh compares besides the probes (its header, "Rows"): one folder per line,
+# relative to the worktree root. Every `*.pd` directly in a listed folder is a row, but for an abstraction another
+# `.pd` of the folder uses (an `#X obj` naming its stem): a folder is listed only when each of its other `.pd` files is
+# a root patch that compiles on its own (a refusal is a result too), never one holding an include file or an
+# abstraction only a patch elsewhere uses. A folder under a `probes/` folder is listed by the probe glob already.
+crates/pdlang-codegen/testdata/vreadseed
+crates/pdlang-codegen/testdata/init/ctl
+crates/pdlang-codegen/testdata/blocksafe
+crates/pdlang-control/testdata/ctltimed/retired
+crates/pdlang-control/testdata/ctltimed/herr

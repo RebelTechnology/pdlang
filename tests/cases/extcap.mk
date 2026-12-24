@@ -8,7 +8,7 @@
 
 # The arguments of this file's patches (tools/cases.py, tests/README.md "Arguments"), each written only where it
 # deviates from the default.
-EXT_PATH.p367d_lets_past := harness/testdata/extpath/fixtures
+EXT_PATH.p367d_lets_past := crates/pdlang-control/testdata/extpath/fixtures
 
 # p367a: `osc~ 440` through 16 `p367_x8`, 128 `lrshift~ 0` (128 instances, no inlet past a box's first, 128 outlets),
 # to both dac~ inlets.
@@ -24,7 +24,7 @@ p367b_lets_cap-libpd p367b_lets_cap-pdlang: golden/libpd/p367b_lets_cap.out
 p367c_inst_past-libpd p367c_inst_past-pdlang:
 	refused $@ $^ "a patch with 129 C external instances is not lowered in libpd / pdlang mode: the externals runtime's table of C external instances holds 128 per patch"
 
-# p367d: `osc~ 440` through 11 `p367_r8`, 88 `pfxcres~` (a fixture descriptor of harness/testdata/extpath/fixtures with
+# p367d: `osc~ 440` through 11 `p367_r8`, 88 `pfxcres~` (a fixture descriptor of crates/pdlang-control/testdata/extpath/fixtures with
 # four signal inlets, no C: the row is never rendered), each making three inlets beside its own: the 86th box takes the
 # inlets to 258 and is refused.
 p367d_lets_past-libpd p367d_lets_past-pdlang:

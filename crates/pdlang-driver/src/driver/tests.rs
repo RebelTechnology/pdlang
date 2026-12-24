@@ -1033,12 +1033,12 @@ fn the_lowered_externals_compile_in_the_pd_modes_and_are_refused_in_hvcc_mode_as
     }
 }
 
-/// `harness/testdata/extpath/fixtures`: descriptors of classes no library defines (`pfx<shape>`), one per
+/// `crates/pdlang-control/testdata/extpath/fixtures`: descriptors of classes no library defines (`pfx<shape>`), one per
 /// shape of class the lowering builds. The loaded classes are the process's: no test of this binary relies on a `pfx`
 /// class being unknown in the pd modes.
 fn fixtures() -> String {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../harness/testdata/extpath/fixtures")
+        .join("../../crates/pdlang-control/testdata/extpath/fixtures")
         .to_string_lossy()
         .to_string()
 }

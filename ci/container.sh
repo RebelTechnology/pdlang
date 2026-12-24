@@ -19,7 +19,7 @@
 #   * the OWL patch library $PDLANG_PLIB_SRC (read-only; `ci/run.sh plib` and the library legs; skipped
 #     with a note when unset or absent)
 #   * the OwlProgram checkout $PDLANG_OWLPROG_SRC (read-only; its maths sources build the inexact leg's
-#     `-fmath=host` OWL map, harness/inexact/build_owl_hostmath.sh; skipped with a note when unset or absent)
+#     `-fmath=host` OWL map, tests/tools/inexact/build_owl_hostmath.sh; skipped with a note when unset or absent)
 #   * the hvcc reference store $PDLANG_REFCACHE_DIR (read-write; created when missing; not mounted
 #     with PDLANG_REFCACHE=off). The container also gets PDLANG_IMAGE_ID (this image's ID) for the cache key.
 #   * the shared golden cache $PDLANG_GOLDEN_CACHE when set (read-write, at every spelling as above; created when missing;
@@ -54,7 +54,7 @@
 # BENCH_ARGS, PDLANG_CTX_PARTITION, PDLANG_REFCACHE_STATS, PDLANG_EXT_NO_PIN (passed in when set, any path
 # in the worktree or $SCRATCH_DIR; the list is in `run` below),
 # PDLANG_COMMIT (not a knob: set in the container to the host's `git -C <worktree root> rev-parse HEAD`,
-# unset when that fails; pdlang-tools/harness/owl/devtest/build.sh writes it to its manifest, `pdlang --version` names it),
+# unset when that fails; pdlang-tools/tests/tools/owl/devtest/build.sh writes it to its manifest, `pdlang --version` names it),
 # PDLANG_COMMIT_DIRTY (not a knob: 1 when a tracked file of the worktree differs from that commit),
 # PDLANG_CARGO_JOBS (N in the cargo home's config.toml `[build] jobs = N` written when that
 # file is missing, default 4; an existing file is never changed), DOCKER (the docker command, default docker).
@@ -307,7 +307,7 @@ run () {
   fi
   # The hvcc reference store, READ-WRITE, plus the image ID (part of every cache key).
   # PDLANG_REFCACHE=off mounts nothing. An unusable store is not an error: the harness behaves as
-  # `off` with one warning line (harness/refcache.py).
+  # `off` with one warning line (tests/tools/refcache.py).
   local rc=()
   case "$REFCACHE_MODE" in
     off) envs+=(-e "PDLANG_REFCACHE=off") ;;
@@ -340,7 +340,7 @@ run () {
     echo "ci/container.sh: note: OWL patch library PDLANG_PLIB_SRC=${PLIB_SRC:-(unset)} absent, not mounted" >&2
   fi
   # The OwlProgram checkout, READ-ONLY (its files are read in place, never copied into the tree);
-  # skipped with a note when PDLANG_OWLPROG_SRC is unset or absent (harness/inexact/build_owl_hostmath.sh
+  # skipped with a note when PDLANG_OWLPROG_SRC is unset or absent (tests/tools/inexact/build_owl_hostmath.sh
   # then stops).
   local owlprog=()
   if [ -n "$OWLPROG_SRC" ] && [ -d "$OWLPROG_SRC" ]; then
@@ -397,7 +397,7 @@ run () {
     echo "ci/container.sh: note: golden cache PDLANG_GOLDEN_CACHE unset, not mounted (a suite run renders every golden)" >&2
   fi
   # Core dumps off in every container, so a driver that aborts leaves no core file in the worktree
-  # (harness/test_pdcheck.py in `quick` fails on one).
+  # (tests/tools/test_pdcheck.py in `quick` fails on one).
   local cmd=("$DOCKER" run --rm ${tty[@]+"${tty[@]}"}
              --ulimit core=0
              --user "$(id -u):$(id -g)"

@@ -113,7 +113,7 @@ exact multiply order.
 
 ## 3. Output geometry (what the renderer must write)
 
-Driver: `harness/render_driver.c` calls `hv_processInline(ctx, NULL, out, blockSize)`
+Driver: `tests/tools/render_driver.c` calls `hv_processInline(ctx, NULL, out, blockSize)`
 per block and `fwrite`s `nOut * blockSize` floats per block, **channel-major
 (non-interleaved)**: `[ch0 block][ch1 block]` per block (see `processInline` in
 `Heavy_heavy.cpp`: `bOut[0]=outputBuffers+0*n4`, `bOut[1]=outputBuffers+1*n4`).

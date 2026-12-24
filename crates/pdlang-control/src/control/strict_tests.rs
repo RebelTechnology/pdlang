@@ -513,7 +513,11 @@ fn b77_rule_p_exclusive_pairs_unit() {
 }
 
 fn fm12_probe(stem: &str) -> Option<String> {
-    std::fs::read_to_string(format!("{}/harness/testdata/fm12/probes/{}.pd", EV, stem)).ok()
+    std::fs::read_to_string(format!(
+        "{}/crates/pdlang-control/testdata/fm12/probes/{}.pd",
+        EV, stem
+    ))
+    .ok()
 }
 
 /// `pipe_bound` with Rule I's internal switch set for this test thread only.

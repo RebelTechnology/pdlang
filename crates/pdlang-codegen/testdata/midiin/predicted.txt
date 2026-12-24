@@ -6,7 +6,7 @@
 # verbatim; its `r __hv_<x>in` receives become HOST receivers addressed by hvcc's hash through a new ctx
 # entry point `pdlang_send_message` (emitted ONLY in such a patch). Nothing else changes path, IR or text.
 #
-# Grep evidence (run before the change): no file referenced by harness/corpus.txt or the negative and error corpora of the time
+# Grep evidence (run before the change): no file referenced by tests/corpus/corpus.txt or the negative and error corpora of the time
 # contains a MIDI input object or an `__hv_<x>in` name (0 / 0 / 0 files).
 #
 # 1. compare-bin vs a debug build of the base tree:

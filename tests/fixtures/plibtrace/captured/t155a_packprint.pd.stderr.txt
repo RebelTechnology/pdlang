@@ -1,0 +1,68 @@
+pd_time: ms=0.000000000
+pd_print: pd 0.56.5
+pd_time: ms=0.000000000
+pd_print: bonk version 1.5
+pd_time: ms=0.000000000
+pd_print: fiddle version 1.1 TEST4
+pd_time: ms=0.000000000
+pd_print: pd~ version 0.54
+pd_time: ms=0.000000000
+pd_print: pique 0.1 for PD version 23
+pd_time: ms=0.000000000
+pd_print: xy: 0pd_print:  0pd_print:  0pd_print: 
+pd_time: ms=35.000000000
+pd_print: xy: 1pd_print:  1pd_print:  1pd_print: 
+pd_time: ms=70.000000000
+pd_print: xy: 2pd_print:  2pd_print:  2pd_print: 
+pd_time: ms=105.000000000
+pd_print: xy: 3pd_print:  3pd_print:  3pd_print: 
+pd_time: ms=140.000000000
+pd_print: xy: 4pd_print:  4pd_print:  4pd_print: 
+pd_time: ms=175.000000000
+pd_print: xy: 5pd_print:  5pd_print:  5pd_print: 
+pd_time: ms=210.000000000
+pd_print: xy: 6pd_print:  6pd_print:  6pd_print: 
+pd_time: ms=245.000000000
+pd_print: xy: 7pd_print:  7pd_print:  7pd_print: 
+pd_time: ms=280.000000000
+pd_print: xy: 8pd_print:  8pd_print:  8pd_print: 
+pd_time: ms=315.000000000
+pd_print: xy: 9pd_print:  9pd_print:  9pd_print: 
+pd_time: ms=350.000000000
+pd_print: xy: 10pd_print:  10pd_print:  10pd_print: 
+pd_time: ms=385.000000000
+pd_print: xy: 11pd_print:  11pd_print:  11pd_print: 
+pd_time: ms=420.000000000
+pd_print: xy: 12pd_print:  12pd_print:  12pd_print: 
+pd_time: ms=455.000000000
+pd_print: xy: 13pd_print:  13pd_print:  13pd_print: 
+pd_time: ms=490.000000000
+pd_print: xy: 14pd_print:  14pd_print:  14pd_print: 
+pd_time: ms=525.000000000
+pd_print: xy: 15pd_print:  15pd_print:  15pd_print: 
+pd_time: ms=560.000000000
+pd_print: xy: 16pd_print:  16pd_print:  16pd_print: 
+pd_time: ms=595.000000000
+pd_print: xy: 17pd_print:  17pd_print:  17pd_print: 
+pd_time: ms=630.000000000
+pd_print: xy: 18pd_print:  18pd_print:  18pd_print: 
+pd_time: ms=665.000000000
+pd_print: xy: 19pd_print:  19pd_print:  19pd_print: 
+pd_time: ms=700.000000000
+pd_print: xy: 20pd_print:  20pd_print:  20pd_print: 
+pd_time: ms=735.000000000
+pd_print: xy: 21pd_print:  21pd_print:  21pd_print: 
+pd_time: ms=770.000000000
+pd_print: xy: 22pd_print:  22pd_print:  22pd_print: 
+pd_time: ms=805.000000000
+pd_print: xy: 23pd_print:  23pd_print:  23pd_print: 
+pd_time: ms=840.000000000
+pd_print: xy: 24pd_print:  24pd_print:  24pd_print: 
+pd_time: ms=875.000000000
+pd_print: xy: 25pd_print:  25pd_print:  25pd_print: 
+pd_time: ms=910.000000000
+pd_print: xy: 26pd_print:  26pd_print:  26pd_print: 
+pd_time: ms=945.000000000
+pd_print: xy: 27pd_print:  27pd_print:  27pd_print: 
+pd_time: ms=980.000000000
+pd_print: xy: 28pd_print:  28pd_print:  28pd_print: 

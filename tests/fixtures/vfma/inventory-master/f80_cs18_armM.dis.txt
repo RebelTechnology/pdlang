@@ -1,0 +1,39 @@
+
+$SCRATCH_DIR/rows/f80_cs18/armM.o:	file format elf32-littlearm
+
+Disassembly of section .text:
+
+00000000 <pdlang_render>:
+       0: e92d 43f0    	push.w	{r4, r5, r6, r7, r8, r9, lr}
+       4: b085         	sub	sp, #0x14
+       6: ea4f 0c41    	lsl.w	r12, r1, #0x1
+       a: f04f 0e00    	mov.w	lr, #0x0
+       e: f04f 537a    	mov.w	r3, #0x3e800000
+      12: f04f 0900    	mov.w	r9, #0x0
+      16: f04f 0800    	mov.w	r8, #0x0
+      1a: e003         	b	0x24 <pdlang_render+0x24> @ imm = #0x6
+      1c: f119 0901    	adds.w	r9, r9, #0x1
+      20: f148 0800    	adc	r8, r8, #0x0
+      24: ebb9 0502    	subs.w	r5, r9, r2
+      28: f178 0500    	sbcs	r5, r8, #0x0
+      2c: f8cd 9008    	str.w	r9, [sp, #0x8]
+      30: f8cd 800c    	str.w	r8, [sp, #0xc]
+      34: d214         	bhs	0x60 <pdlang_render+0x60> @ imm = #0x28
+      36: fba9 650c    	umull	r6, r5, r9, r12
+      3a: 2700         	movs	r7, #0x0
+      3c: 2500         	movs	r5, #0x0
+      3e: bf00         	nop
+      40: 1a7c         	subs	r4, r7, r1
+      42: f175 0400    	sbcs	r4, r5, #0x0
+      46: 9700         	str	r7, [sp]
+      48: 9501         	str	r5, [sp, #0x4]
+      4a: d2e7         	bhs	0x1c <pdlang_render+0x1c> @ imm = #-0x32
+      4c: 19f4         	adds	r4, r6, r7
+      4e: f840 e024    	str.w	lr, [r0, r4, lsl #2]
+      52: 440c         	add	r4, r1
+      54: 3701         	adds	r7, #0x1
+      56: f840 3024    	str.w	r3, [r0, r4, lsl #2]
+      5a: f145 0500    	adc	r5, r5, #0x0
+      5e: e7ef         	b	0x40 <pdlang_render+0x40> @ imm = #-0x22
+      60: b005         	add	sp, #0x14
+      62: e8bd 83f0    	pop.w	{r4, r5, r6, r7, r8, r9, pc}

@@ -20,7 +20,7 @@ const PROBES: &str = concat!(
     concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
     "/tests/patches/vanobj"
 );
-/// harness/plibpd.py's render length (94 blocks of 512 frames): the metro ticks at 0 .. 1000 ms.
+/// tests/tools/plibpd.py's render length (94 blocks of 512 frames): the metro ticks at 0 .. 1000 ms.
 const SAMPLES: u64 = 94 * 512;
 
 fn pt(body: &str, mode: CompatMode) -> Patch {

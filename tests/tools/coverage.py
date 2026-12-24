@@ -5,7 +5,7 @@
   coverage.py code --target P <llvm-cov export -summary-only JSON>
 
 behaviour: the share of the cells of the in-scope vanilla objects that a test row exercises. The objects are the
-rows of the inventory T (harness/forms/vanilla-0.56-5.tsv) that Pd creates, less the Excluded and Deferred tables of S
+rows of the inventory T (crates/pdlang-front/data/vanilla-0.56-5.tsv) that Pd creates, less the Excluded and Deferred tables of S
 (docs/VANILLA-SCOPE.md); an alias counts as its target. A cell is one method of the object's first inlet, read from
 Pd's source D (class_addmethod / class_addfloat / ... and CLASS_MAINSIGNALIN on every class the object's name
 creates, A_CANT methods left out), or one further inlet (the inventory's inlet count). Pd names a two-word object's

@@ -2,7 +2,7 @@
  * HVCC_TARGET=wasm32), forced in with `-include` on that one source; hvcc's own C is compiled without it.
  *
  * emscripten's STANDALONE_WASM libc has no open(): fopen returns NULL whatever wasmtime preopens
- * (harness/emcc_oracle.py measured it). So the renderer's files are the standard streams instead, which
+ * (tests/tools/emcc_oracle.py measured it). So the renderer's files are the standard streams instead, which
  * hvcc_render.sh redirects: the first file opened for writing (the audio, argv[1]) is stdout, the second
  * (the trace, argv[2]) is stderr, and a file opened for reading (the host events) is stdin. fclose flushes.
  * hvcc_render.c's own error messages then reach the trace file; they come only with a non-zero exit, on

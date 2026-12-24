@@ -13,7 +13,7 @@
 # target is left out of the library; the exit status is 0 when every class built, 1 otherwise. `classes` prints the
 # class names and exits; `sources` prints the `<class>:<source>` items (each source relative to externals/src), `shared`
 # the `CORE_SHARED` sources and `getbytes-header` the `CORE_HDR` classes, one a line, for the harness and the suite's
-# native rows, which build those classes as this script does (harness/plibpd.py `ext_link_objects`,
+# native rows, which build those classes as this script does (tests/tools/plibpd.py `ext_link_objects`,
 # tests/tools/render.sh).
 #
 # `--extrt-only` writes <outdir>/libpdlang_extrt.a, the externals runtime (externals/extrt/extrt.c) alone, its object
@@ -27,7 +27,7 @@
 # classes.txt). Its functions are each in a section of their own: a patch that links it with -Wl,--gc-sections keeps
 # only those its classes reach, so a helper that calls what the runtime does not define (a Pd array's) costs nothing to a
 # class that does not reach it (the descriptor generator refuses one that does). When `--src DIR` holds the library's
-# `manifest.txt`, a class it names on a `getbytes-header` line (harness/ext_descgen.py `read_manifest`; FILE's item
+# `manifest.txt`, a class it names on a `getbytes-header` line (tests/tools/ext_descgen.py `read_manifest`; FILE's item
 # names it by the class or by its setup) is compiled with the runtime's getbytes family that writes malloc's header
 # (extrt.c `pdlang_ext_hdr_getbytes`), so its C may realloc or free a getbytes block as Pd's libc build lets it.
 #
@@ -53,7 +53,7 @@
 #   WASI_SDK     the wasi-sdk directory (wasm32; default /opt/wasi-sdk)
 #   ARM_GNU_BIN  the directory of arm-none-eabi-gcc (arm; default: on PATH)
 #
-# The flags are the harness's (harness/plibpd.py `EXT_LINKED_FLAGS`): -O2, IEEE arithmetic, for every class, plus
+# The flags are the harness's (tests/tools/plibpd.py `EXT_LINKED_FLAGS`): -O2, IEEE arithmetic, for every class, plus
 # -ffunction-sections -fdata-sections so that a link with -Wl,--gc-sections drops the runtime functions and classes
 # a patch does not use. Every class is built this way, so `bob~` here is not libpd's `-O3 -ffast-math` build of it:
 # the harness measures the two at 160-186 dB SNR of each other (a filter near instability amplifies the last bits of
@@ -70,7 +70,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 CLASSES="lrshift~:pd/lrshift~.c bob~:pd/bob~.c choice:pd/choice.c loop~:pd/loop~.c sigmund~:pd/sigmund~.c fiddle~:pd/fiddle~.c"
 CLASSES="$CLASSES bonk~:pd/bonk~_nofile.c pique:pd/pique.c"
 # the core's classes built with the getbytes that writes malloc's header (as a library manifest's `getbytes-header`
-# line names one; harness/ext_descgen.py MANIFEST `getbytes_header`)
+# line names one; tests/tools/ext_descgen.py MANIFEST `getbytes_header`)
 CORE_HDR="sigmund~ bonk~"
 # sources of helpers the classes call, relative to externals/src, compiled into libpdlang_ext.a beside them
 CORE_SHARED="pd/fft.c"
@@ -218,7 +218,7 @@ failed=0
 objs=""
 # a class's malloc / calloc / realloc / free are the runtime's, served from its heap (extrt.c `pdlang_ext_malloc`), and its
 # `time` the runtime's, which reads 0 (`pdlang_ext_time`); the descriptor generator compiles with the same flags
-# (harness/ext_descgen.py ALLOC_FLAGS)
+# (tests/tools/ext_descgen.py ALLOC_FLAGS)
 allocflags="-Dmalloc=pdlang_ext_malloc -Dcalloc=pdlang_ext_calloc -Drealloc=pdlang_ext_realloc -Dfree=pdlang_ext_free"
 allocflags="$allocflags -Dtime=pdlang_ext_time"
 # and its `fprintf` the runtime's, which drops the stream and posts the line (`pdlang_ext_eprintf`), with fortify off so
@@ -226,7 +226,7 @@ allocflags="$allocflags -Dtime=pdlang_ext_time"
 allocflags="$allocflags -U_FORTIFY_SOURCE -Dfprintf(f,...)=pdlang_ext_eprintf(__VA_ARGS__)"
 # a class the manifest names on a `getbytes-header` line also gets the getbytes that writes malloc's header
 # (extrt.c `pdlang_ext_hdr_getbytes`), so libc's realloc and free take its getbytes blocks; the generator and the suite's
-# native rows compile it so too (harness/ext_descgen.py HDR_GETBYTES_FLAGS, tests/tools/render.sh)
+# native rows compile it so too (tests/tools/ext_descgen.py HDR_GETBYTES_FLAGS, tests/tools/render.sh)
 hdrflags="-Dgetbytes=pdlang_ext_hdr_getbytes -Dgetzbytes=pdlang_ext_hdr_getzbytes -Dfreebytes=pdlang_ext_hdr_freebytes"
 hdrflags="$hdrflags -Dresizebytes=pdlang_ext_hdr_resizebytes"
 if [ "$mode" = all ]; then hdr_classes=$CORE_HDR; fi

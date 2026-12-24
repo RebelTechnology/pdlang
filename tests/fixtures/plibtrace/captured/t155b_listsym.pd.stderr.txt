@@ -1,0 +1,166 @@
+pd_time: ms=0.000000000
+pd_print: pd 0.56.5
+pd_time: ms=0.000000000
+pd_print: bonk version 1.5
+pd_time: ms=0.000000000
+pd_print: fiddle version 1.1 TEST4
+pd_time: ms=0.000000000
+pd_print: pd~ version 0.54
+pd_time: ms=0.000000000
+pd_print: pique 0.1 for PD version 23
+pd_time: ms=0.000000000
+pd_print: l: listpd_print:  foo\ barpd_print:  1pd_print:  xpd_print: 
+pd_time: ms=0.000000000
+pd_print: s: symbolpd_print:  a\ bpd_print: 
+pd_time: ms=0.000000000
+pd_print: lst: 0.3pd_print:  0.9pd_print: 
+pd_time: ms=40.000000000
+pd_print: l: listpd_print:  foo\ barpd_print:  1pd_print:  xpd_print: 
+pd_time: ms=40.000000000
+pd_print: s: symbolpd_print:  a\ bpd_print: 
+pd_time: ms=40.000000000
+pd_print: lst: 0.3pd_print:  0.9pd_print: 
+pd_time: ms=80.000000000
+pd_print: l: listpd_print:  foo\ barpd_print:  1pd_print:  xpd_print: 
+pd_time: ms=80.000000000
+pd_print: s: symbolpd_print:  a\ bpd_print: 
+pd_time: ms=80.000000000
+pd_print: lst: 0.3pd_print:  0.9pd_print: 
+pd_time: ms=120.000000000
+pd_print: l: listpd_print:  foo\ barpd_print:  1pd_print:  xpd_print: 
+pd_time: ms=120.000000000
+pd_print: s: symbolpd_print:  a\ bpd_print: 
+pd_time: ms=120.000000000
+pd_print: lst: 0.3pd_print:  0.9pd_print: 
+pd_time: ms=160.000000000
+pd_print: l: listpd_print:  foo\ barpd_print:  1pd_print:  xpd_print: 
+pd_time: ms=160.000000000
+pd_print: s: symbolpd_print:  a\ bpd_print: 
+pd_time: ms=160.000000000
+pd_print: lst: 0.3pd_print:  0.9pd_print: 
+pd_time: ms=200.000000000
+pd_print: l: listpd_print:  foo\ barpd_print:  1pd_print:  xpd_print: 
+pd_time: ms=200.000000000
+pd_print: s: symbolpd_print:  a\ bpd_print: 
+pd_time: ms=200.000000000
+pd_print: lst: 0.3pd_print:  0.9pd_print: 
+pd_time: ms=240.000000000
+pd_print: l: listpd_print:  foo\ barpd_print:  1pd_print:  xpd_print: 
+pd_time: ms=240.000000000
+pd_print: s: symbolpd_print:  a\ bpd_print: 
+pd_time: ms=240.000000000
+pd_print: lst: 0.3pd_print:  0.9pd_print: 
+pd_time: ms=280.000000000
+pd_print: l: listpd_print:  foo\ barpd_print:  1pd_print:  xpd_print: 
+pd_time: ms=280.000000000
+pd_print: s: symbolpd_print:  a\ bpd_print: 
+pd_time: ms=280.000000000
+pd_print: lst: 0.3pd_print:  0.9pd_print: 
+pd_time: ms=320.000000000
+pd_print: l: listpd_print:  foo\ barpd_print:  1pd_print:  xpd_print: 
+pd_time: ms=320.000000000
+pd_print: s: symbolpd_print:  a\ bpd_print: 
+pd_time: ms=320.000000000
+pd_print: lst: 0.3pd_print:  0.9pd_print: 
+pd_time: ms=360.000000000
+pd_print: l: listpd_print:  foo\ barpd_print:  1pd_print:  xpd_print: 
+pd_time: ms=360.000000000
+pd_print: s: symbolpd_print:  a\ bpd_print: 
+pd_time: ms=360.000000000
+pd_print: lst: 0.3pd_print:  0.9pd_print: 
+pd_time: ms=400.000000000
+pd_print: l: listpd_print:  foo\ barpd_print:  1pd_print:  xpd_print: 
+pd_time: ms=400.000000000
+pd_print: s: symbolpd_print:  a\ bpd_print: 
+pd_time: ms=400.000000000
+pd_print: lst: 0.3pd_print:  0.9pd_print: 
+pd_time: ms=440.000000000
+pd_print: l: listpd_print:  foo\ barpd_print:  1pd_print:  xpd_print: 
+pd_time: ms=440.000000000
+pd_print: s: symbolpd_print:  a\ bpd_print: 
+pd_time: ms=440.000000000
+pd_print: lst: 0.3pd_print:  0.9pd_print: 
+pd_time: ms=480.000000000
+pd_print: l: listpd_print:  foo\ barpd_print:  1pd_print:  xpd_print: 
+pd_time: ms=480.000000000
+pd_print: s: symbolpd_print:  a\ bpd_print: 
+pd_time: ms=480.000000000
+pd_print: lst: 0.3pd_print:  0.9pd_print: 
+pd_time: ms=520.000000000
+pd_print: l: listpd_print:  foo\ barpd_print:  1pd_print:  xpd_print: 
+pd_time: ms=520.000000000
+pd_print: s: symbolpd_print:  a\ bpd_print: 
+pd_time: ms=520.000000000
+pd_print: lst: 0.3pd_print:  0.9pd_print: 
+pd_time: ms=560.000000000
+pd_print: l: listpd_print:  foo\ barpd_print:  1pd_print:  xpd_print: 
+pd_time: ms=560.000000000
+pd_print: s: symbolpd_print:  a\ bpd_print: 
+pd_time: ms=560.000000000
+pd_print: lst: 0.3pd_print:  0.9pd_print: 
+pd_time: ms=600.000000000
+pd_print: l: listpd_print:  foo\ barpd_print:  1pd_print:  xpd_print: 
+pd_time: ms=600.000000000
+pd_print: s: symbolpd_print:  a\ bpd_print: 
+pd_time: ms=600.000000000
+pd_print: lst: 0.3pd_print:  0.9pd_print: 
+pd_time: ms=640.000000000
+pd_print: l: listpd_print:  foo\ barpd_print:  1pd_print:  xpd_print: 
+pd_time: ms=640.000000000
+pd_print: s: symbolpd_print:  a\ bpd_print: 
+pd_time: ms=640.000000000
+pd_print: lst: 0.3pd_print:  0.9pd_print: 
+pd_time: ms=680.000000000
+pd_print: l: listpd_print:  foo\ barpd_print:  1pd_print:  xpd_print: 
+pd_time: ms=680.000000000
+pd_print: s: symbolpd_print:  a\ bpd_print: 
+pd_time: ms=680.000000000
+pd_print: lst: 0.3pd_print:  0.9pd_print: 
+pd_time: ms=720.000000000
+pd_print: l: listpd_print:  foo\ barpd_print:  1pd_print:  xpd_print: 
+pd_time: ms=720.000000000
+pd_print: s: symbolpd_print:  a\ bpd_print: 
+pd_time: ms=720.000000000
+pd_print: lst: 0.3pd_print:  0.9pd_print: 
+pd_time: ms=760.000000000
+pd_print: l: listpd_print:  foo\ barpd_print:  1pd_print:  xpd_print: 
+pd_time: ms=760.000000000
+pd_print: s: symbolpd_print:  a\ bpd_print: 
+pd_time: ms=760.000000000
+pd_print: lst: 0.3pd_print:  0.9pd_print: 
+pd_time: ms=800.000000000
+pd_print: l: listpd_print:  foo\ barpd_print:  1pd_print:  xpd_print: 
+pd_time: ms=800.000000000
+pd_print: s: symbolpd_print:  a\ bpd_print: 
+pd_time: ms=800.000000000
+pd_print: lst: 0.3pd_print:  0.9pd_print: 
+pd_time: ms=840.000000000
+pd_print: l: listpd_print:  foo\ barpd_print:  1pd_print:  xpd_print: 
+pd_time: ms=840.000000000
+pd_print: s: symbolpd_print:  a\ bpd_print: 
+pd_time: ms=840.000000000
+pd_print: lst: 0.3pd_print:  0.9pd_print: 
+pd_time: ms=880.000000000
+pd_print: l: listpd_print:  foo\ barpd_print:  1pd_print:  xpd_print: 
+pd_time: ms=880.000000000
+pd_print: s: symbolpd_print:  a\ bpd_print: 
+pd_time: ms=880.000000000
+pd_print: lst: 0.3pd_print:  0.9pd_print: 
+pd_time: ms=920.000000000
+pd_print: l: listpd_print:  foo\ barpd_print:  1pd_print:  xpd_print: 
+pd_time: ms=920.000000000
+pd_print: s: symbolpd_print:  a\ bpd_print: 
+pd_time: ms=920.000000000
+pd_print: lst: 0.3pd_print:  0.9pd_print: 
+pd_time: ms=960.000000000
+pd_print: l: listpd_print:  foo\ barpd_print:  1pd_print:  xpd_print: 
+pd_time: ms=960.000000000
+pd_print: s: symbolpd_print:  a\ bpd_print: 
+pd_time: ms=960.000000000
+pd_print: lst: 0.3pd_print:  0.9pd_print: 
+pd_time: ms=1000.000000000
+pd_print: l: listpd_print:  foo\ barpd_print:  1pd_print:  xpd_print: 
+pd_time: ms=1000.000000000
+pd_print: s: symbolpd_print:  a\ bpd_print: 
+pd_time: ms=1000.000000000
+pd_print: lst: 0.3pd_print:  0.9pd_print: 

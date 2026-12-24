@@ -1,5 +1,5 @@
 //! Signal `s~` / `r~` / `throw~` / `catch~` in a patch with delay lines, and cascaded delay lines
-//! with them (suite rows `hvfsig-ds*` of `tests/cases/hvfsig.mk`, probes under `harness/testdata/delsr/probes/`).
+//! with them (suite rows `hvfsig-ds*` of `tests/cases/hvfsig.mk`, probes under `crates/pdlang-codegen/testdata/delsr/probes/`).
 
 use super::*;
 use inkwell::context::Context;
@@ -20,7 +20,7 @@ fn pd(objs: &[&str], conns: &[(usize, usize, usize, usize)]) -> String {
 
 fn load(rel: &str) -> Patch {
     let path = format!(
-        "{}/harness/testdata/delsr/probes/{}",
+        "{}/crates/pdlang-codegen/testdata/delsr/probes/{}",
         concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
         rel
     );
@@ -413,7 +413,7 @@ fn unmodelled_leaf_is_refused_with_its_cause() {
     }
 }
 
-/// The probes under `harness/testdata/delsr/probes/` plan as their rows expect.
+/// The probes under `crates/pdlang-codegen/testdata/delsr/probes/` plan as their rows expect.
 #[test]
 fn probe_plans() {
     let k = |f: &str| -> Vec<(NodeId, ReadKind)> {

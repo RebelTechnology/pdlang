@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publishing lint: no cited commit of this repository, no gone `harness/` path, no development-process vocabulary.
+"""Publishing lint: no cited commit of this repository, no gone suite-tool path, no development-process vocabulary.
 
   python3 ci/publint.py [--root DIR] [--known FILE] [--print-known]
 
@@ -22,8 +22,9 @@ Categories (docs and comments for `hash` / `rmpath`, every text read outside `ci
           glued to a word, a `-`, a `.`, `0x` or `#`, nor a file name's stem, `d84dacab.pd`) that is not a prefix of
           an outside commit: OUTSIDE, the pins of `ci/*.pin` and `ci/Dockerfile`'s `ARG <NAME>=<hex>` lines (a
           40-hex commit or a 64-hex sha256)
-  rmpath  a `harness/...` path that names no file or folder under the root; a placeholder (`<mode>`, `*`, `{a,b}`,
-          `$X`, `%`) and a path that another folder or a variable prefixes (`$SRC/harness/...`) are skipped
+  rmpath  a path under `tests/tools/`, `tests/corpus/`, `tests/fixtures/` or `tests/baselines/` that names no file or
+          folder under the root; a placeholder (`<mode>`, `*`, `{a,b}`,
+          `$X`, `%`) and a path that another folder or a variable prefixes (`$SRC/tests/tools/...`) are skipped
   loop    the development process's vocabulary, the LOOP pattern below: its roles and their numbered names,
           cycle and issue numbers, its escalation, deliverable and operator-decision ids, its planning documents,
           its tool's name and state folder, its gates, evidence paths, its repository and the tools folder
@@ -73,9 +74,9 @@ OUTSIDE = [
 _DRIVER_FILTER = "the driver's filter that strips planning ids from diagnostics: its test inputs"
 _DEVX_JUDGE = "the DevX suite's model judge, not a development role"
 RULES = [
-    ("ci/run.sh", "rmpath", r"harness/testdata/irlint/known\.txt",
+    ("ci/run.sh", "rmpath", r"tests/fixtures/irlint/known\.txt",
      "the irlint tier's optional known list, read when present"),
-    ("ci/test_commentlint.py", "rmpath", r"harness/keyed\.py", "a file of the self-test's fake tree"),
+    ("ci/test_commentlint.py", "rmpath", r"tests/tools/keyed\.py", "a file of the self-test's fake tree"),
     ("crates/pdlang-driver/src/driver/diag_refs_tests.rs", "loop", None, _DRIVER_FILTER),
     ("crates/pdlang-codegen/src/lower/delay/pdorder_tests.rs", "loop", r"B-OP3",
      "a planning-style id the test checks never reaches an emitted name"),
@@ -97,7 +98,7 @@ NOT_READ = tuple(e for e in commentlint.FORMATS_WITHOUT_COMMENTS if e not in (".
 SOURCE_LOOP = (".rs", ".c", ".h", ".py", ".sh", ".mk", ".toml", ".yml", ".yaml", ".cfg", ".in")
 
 HEX = re.compile(r"(?<![0-9A-Za-z_.#\\-])([0-9a-f]{7,40})(?![0-9A-Za-z_]|\.\w)")
-RMPATH = re.compile(r"(?<![\w/.$-])harness/[\w./~<>*{}$%\[\]-]*")
+RMPATH = re.compile(r"(?<![\w/.$-])tests/(?:tools|corpus|fixtures|baselines)/[\w./~<>*{}$%\[\]-]*")
 LOOP = re.compile(
     r"\b(?:[Cc]ycles?|CYCLES?)[ -]?\d+|\bpre-cycle\b"
     r"|\bw\d+-[a-z][\w-]*|\b[Ww]orker ?\d+|\b[Ww]orker (?:task|session|report)s?\b|\b[Cc]urators?\b|\b[Pp]lanners?\b"

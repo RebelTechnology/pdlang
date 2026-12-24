@@ -390,7 +390,7 @@ on pdlang's output for the change's own patches and probes, in the image (`ci/co
   p.ll` on each emitted `-O0` / `-O2` module. It must exit 0 with no lint line; the check reports a null store and a
   division by zero. On the whole compliance suite (every row patch per mode at `-O2`, the hvcc-golden patches also
   for wasm32 and thumbv7em): the gate tier `bash ci/gate.sh irlint` (`tests/tools/irlint.sh`, `ci/README.md`).
-- llvm-diff (when `harness/irdiff_mode.sh` reports a DIFF; `s3_diff.sh`): `llvm-diff base.ll branch.ll` says
+- llvm-diff (when `tests/tools/irdiff_mode.sh` reports a DIFF; `s3_diff.sh`): `llvm-diff base.ll branch.ll` says
   whether the difference is only renaming (rc=0) and where the first structural change is. Triage only: irdiff's
   compare stays the check.
 - ASan and MSan on a native patch build (a change to the state layout, `pdlang_init`, the run-time queue's cells or
@@ -444,8 +444,8 @@ of calls executed, and no cycle count: the pedal measures what the sites cost (s
   `sample` (in the lowering's per-sample loop `i.body`), `block` (in another loop: once per 64-sample tick) or `call`
   (once per process call). A message-rate site runs when its message comes; on the pedal the wrapper sends every
   declared parameter every block, so a site a parameter drives runs once per device block.
-- **Rows.** 275, all built in every spec: the sweep corpus (`harness/corpus.txt` with its `@anchors`, 206 rows), the
-  49 plibpd gate patches (`harness/plib/gate-patches.txt`), FascinationMachine I-V and the 15 device-kit probes
+- **Rows.** 275, all built in every spec: the sweep corpus (`tests/corpus/corpus.txt` with its `@anchors`, 206 rows), the
+  49 plibpd gate patches (`tests/tools/plib/gate-patches.txt`), FascinationMachine I-V and the 15 device-kit probes
   (the OWL device test kit's `pdev_*.pd`). 6 specs: libpd and pdlang mode, each default, `+fprecision=single` and
   `+fprecision=single+fmath=host`. 1,650 builds in 51 s (8 jobs).
 
@@ -647,8 +647,8 @@ calls cost.
    line's `-ffast-math` is left out: hvcc mode, the only mode it acts in, refuses every external, and pdlang mode ignores
    it with a warning.
 3. The link, with and without `-Wl,--gc-sections`: `arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -mfloat-abi=hard
-   -mfpu=fpv4-sp-d16 --specs=nosys.specs -O2 -o x.elf harness/pdlang_ctx_shim.c p.o <out>/lib/libpdlang_ext.a -lm`. The host
-   is the project's test host (`harness/pdlang_ctx_shim.c`, which uses stdio: newlib's `vfprintf` and `strtod` are in every
+   -mfpu=fpv4-sp-d16 --specs=nosys.specs -O2 -o x.elf tests/tools/pdlang_ctx_shim.c p.o <out>/lib/libpdlang_ext.a -lm`. The host
+   is the project's test host (`tests/tools/pdlang_ctx_shim.c`, which uses stdio: newlib's `vfprintf` and `strtod` are in every
    figure), so the **differences** are the figures to read. The baseline is the same graph with a message box `[1(` where
    `avg~` is and no library.
 4. `arm-none-eabi-size`; `arm-none-eabi-nm -u` of each member of the library for the soft-double helpers (`__aeabi_d*`,
@@ -1256,7 +1256,7 @@ a bound (p348 rows, `tests/cases/vanobj.mk`); the last column is the build befor
 `driver/mcpu_tests.rs` `pd_mode_constant_clip_has_no_libm_call_on_the_m4` pins the M4 asm of a constant `clip~`.
 
 The five library patches' sample loop in pdlang and libpd mode (`loop_census.py --mcpu cortex-m4 --spec
-pdlang --spec libpd --probe ...`, the main files of `harness/plib/main-files.txt`): instructions per sample in the -O2
+pdlang --spec libpd --probe ...`, the main files of `tests/tools/plib/main-files.txt`): instructions per sample in the -O2
 IR / pdlang's assembly, and the loop's calls per sample (`calls.tsv`). `PdMax` / `PdMin` changed no column: none of
 the five has a `max~` or `min~` in its signal path; their `fmaxf` / `fminf` calls were all constant `clip~`s
 (Wavefolder's ten, Kick Drum's `clip~ 50 10000`). The third column is the build before -> the build with the `PdClip` change, both
@@ -1356,7 +1356,7 @@ more a sample); the reader wraps the window's newest sample's index once and rea
 at fixed offsets from it. Cause A keeps one compare and one select each for `c` and `d` (reader first only).
 
 The output is unchanged, bit for bit: the ring-edge tests (`lower/delay/pdvdguard_tests.rs`, against a port of Pd's
-block code at the canvas's block length) and every earlier `vd~` test pass; `harness/plibpd.py`'s 54 gated rows render
+block code at the canvas's block length) and every earlier `vd~` test pass; `tests/tools/plibpd.py`'s 54 gated rows render
 byte-identical files in both pd modes, base against branch (108 of 108); hvcc mode's IR is identical on the irdiff's
 default rows (`differing=0`), libpd and pdlang mode differ on the same 87 rows, each holding a `delwrite~` (the 5 guard
 words are in every pd-mode line's buffer, so the ctx size moves even where no `vd~` reads the line).
@@ -1421,7 +1421,7 @@ a signal onset), and `tabread~` and hvcc mode's readers, which keep `cvtt_i32`.
 The output is unchanged, bit for bit: `lower/eval/tr4clamp_tests.rs` compares the JIT (-O0 and the host mid-end)
 with `tabsig_ref` at each side of both clamps, of the int range and of the unsigned range, the zeros, infinities and
 NaNs, over fixed tables (4, 5, 1024, 2^20 points), a resized table of capacity 16 at lengths 3, 4, 5 and 16, and
-the `-fprecision=single` onset sum; every earlier `tabread4~` test passes. `harness/plibpd.py`'s 54 gated rows move
+the `-fprecision=single` onset sum; every earlier `tabread4~` test passes. `tests/tools/plibpd.py`'s 54 gated rows move
 0 rows in both pd modes; hvcc mode's IR is identical on the irdiff's default rows (`differing=0`); libpd and pdlang
 mode differ on the same 47 rows, each holding a `tabread4~` (45 in the row's file, 2 through an abstraction).
 
@@ -1506,7 +1506,7 @@ fails 3 of its 4 tests and no earlier one. Every earlier `vd~` test passes. `bas
 moved in both pd modes; `fmpd-gate`: 0 moved in both; the vanilla-object leg, the block-unit leg (`tests/cases/blockunit.mk`), `pdref-gate` and `tests` pass.
 hvcc mode's IR is identical on the irdiff's default rows (`differing=0`); libpd and pdlang mode differ on the same 33
 rows (131 comparisons each), every one holding a `vd~` or `delread4~` (29 in the row's file, the 4 FascinationMachine
-patches through an abstraction: `harness/irdiff_mode.sh --tag --sel 'vd~|delread4~'`).
+patches through an abstraction: `tests/tools/irdiff_mode.sh --tag --sel 'vd~|delread4~'`).
 
 The per-sample loop census, before -> after (`loop_census.py`, section 14.1; IR / asm instructions per
 sample; the device-flag specs, `-fmath=host -fprecision=single`, in brackets). `plc_vdpin` and `plc_vdlop` are new
@@ -1797,7 +1797,7 @@ count 1..4, plus a bang for an `@hv_event`: `control/build_queue.rs` `bq_host_ta
 that reads the message's count at run time. Before building it, this section measures both on the device toolchain.
 Everything is static: object sizes and instruction counts, no hardware.
 
-**Builds.** Every one of the 54 patches of `harness/plib/gate-patches.txt` (all of them have a `Channel-*` receive or
+**Builds.** Every one of the 54 patches of `tests/tools/plib/gate-patches.txt` (all of them have a `Channel-*` receive or
 an `@owl` name), in hvcc and pdlang mode, for `-mcpu=cortex-m4` and `-mcpu=cortex-m7`, with OwlProgram's flags
 (`pdlang.mk`: `-c -O2 -fcompat=<mode> -fmath=host -fprecision=single --host-receive=Channel-A,Channel-B,Channel-C,
 Channel-D,Channel-E,Channel-Push -Wno-unused-host-receive --target=thumbv7em-none-eabihf -mcpu=<cpu>`). `.text` is
@@ -1897,7 +1897,7 @@ that build is refused):
 
 **Per message: a 1-float host message, an instruction count of the path** (`pdlang -S`, the same flags; counted by
 hand on a one-receiver probe, `phm_one`: `[r Channel-A] -> [* 2] -> [sig~] -> [dac~]`, written by
-`harness/mkprobe.py`). The send side is `pdlang_send_message` (with `pdlang_q_send` inlined) up to the shared
+`tests/tools/mkprobe.py`). The send side is `pdlang_send_message` (with `pdlang_q_send` inlined) up to the shared
 `pdlang_q_ins` call; the delivery side is the dispatch in `pdlang_process` from the load of the node's target to the
 `pdlang_q_unlink` call.
 
@@ -2639,14 +2639,14 @@ metadata's numbering (`ir/procdiff.txt`: every differing line is one of those); 
 pd step words. The base binary's pdlang IR is unchanged (the branch holds no `crates/` diff).
 
 **Method.** Each row rendered at 48 kHz with the base and the variant release builds in pdlang mode, and by vanilla
-Pd (libpd): the FascinationMachine I-V rows with `harness/fmpd.py` (`--bin`, `--work`; 2 channels, channel-major
+Pd (libpd): the FascinationMachine I-V rows with `tests/tools/fmpd.py` (`--bin`, `--work`; 2 channels, channel-major
 per 64-frame tick: geometry `48000:64:<ticks>`), and the Patch Library rows and probes with
-`harness/plibpd.py --only <row>` (the plib events and adc input; `pdlang.ctx.f32` channel-major per 512-frame host
+`tests/tools/plibpd.py --only <row>` (the plib events and adc input; `pdlang.ctx.f32` channel-major per 512-frame host
 block, `48000:512:94`; `pd.f32` per 64-frame tick, `48000:64:752`, so pdlang's render is re-blocked to 64-frame
-blocks before a comparison with Pd's, frames and channels unchanged). Then `harness/inexact/tolerance.py REF CAND
+blocks before a comparison with Pd's, frames and channels unchanged). Then `tests/tools/inexact/tolerance.py REF CAND
 --geom ... --channels 2 --json ...` on base -> variant, libpd -> base and libpd -> variant. The library rows are
 every gated Patch Library row whose main patch or abstractions hold an `osc~` fed by a `~` box (a scan of the
-patch text). The probes: `plc_oscsig`, and two of `harness/mkprobe.py`'s: a 440 Hz and a 27.5 Hz tone, each a
+patch text). The probes: `plc_oscsig`, and two of `tests/tools/mkprobe.py`'s: a 440 Hz and a 27.5 Hz tone, each a
 `sig~` into an `osc~` (`pposc_tone`), and a 50-8,050 Hz sawtooth sweep (`phasor~ 0.25 -> *~ 8000 -> +~ 50`) and a
 9 kHz `sig~` tone (`pposc_sweep`). Cost: section 27's device flags (`-O2 -fcompat=<mode> -fmath=host
 -fprecision=single --host-receive=Channel-A,...,Channel-Push -Wno-unused-host-receive --target=thumbv7em-none-eabihf
@@ -2701,7 +2701,7 @@ dB, the polynomial's error, with pitch moved by at most 0.21 cents. Kick_Drum st
 renders are equal although its object differs (neither was looked into). Four renders fall further:
 FascinationMachine I (28.8 dB at 1 s under fmpd, 28.4 dB as the library's Fascination_I under plibpd),
 FascinationMachine III past 1 s (66.7 dB at 1 s, 8.8 dB and 7.7 cents at 3 s; its FM depth is 0 until 1,000 ms,
-`harness/fmpd.py`) and Liches_Brew_v1 (21.6 dB, max abs 1.10). There the waveforms part while the loud-band spectra
+`tests/tools/fmpd.py`) and Liches_Brew_v1 (21.6 dB, max abs 1.10). There the waveforms part while the loud-band spectra
 stay within 0.2 dB (FM I), 0.3 dB (Liches_Brew_v1) and 3.4 dB (FM III at 3 s); the mechanism was not traced.
 Against the pd modes' bar for a deviation (AGENTS.md section 3: >= 90 dB, spectrum and phase very close), 26 of
 the 28 rows fall below it.
@@ -2748,9 +2748,9 @@ pdlang mode is an open decision.
 git worktree add --detach $SCRATCH_DIR/var <base> && git -C $SCRATCH_DIR/var apply osc_hvcc_variant.patch
 CARGO_TARGET_DIR=$SCRATCH_DIR/t_var ci/container.sh run cargo build --release     # from $SCRATCH_DIR/var
 # renders: FascinationMachine rows, library rows, probes (each binary)
-ci/container.sh run python3 harness/fmpd.py --bin <pdlang> --mode pdlang --work $SCRATCH_DIR/fm_<b> --json ...
-ci/container.sh run python3 harness/plibpd.py --mode pdlang --bin <pdlang> --work $SCRATCH_DIR/pl_<b> --only FmPerc ...
-ci/container.sh run python3 harness/plibpd.py --rows <probe rows> --mode pdlang --bin <pdlang> --work $SCRATCH_DIR/pl_<b>
+ci/container.sh run python3 tests/tools/fmpd.py --bin <pdlang> --mode pdlang --work $SCRATCH_DIR/fm_<b> --json ...
+ci/container.sh run python3 tests/tools/plibpd.py --mode pdlang --bin <pdlang> --work $SCRATCH_DIR/pl_<b> --only FmPerc ...
+ci/container.sh run python3 tests/tools/plibpd.py --rows <probe rows> --mode pdlang --bin <pdlang> --work $SCRATCH_DIR/pl_<b>
 # tolerance: base vs variant, libpd vs each
 sh tol_fm.sh <worktree> $SCRATCH_DIR <out>; python3 tol_plib.py <worktree> $SCRATCH_DIR/pl_base $SCRATCH_DIR/pl_var $SCRATCH_DIR/b64 <out>/tol <row>...
 # cost: census and mca (in the image), then the table
@@ -3022,7 +3022,7 @@ git -C $SCRATCH_DIR/wt-meas apply meas.diff
 CARGO_TARGET_DIR=$SCRATCH_DIR/t_wt-meas bash ci/gate.sh plibpd-gate; ... fmpd-gate       # from $SCRATCH_DIR/wt-meas
 # section 31's scripts on both builds: census, loops and mca, block paths, the model
 ci/container.sh run sh lich_all.sh $SCRATCH_DIR
-ci/container.sh run bash harness/irdiff_mode.sh <mode> $SCRATCH_DIR/pdlang_base $SCRATCH_DIR/pdlang_var \
+ci/container.sh run bash tests/tools/irdiff_mode.sh <mode> $SCRATCH_DIR/pdlang_base $SCRATCH_DIR/pdlang_var \
   $SCRATCH_DIR/ird_<mode> --sel 'osc~|phasor~'
 ```
 
@@ -3107,7 +3107,7 @@ left for the next device run.
 # blocks.sh's run paths for the idle and ramping line~
 cp <base release> $SCRATCH_DIR/pdlang_base; cp <branch release> $SCRATCH_DIR/pdlang_var
 ci/container.sh run sh lich_all.sh $SCRATCH_DIR
-ci/container.sh run bash harness/irdiff_mode.sh <libpd|pdlang> $SCRATCH_DIR/pdlang_base $SCRATCH_DIR/pdlang_var \
+ci/container.sh run bash tests/tools/irdiff_mode.sh <libpd|pdlang> $SCRATCH_DIR/pdlang_base $SCRATCH_DIR/pdlang_var \
   $SCRATCH_DIR/ird_<mode> --sel 'line~'
 ```
 
@@ -3888,9 +3888,9 @@ The probes, the irdiff logs and the per-function checker are kept outside this r
 **The question.** How much stack does each OWL library patch's compiled code take, in each mode? This is a report,
 not a bar: the OWL's stack budget for a patch is unknown here, so no number below is judged.
 
-**Method.** The `stacks` tier (`bash ci/gate.sh stacks`, `harness/stack_report.py`, `ci/README.md`) on the tree of
-18 December 2026, with a release build. It takes every patch of `harness/plib/gate-patches.txt` (61 patches, the
-ones that match hvcc), its main file from `harness/plib/main-files.txt`, and builds it in hvcc, libpd and pdlang mode
+**Method.** The `stacks` tier (`bash ci/gate.sh stacks`, `stack_report.py`, `ci/README.md`) on the tree of
+18 December 2026, with a release build. It takes every patch of `tests/tools/plib/gate-patches.txt` (61 patches, the
+ones that match hvcc), its main file from `tests/tools/plib/main-files.txt`, and builds it in hvcc, libpd and pdlang mode
 with OwlProgram `pdlang.mk`'s flags (e4d9ccd): `-c -O2 -fcompat=<mode> -fmath=host -fprecision=single -I <the
 patch's folder> --host-receive=Channel-A,...,Channel-Push -Wno-unused-host-receive --target=thumbv7em-none-eabihf`,
 no `-ffast-math`. Each build is made twice: as bitcode (`-emit-llvm`) and as pdlang's own object. pdlang emits

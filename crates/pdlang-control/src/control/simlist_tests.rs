@@ -8,7 +8,7 @@
 //! list into a signal object (the pd modes), a bang into `split` / `length` (hvcc mode), creation arguments (hvcc
 //! mode) and a `del` dispatch stay refused, and the public build keeps the old text for each. The renders against
 //! libpd and hvcc: `tests/patches/vanobj/p316*` (rows of `tests/cases/vanobj.mk`; the hvcc rows of
-//! `harness/corpus.txt`) and `tests/patches/listsym/` (`tests/cases/listsym.mk`).
+//! `tests/corpus/corpus.txt`) and `tests/patches/listsym/` (`tests/cases/listsym.mk`).
 use crate::control::*;
 use crate::pdparse::CompatMode;
 use pdlang_front::diag::Diag;

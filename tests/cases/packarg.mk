@@ -5,7 +5,7 @@
 # check the trace without it (`trace-except`). Each patch drives an `osc~` into `dac~`; each row checks the audio
 # and the print trace. hvcc mode refuses every such argument (hvcc's ERROR_PACK_FLOAT_ARGUMENTS:
 # cases/ctlvec.mk `ctlvec-test-pack_wrong_args-hvcc`, cases/hvrefused.mk), so no hvcc row. Each patch is committed,
-# harness/mkprobe.py's from a spec kept outside this repository.
+# tests/tools/mkprobe.py's from a spec kept outside this repository.
 
 # The static loadbang schedule: `[pack foo f]`, `[pack f bar 9]`, `[pack fred 2]` and `[pack a]`, a float into
 # each left inlet.

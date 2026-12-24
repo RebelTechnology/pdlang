@@ -1,8 +1,8 @@
 """The tolerance measures of the `tol` check: how far an inexact build's render (`-fprecision=single`) is from the
 row's own render, per channel. Standard library only, a pure function of the two renders.
 
-The measures and their rules are harness/inexact/tolerance.py's (its `compare` and `verdict`), copied here because
-the checks import nothing outside tests/checks/; harness/test_inexact.py holds the two to one value on synthetic
+The measures and their rules are tests/tools/inexact/tolerance.py's (its `compare` and `verdict`), copied here because
+the checks import nothing outside tests/checks/; tests/tools/test_inexact.py holds the two to one value on synthetic
 renders. Per channel, of the candidate `cand` against the reference `ref`:
 
   ser_min_db   the sample-wise SNR in dB, ser(): +inf for equal channels; a NaN equals any NaN and an infinity only

@@ -5,7 +5,7 @@ PDLANG ?= pdlang
 LIBPD ?= /opt/libpd
 CC ?= cc
 SR ?= 48000
-# 1.003 s at 48 kHz, as harness/plibpd.py renders: 20 periods of a [metro 50], and silence after tests/input.h's
+# 1.003 s at 48 kHz, as tests/tools/plibpd.py renders: 20 periods of a [metro 50], and silence after tests/input.h's
 # 4096 input frames.
 FRAMES ?= 48128
 
@@ -31,7 +31,7 @@ endif
 export PDLANG_BIN CC SR FRAMES LIBPD
 # The other targets' toolchains (the CI image's; its environment sets WASI_SDK, WASMTIME and ARM_GNU_BIN): wasm32
 # linked by wasi-sdk's clang and run by wasmtime, thumbv7em linked by arm-none-eabi-gcc for the Cortex-M4 with its
-# FPU (harness/control_vectors.py's ARM_FLAGS), each with its own nm for tools/render.sh's import scan. ARM_M7_CC links
+# FPU (tests/tools/control_vectors.py's ARM_FLAGS), each with its own nm for tools/render.sh's import scan. ARM_M7_CC links
 # an ARM_CPU=cortex-m7 row (`<row>-thumbv7em-m7`) for the Cortex-M7 with its double-precision FPU, OwlProgram's
 # PLATFORM=OWL3 flags.
 WASI_SDK ?= /opt/wasi-sdk
@@ -499,14 +499,14 @@ hostmath_libm.o: $(HOSTMATH_SRC)
 # A derived `<row>-fmathowl` row (an INEXACT argument's `fmath=host`: libpd, pdlang and hvcc rows) and `<row>-fsingleowl`
 # row (`fprecision=single+fmath=host`: libpd and pdlang rows): the row's build with -fmath=host (and
 # -fprecision=single) linked with the OWL map OWL_HOSTMATH, an absolute path to libowl_hostmath.a
-# (harness/inexact/build_owl_hostmath.sh: each pdlang_* import OwlProgram's kernel, with the firmware-size tables, as
+# (tests/tools/inexact/build_owl_hostmath.sh: each pdlang_* import OwlProgram's kernel, with the firmware-size tables, as
 # on the pedal), judged by `tol` against the row's own render. OWL_HOSTMATH unset: the render is empty and its .log
 # names the variable, so each such row's `tol` fails with that line (as an hvcc golden fails without
 # $PDLANG_HVCC_SRC). $(call owl_render,<mode>,<settings>) is the render, <settings> render.sh's further variables.
 OWL_HOSTMATH ?=
 owl_render = $(if $(OWL_HOSTMATH),$(render_env) $(2) FMATH_HOST=$(OWL_HOSTMATH) sh $(TESTS)/tools/render.sh $(1) \
     $(patch_pd) $@ $(patch_events),{ echo "OWL_HOSTMATH is unset: set it to the OWL map libowl_hostmath.a \
-    (harness/inexact/build_owl_hostmath.sh)" > $(@:.out=.log); rm -f $(@:.out=.undef); : > $(@:.out=.trace); : > $@; })
+    (tests/tools/inexact/build_owl_hostmath.sh)" > $(@:.out=.log); rm -f $(@:.out=.undef); : > $(@:.out=.trace); : > $@; })
 %-libpd-fmathowl.out: %.pd $(PDLANG_BIN) host.o $(OWL_HOSTMATH)
 	@$(call owl_render,libpd)
 %-pdlang-fmathowl.out: %.pd $(PDLANG_BIN) host.o $(OWL_HOSTMATH)
@@ -731,7 +731,7 @@ golden/libpd-c/%.verify: golden/libpd-c/%.out %.pd | oracle-c/%/libpd_render_c
 # hvcc/<patch>/<n>/ and renders: the format, FRAMES, rate, input and host events of libpd_render. A golden depends
 # on the patch, the oracle's files and hvcc's own (the checkout at $PDLANG_HVCC_SRC). Each render is a separate hvcc
 # build (hvcc gives every object a fresh random id per build): the golden is rendered twice and kept only if both
-# renders are byte for byte equal, as a libpd golden. The hvcc reference store (harness/refcache.py) is not used.
+# renders are byte for byte equal, as a libpd golden. The hvcc reference store (tests/tools/refcache.py) is not used.
 # The rules are one template per base, hvcc_golden_rules and wasm_golden_rules (below), made for each golden folder
 # the rows name (HVCC_DIRS, WASM_DIRS) and the plain one: the folder's qualifiers give the render's rate, length,
 # host sends and descriptor (golden_sr ... golden_info).

@@ -58,7 +58,7 @@ The exception is `-fhost-gui`'s entry points, `pdlang_box_count` and `pdlang_box
 defines them, with no stub elsewhere, so every object built without it is unchanged.
 
 A host that reads `pdlang_num_inputs()` and calls `pdlang_process_in` when it is above 0, else `pdlang_process`, runs
-every patch through its real entry point (`tests/host.c`, `harness/pdlang_param_shim.c`); one that always calls
+every patch through its real entry point (`tests/host.c`, `tests/tools/pdlang_param_shim.c`); one that always calls
 `pdlang_process_in` gets the same output for every patch, one call deeper for a patch without an `adc~`. Each stub is
 a few instructions (a call into the real entry point for the process pair, never a second copy of it; unit tests
 `process_stub_of_each_kind_matches_the_real_entry_point`, `send_entry_only_with_host_receivers`). Adding them changed
@@ -1308,7 +1308,7 @@ void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples,
   hvcc delivers the same messages in its FIRST `process()` call, before sample 0; the trace is
   identical because the text depends only on (label, atoms, ts).
 - **Formatting is the host's** (the module never formats text: no libc `snprintf` on Cortex-M).
-  hvcc's text, op for op, is `harness/pdlang_print_shim.c`: `printf("[@ %.3f] %s: %s\n",
+  hvcc's text, op for op, is `tests/tools/pdlang_print_shim.c`: `printf("[@ %.3f] %s: %s\n",
   (float)(1000.0*ts/sr), label, <atoms joined by ONE space: "bang" / "%g" of the f32 / "%s">)`
   (`tests/src/test_control.c:25-27`, `HeavyContext.hpp:38`, `HvMessage.c:161-201`).
 - **No dac~.** A patch with no `dac~` compiles in every mode and renders silent stereo (+0.0), as
@@ -1344,7 +1344,7 @@ void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples,
   (`herr39_e04`), a symbol atom in a message box that can reach anything but a `print`
   (`herr39_e03`), and everything the static schedule already refused.
 - **Known gap:** the signal sweep's render shims do not define the hook, so a print + signal patch
-  is not a `harness/corpus.txt` row (its link would fail); its trace and its audio are gated by the
+  is not a `tests/corpus/corpus.txt` row (its link would fail); its trace and its audio are gated by the
   compliance suite's row `ctlprobe-p3_order_width_dac-hvcc` (`tests/cases/ctlprobe.mk`, `trace` and `exact` vs
   hvcc's own C, through `tests/host.c`, which defines the hook).
 
@@ -1371,7 +1371,7 @@ void pdlang_host_print_str(void *ctx, uint32_t ts_samples, const char *s);
   value: `nan` or `-nan`; `inf`, `-inf`; a subnormal as `1e-40`), built in integer arithmetic: no libc, no libm, no
   `double`, no allocation. The longest value is 10 bytes (`-1.234e+38`), so the text is at most `len + 2 + 8 * 97
   + 1` bytes. A host that prints the text prints each line as it prints a control `print`'s: the harness shims print
-  `[@ <ms>] <line>` per line (`harness/pdlang_param_shim.c`).
+  `[@ <ms>] <line>` per line (`tests/tools/pdlang_param_shim.c`).
 - **When.** The call is made from `pdlang_process`, once per armed tick, at the tick's last sample, after every control
   line of the tick (a message handled in the tick's start, or, in pdlang mode, at its own sample, has already
   armed it). Several `print~` post in Pd's DSP order (the last created first when they share a source). A message that
@@ -1467,10 +1467,10 @@ The MIDI input names (`__hv_notein`, ...) have type-4 entries like any other hos
 message is sent to the index of its receiver's entry (`notein`: the floats note, velocity, 0-based channel to
 `__hv_notein`). Every host in the tree sends through `pdlang_send`: the suite's `tests/host.c` (an event by name to its
 entry's index, an event by hvcc hash to the index of the input entry whose name has that hash, one whose hash no entry has
-skipped and counted on stderr, as hvcc drops it), `harness/pdlang_param_shim.c`, `harness/pdlang_midi_shim.c`,
-`harness/owl/pdlang_owl_shim.c` (each `send <hash>` line to the index of the input entry
+skipped and counted on stderr, as hvcc drops it), `tests/tools/pdlang_param_shim.c`, `tests/tools/pdlang_midi_shim.c`,
+`tests/tools/owl/pdlang_owl_shim.c` (each `send <hash>` line to the index of the input entry
 whose name has that hash, so their Python drivers write hashes) and `examples/host-c/main.c` (by the index of its `Freq` entry, once through
-`pdlang_send` and once through the `pdlang_send_message` wrapper). The OWL wrapper (`PdlangPatch.cpp`) does the same lookup for `Channel-A` / `Channel-B` (`harness/owl/README.md`).
+`pdlang_send` and once through the `pdlang_send_message` wrapper). The OWL wrapper (`PdlangPatch.cpp`) does the same lookup for `Channel-A` / `Channel-B` (`tests/tools/owl/README.md`).
 Each of these hosts that takes a hash computes hvcc's hash (`hv_string_to_hash`, MurmurHash2 [Q7]) of every entry's name
 once, with its own copy of hvcc's function, as it also does to print the trace and descriptor lines the harness compares
 with hvcc's. The hash is no part of the ABI; inside the compiler the control layer and the reference machine still key a
@@ -1627,7 +1627,7 @@ thumbv7em: the firmware).
 - **When called.** Synchronously from the dispatch, at the point hvcc's generated `cSend_*_sendMessage` calls the hook:
   BEFORE the in-patch receivers of the same name ([G1], probe p55d) and in dispatch order relative to `print` calls
   (probe p55c), from `pdlang_process` (or `pdlang_init` for the loadbang instant, as a print would).
-- **Formatting is the host's.** `harness/pdlang_midi_shim.c` prints test_midi_out.cpp's text from it
+- **Formatting is the host's.** `tests/tools/pdlang_midi_shim.c` prints test_midi_out.cpp's text from it
   (`[@ %.3f] noteout: %.0f %.0f %.0f`, ..., selected by the entry's name); `tests/host.c` prints `send 0x<hash>:`
   lines, `<hash>` hvcc's hash of the entry's name, as the hvcc oracle prints its hook's.
 - **Layout.** No ctx cell is added (the array is an `alloca` in the dispatch function); a MIDI-output-only patch
@@ -1682,7 +1682,7 @@ and `ctx` tells coexisting objects apart. docs/DESIGN-soundfiler.md sections 2-4
   WAVE float 32 (and `WAVE_FORMAT_EXTENSIBLE`), AIFF 16 / 24 bit and AIFC `NONE` / `sowt` / `fl32` from memory with
   Pd's arithmetic (the same floats as the compiler's embedding decoder, `driver/soundfile.rs`, unit-tested), and its
   `pdlang_host_load` reads `$PDLANG_FILE_DIR/<dir><name>`, posts through `pdlang_host_print_str` and allocates with
-  `malloc` (`pdlang_sf_release` frees). `harness/plibpd.py` links it when an object imports the hook, with
+  `malloc` (`pdlang_sf_release` frees). `tests/tools/plibpd.py` links it when an object imports the hook, with
   `PDLANG_FILE_DIR` the row's folder.
 - **Render ABI.** A `-resize` host read is refused there (no blocks); the ctx ABI builds it.
 
@@ -1748,12 +1748,12 @@ every other module's is the stub of 0 entries (returns 0, never writes `info`; "
   output entry, a type-1 / type-3 entry for an extern parameter / event send, a type-5 entry for a MIDI output send
   ("Host output"); a module with such a send therefore always has entries. The type-4 entries and hvcc's
   keep their indices. The harness's comparisons with hvcc's `HvParameterInfo` drop the type-4 and type-5 lines
-  (`tests/checks/param-info`, `harness/param_vectors.py` `hvcc_view_of_info`), so pdlang's own entries leave them
+  (`tests/checks/param-info`, `tests/tools/param_vectors.py` `hvcc_view_of_info`), so pdlang's own entries leave them
   unchanged. A MIDI output send keeps its type-5 entry in every mode, hvcc mode included: hvcc's own extern metadata
   lists no MIDI output send among its out parameters (hvcc/compiler.py `generate_extern_info` applies
   `filter_midi_from_out_parameters` to every `__hv_<x>out` name `count_midi_objects` finds; quoted as MO15), so with the type-5 lines dropped pdlang's descriptor
   is hvcc's. The suite's hvcc oracle (`tests/oracle/hvcc_meta.py`, the out entries of hvcc's golden `.info`) applies the
-  same filter; `harness/param_vectors.py` `write_meta` (the harness legs' hvcc metadata, part of the hvcc reference
+  same filter; `tests/tools/param_vectors.py` `write_meta` (the harness legs' hvcc metadata, part of the hvcc reference
   store's code key) still lists every `@hv_param` send. **No hash field** (since `PDLANG_CTX_ABI` 3): `pdlang_send`
   and `pdlang_host_send` take the index. The tree's hosts compute hvcc's hash of each entry's name where they need it
   (`tests/host.c` maps a `0x` event to the input entry whose name has that hash and prints the hash of an output entry's
@@ -1761,7 +1761,7 @@ every other module's is the stub of 0 entries (returns 0, never writes `info`; "
   in their `info` lines), so every trace and descriptor line the harness compares is as before.
 - **Values.** `min` / `max` / `def` = hvcc's `{{v.attributes.min}}f` (the Python float's repr read as a C float literal,
   `c_float_literal`); an event (in or out) carries 0 / 0 / 0 as getParameterInfo does. Measured equal to hvcc's metadata
-  field by field (floats as IEEE-754 bits) on every host-parameter probe and both OWL targets (`harness/param_vectors.py`
+  field by field (floats as IEEE-754 bits) on every host-parameter probe and both OWL targets (`tests/tools/param_vectors.py`
   columns descN / descW / descD). Every mode reads the declarations and builds the descriptor by these rules.
 - **Arguments.** `info == NULL`: only the count. `index` in range: the entry (pointers to module constants, valid for the
   module's lifetime). Out of range: hvcc's `"invalid parameter index"`, type 0, 0 / 0 / 0, `raw` = `vtype` = "".
@@ -1775,7 +1775,7 @@ every other module's is the stub of 0 entries (returns 0, never writes `info`; "
 - **Host output from an extern send** = `pdlang_host_send(ctx, send, ts, atoms, n)` ("Host output"): called synchronously
   BEFORE the in-patch receivers of the name ([G2], probe p58b), with `send` the index of the send's type-1 / type-3 entry and
   `n` = 1..=4 float atoms or **`n = 0` = a bang**; any other message (a symbol, 5+ floats) is refused
-  (PARAM_SEND_SHAPE_REFUSAL, r58_04). The entry gives the NAME (`harness/pdlang_param_shim.c` prints it).
+  (PARAM_SEND_SHAPE_REFUSAL, r58_04). The entry gives the NAME (`tests/tools/pdlang_param_shim.c` prints it).
 - **Host output from a `--host-send` name** (docs/DESIGN-host-abi.md section 6, every mode): a plain `[s NAME]` /
   `[send NAME]`, or a message box's `;` part to `NAME`, whose name the flag lists makes the same call, before the in-patch
   receivers of the name, with `send` the index of the name's type-5 entry (merged in byte order with the MIDI output
@@ -1972,7 +1972,7 @@ void    pdlang_process_in(void *ctx, const float *const *in, float *const *out, 
   and calls it, and its `pdlang_num_inputs` returns 0 ("Entry points"). The render ABI (`pdlang_render`,
   `render-emit-mul*`, the sweep oracle path) still refuses `adc~` ("node N inlet K is driven by `adc~`, expected ...").
   The hosts in the tree call `pdlang_process_in` when `pdlang_num_inputs()` is above 0, else `pdlang_process`
-  (`tests/host.c`, `harness/pdlang_param_shim.c`).
+  (`tests/host.c`, `tests/tools/pdlang_param_shim.c`).
 - **Channels.** hvcc's rules ([P2] [V1] [V2] [V4]): no creation arg = channels `[1, 2]`; else Python `int()` of each arg;
   outlet k reads input channel `channels[k]` (one-indexed). `pdlang_num_inputs()` = the maximum channel over every
   `adc~` of the patch, including an unconnected one (`adc~ 4` alone = 4 inputs, measured: hvcc_gen_C.txt g4). A
@@ -1983,7 +1983,7 @@ void    pdlang_process_in(void *ctx, const float *const *in, float *const *out, 
   samples of channel `c + 1` (`pdlang_num_inputs()` pointers). The module loads every `in[c]` once per call. The host
   must supply every channel: hvcc reads `inputBuffers[i]` for every i < numInputBuffers without a bound ([C2] [C3]);
   c2owl's OWL wrapper passes its two buffers in place ([O1]), so on OWL a channel > 2 is out of bounds in hvcc too. The
-  param drivers zero-fill channels beyond their 2-channel input file (`harness/param_hv_main.c`, `pdlang_param_shim.c`).
+  param drivers zero-fill channels beyond their 2-channel input file (`tests/tools/param_hv_main.c`, `pdlang_param_shim.c`).
 - **When it is read.** At the START of each sample, before the sample's control dispatch and before any output store,
   one f32 load per reached `adc~` outlet (`Signal::Adc`, pre-seeded into the per-sample memo): hvcc loads every input
   buffer after the sample's messages and before the signal functions ([C2]); the order against control is

@@ -95,7 +95,7 @@ by name (section 3).
 
 ### 1(e) The census: every live-control form of I04L-I07L
 
-`harness/blockers.py` on copies of the patches (each patch with `[loadbang] -> [level 1(` into its
+`blockers.py` on copies of the patches (each patch with `[loadbang] -> [level 1(` into its
 `output~`), `-I` Pd's `extra/`, a release build of that tree, each region kept (`loadfix` applied): libpd and pdlang mode
 give the same rows. The forms, read from the patches (node = canvas `* 1048576 +` box):
 
@@ -229,7 +229,7 @@ adds no `-W` name (`docs/CLI.md` "Warnings").
 
 ## 4. The rows that pin it
 
-plibpd rows (`harness/plibpd.py`, both pd modes, inf dB and line-exact the bar), named `prc_*`. plibpd sends host events only at its 512-frame block starts, so a row takes them from row `c`'s
+plibpd rows (`tests/tools/plibpd.py`, both pd modes, inf dB and line-exact the bar), named `prc_*`. plibpd sends host events only at its 512-frame block starts, so a row takes them from row `c`'s
 offsets (512 = before tick 8, 1536 = tick 24) as `send NAME 0 v` lines after the 1st and 3rd `process 512`; the `b` rows
 (100, 700) stay libpd-only references of the rule.
 
@@ -250,7 +250,7 @@ No corpus patch renders before `soundfiler` is built and the rows of section 5 a
 **Step 1: a scalar into a region (I05L, I06L's squelch; I04L's `mask-level`, I07L's `lock`).**
 Owned: `crates/pdlang-codegen/src/lower/unit/region.rs`, `lower/unit/region_tests.rs`, a new `lower/unit/regionctl_tests.rs`
 (declared from `region.rs`), `crates/pdlang-control/src/control/desugar.rs` (the var's canvas, 2.2 item 2),
-the region-control probes (events files, the plibpd rows), `harness/baselines/` (the new rows),
+the region-control probes (events files, the plibpd rows), `tests/baselines/` (the new rows),
 `docs/DESIGN-block-unit.md` (a BT line), `docs/STATUS.md` / `docs/OBJECTS.md` if a row moves.
 Definition of Done:
 1. The region check refuses only 2.2 item 1's edges; control boxes in a region build; unit tests pin each kept text.

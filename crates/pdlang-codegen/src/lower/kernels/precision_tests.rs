@@ -18,7 +18,7 @@ const OBJS: [&str; 6] = [
 #[allow(clippy::approx_constant)]
 const LOGTEN: f64 = 2.302585092994046;
 
-/// Pd 0.56-5 d_math.c in binary32 (`harness/inexact/kernel_err.c`'s `single` case): float constants (a
+/// Pd 0.56-5 d_math.c in binary32 (`tests/tools/inexact/kernel_err.c`'s `single` case): float constants (a
 /// constant expression of doubles rounded once, as `(float)(LOGTEN * 0.05)`), `expf` / `logf`, float
 /// arithmetic in Pd's order; the compares and clamps are the double kernel's.
 #[allow(clippy::excessive_precision)]

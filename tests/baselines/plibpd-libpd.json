@@ -1,0 +1,435 @@
+{
+ "mode": "libpd",
+ "note": "an earlier tree; 7 rows added on a later one",
+ "rows": [
+  {
+   "seo": "5_oscillator",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "4_saw",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "Fascination_I",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "Fascination_III",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "Fascination_IV",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "Wavefolder",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "Fascination_V",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "differs",
+   "error": null,
+   "vdb": Infinity
+  },
+  {
+   "seo": "_Lich_Dual_sample_and_hold",
+   "state": "silent",
+   "db": null,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "Liches_Brew_v1",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "PD_Sine_Wave_Tutorial",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "grstlzr",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "addi_seq",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "PdSineOscTest",
+   "state": "audible",
+   "db": 146.96003649447673,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "Jet_Engine",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "improved_PD_template",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "_Lich_tuplet_trigger_sequencer",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "Lich_DMTF",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "Roto",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "Flanjoe",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "Gate_Logic_NOR_Lich_",
+   "state": "silent",
+   "db": null,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "Gate_Logic_XOR_Lich_",
+   "state": "silent",
+   "db": null,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "Gate_Logic_AND_Lich_",
+   "state": "silent",
+   "db": null,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "Gate_Logic_OR_Lich_",
+   "state": "silent",
+   "db": null,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "_LICH_ADSR_envelope",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "Gate_Logic_NAND_Lich_",
+   "state": "silent",
+   "db": null,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "Gate_Logic_XNOR_Lich_",
+   "state": "silent",
+   "db": null,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "_LICH_VCA_and_LFO_vibratto",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "MagusCVTrigger",
+   "state": "silent",
+   "db": null,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "ACID_Groovebox",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "PhaseClocks",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "messydelay",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "Cloud_Delay",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "PD_Phaser",
+   "state": "audible",
+   "db": 402.6952735047131,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "_LICH_2LFO_GATER",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "_LICH_Margot_Chorus",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "FlynnsFrontier",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "Granular_Delay",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "sawcv8stamp",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "sawcvstnoamp",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "Filtremolo",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "FmPerc",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "Kick_Drum",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "FmDroneDelay",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "Encrypter",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "Harmonic_Sweep",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "Desktop_Sampler",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "PD_Sampler_Looper_tutorial",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "MonoLooper",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "GlitchyMonoLooper",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "Quad_LFO",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "EggBeater",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "quadsine",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "differs",
+   "error": null,
+   "vdb": Infinity
+  },
+  {
+   "seo": "Fascination_II",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "TralfamadorianDelay",
+   "state": "audible",
+   "db": 165.38029371991564,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "gamAray",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "modulAtron",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "Pluck",
+   "state": "audible",
+   "db": 394.015771182091,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "FmDronePoly",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "_Lich_Polysequencer",
+   "state": "silent",
+   "db": null,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "Karl_bird_generator",
+   "state": "audible",
+   "db": Infinity,
+   "trace": "exact",
+   "error": null
+  },
+  {
+   "seo": "_Lich_Randelope",
+   "state": "silent",
+   "db": null,
+   "trace": "exact",
+   "error": null
+  }
+ ]
+}

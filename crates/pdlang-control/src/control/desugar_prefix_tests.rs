@@ -32,7 +32,7 @@ fn one_box(class: &str) -> String {
 /// The fixture descriptors' directory: classes loaded as with `--ext-path`, under `pfx` names no other test uses.
 const FIXTURES: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../harness/testdata/extpath/fixtures"
+    "/../../crates/pdlang-control/testdata/extpath/fixtures"
 );
 
 /// The fixtures the tests load: a signal unit, a mixed unit with a clock, control classes.

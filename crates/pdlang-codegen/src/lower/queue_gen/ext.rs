@@ -239,7 +239,7 @@ pub(in crate::lower) fn ext_clock_sync<'ctx>(
 }
 
 /// The label of the print a post of an external reaches the host's print hook with; its one atom is the line
-/// (docs/DESIGN-compat.md `ext-post`). `harness/plibpd.py` reads the line back by this label.
+/// (docs/DESIGN-compat.md `ext-post`). `tests/tools/plibpd.py` reads the line back by this label.
 const EXT_POST_LABEL: &str = "pdlang_post";
 
 /// The runtime's post of a dropped message, `void pdlang_ext_shape_drop(block, i32 inst, i32 outlet)`: once per instance,
@@ -822,10 +822,10 @@ mod tests {
     use pdlang_control::control::ExtClass;
     use pdlang_front::pdparse::{self, CompatMode};
 
-    /// `pfxaccum`: a control class with no clock (`harness/testdata/extpath/fixtures/`).
+    /// `pfxaccum`: a control class with no clock (`crates/pdlang-control/testdata/extpath/fixtures/`).
     const FIXTURES: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../harness/testdata/extpath/fixtures"
+        "/../../crates/pdlang-control/testdata/extpath/fixtures"
     );
 
     /// A `metro` banging a clockless control external whose outlet prints.

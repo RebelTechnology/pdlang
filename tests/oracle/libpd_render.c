@@ -14,7 +14,7 @@
  * --host-block N (the golden of a derived `<row>-hb<N>` row whose patch has host events or input, tools/cases.py)
  * emulates a buffering libpd host whose blocks are N frames, any N from 1 up: each event is sent before the first
  * host block that starts at or after its frame, as tests/host.c --block N sends it. Without --in the host computes
- * ahead (harness/pd_render_driver.c --host-block): per block it runs only the whole ticks still needed to cover the
+ * ahead (tests/tools/pd_render_driver.c --host-block): per block it runs only the whole ticks still needed to cover the
  * block, so without events the output is the 64-frame render's. With --in (a patch with adc~) a tick needs its 64
  * input frames: it runs in the block that holds its last input frame, and the output is 64 frames late (64 frames of
  * silence first), the rule of a unit patch's staging (docs/STATE-ABI.md "Calls of any length"); an N that is a

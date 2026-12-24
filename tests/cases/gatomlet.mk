@@ -4,7 +4,7 @@
 # `gatom_unescapit`: `-` is no name, a leading `-` is dropped from any other), so it posts "<patch> <src> <outlet>
 # <sink> <inlet> (<a>-><b>) connection failed" at load (`canvas_connect`, src/g_editor.c) and loads the patch without
 # the wire; pdlang drops it with a `dropped-connection` warning per wire. Each row checks the audio, the print trace
-# without Pd's posts (`trace-except`) and the warnings. Each patch is committed, harness/mkprobe.py's from a spec kept
+# without Pd's posts (`trace-except`) and the warnings. Each patch is committed, tests/tools/mkprobe.py's from a spec kept
 # outside this repository.
 
 # A floatatom with the receive name gal_ar: the loadbang's [5( into it is dropped; [9( reaches it through [s gal_ar]

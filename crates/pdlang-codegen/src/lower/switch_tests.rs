@@ -112,7 +112,7 @@ fn hvcc_mode_keeps_its_refusal() {
     );
 }
 
-/// The root-canvas probe of harness/forms/vanilla.py: `switch~ 64` alone with `[r pin]` into it.
+/// The root-canvas probe of tests/tools/forms/vanilla.py: `switch~ 64` alone with `[r pin]` into it.
 const ROOT: &str = "#N canvas 0 0 600 400 10;\n#X obj 10 10 r pin;\n#X obj 100 10 sig~ 1;\n#X obj 100 40 *~ 0;\n\
 #X obj 10 360 dac~;\n#X obj 200 150 switch~ 64;\n#X connect 1 0 2 0;\n#X connect 2 0 3 1;\n#X connect 0 0 4 0;\n";
 

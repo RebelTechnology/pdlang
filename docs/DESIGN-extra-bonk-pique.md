@@ -9,8 +9,8 @@ reason that puts it outside the ABI (a child process, the network, files, a stre
 
 Every number below was measured on the source named, in the CI image, unless it is marked *hypothesis* (a claim no
 run here tested) or "read in the source" (a property of the C read at the cited lines, no run). "The generator" is the
-descriptor generator, `harness/ext_descgen.py`; "the runtime" is `externals/extrt/extrt.c`; "Pd" is the image's libpd
-(`/opt/libpd/lib/libpd.a`, which holds `bonk~.o`, `pique.o`, `stdout.o` and `pd~.o`) run by `harness/plibpd.py` (512-frame
+descriptor generator, `tests/tools/ext_descgen.py`; "the runtime" is `externals/extrt/extrt.c`; "Pd" is the image's libpd
+(`/opt/libpd/lib/libpd.a`, which holds `bonk~.o`, `pique.o`, `stdout.o` and `pd~.o`) run by `tests/tools/plibpd.py` (512-frame
 host blocks at 48 kHz, 94 blocks), whose traces are quoted.
 
 ## 1. The decisions
@@ -26,7 +26,7 @@ hvcc mode refuses all four, as it refuses the six built ones.
 
 ## 2. Where they are used
 
-Every `#X obj` box of the four classes in the patches the corpus lists (`harness/corpus.txt`, 182 entries that resolve),
+Every `#X obj` box of the four classes in the patches the corpus lists (`tests/corpus/corpus.txt`, 182 entries that resolve),
 the OWL patch library (120 `.pd` files), FascinationMachine (30), the FFT corpus of rjlib, brinkmann and Pd's
 documentation patches kept beside this repository (27), hvcc's test patches (293), Pd's `doc/` (348) and `extra/` (26),
 and the ELSE (`pd-else` ea4610c, 1,592) and cyclone (`pd-cyclone` 9bc7fd1, 201) checkouts, with the boxes wired into
@@ -223,7 +223,7 @@ Each step is one change with its files, rows and checks, and passes the checks o
   with the filter-bank edit of 4.3: lines 315-316 (the link into `bonk_filterbanklist`), 400-407 (its unlink in
   `bonk_freefilterbank`) and 466-477 (the search for a bank to share in `bonk_donew`) removed, so `bonk_donew` always
   makes a bank; its `externals/PROVENANCE` line marks it edited and names those lines. `externals/src/pd/bonk~_nofile.c`
-  is the wrapper of 4.3, pdlang's own source (no PROVENANCE line; `harness/test_ext_descgen.py` `OWN_SOURCES` holds it
+  is the wrapper of 4.3, pdlang's own source (no PROVENANCE line; `tests/tools/test_ext_descgen.py` `OWN_SOURCES` holds it
   to the vendored file it includes): its seven stubs are `static`, defined before the renaming macros. Measured: built
   by `externals/build.sh --classes` for native, wasm32 and arm, the wrapper's object names no file function, and with
   the runtime leaves undefined only libc and libm (`memset`, `strcmp`, `sin`, `cos`, `exp`, `sqrt` and the soft-double
@@ -238,9 +238,9 @@ Each step is one change with its files, rows and checks, and passes the checks o
   after; the runtime's thumbv7em `.text` grows by 432 bytes.
 - **B2. `bonk~` at its default shape. Built.** `externals/build.sh` `CLASSES` names the wrapper as the class's source
   and `CORE_HDR` holds the class (the header getbytes); its `sources` query prints each `<class>:<source>` item, which
-  the suite's and plibpd's search for a class's source (`tests/tools/render.sh`, `harness/plibpd.py`) reads first, as
+  the suite's and plibpd's search for a class's source (`tests/tools/render.sh`, `tests/tools/plibpd.py`) reads first, as
   the file that defines `bonk_tilde_setup` is the vendored `bonk~.c` the wrapper includes; nothing else searches
-  `externals/src` for a setup (read in `ci/`, `tests/tools/`, `harness/`). `harness/ext_descgen.py` `MANIFEST` holds
+  `externals/src` for a setup (read in `ci/`, `tests/tools/`, `harness/`). `tests/tools/ext_descgen.py` `MANIFEST` holds
   the wrapper with `getbytes-header` and the vectors `-` and `-hop 64`, its library line the vendored file's sha256
   (the manifest's `vendored` key). The generated `externals/descriptors/bonk~.desc` is 4.1's lines but
   `heap_ctor const 22464`: the header getbytes adds 16 bytes to each of the constructor's 15 blocks (22,224 without it,
@@ -267,8 +267,8 @@ Each step is one change with its files, rows and checks, and passes the checks o
   and its outlets (`ExtClass::box_outlets`). The heap is the sum of the constructor's getbytes blocks, the kernels'
   lengths computed by `bonk_newfilterbank`'s arithmetic. The descriptor stays that of the default box.
   - *The measured table.* `ext_descgen.py --shapes 'bonk~'` prints the lets and the heap the C makes at the 25 vectors of
-    the manifest's `shapes`; `harness/testdata/extbonk/shapes.tsv` is that output, with the header getbytes (12,880 to
-    1,079,488 bytes). `harness/test_ext_descgen.py` holds the file to the generator and a unit test of `ext_tests.rs` the
+    the manifest's `shapes`; `crates/pdlang-control/testdata/extbonk/shapes.tsv` is that output, with the header getbytes (12,880 to
+    1,079,488 bytes). `tests/tools/test_ext_descgen.py` holds the file to the generator and a unit test of `ext_tests.rs` the
     rule to the file, byte for byte.
   - *The heap is an upper bound.* The rule computes in double and counts a kernel within 1e-5 of the next point as that
     point, and a filter within 1e-5 of Nyquist as made. Measured on 400,000 pseudo-random shapes (64 to 8,192 points, 1
@@ -365,7 +365,7 @@ on thumbv7em), its device cost unmeasured.
   list`, vectors `-`, `10`, `1`, `2`) is `inlets c`, `outlets c:list5`, `sends list=0:unbounded errthresh=none`,
   `heap_ctor const 1600`, `heap_args arg0 upto 10 heap const 192`, `tables method list atoms 1 2`; `sigmund~`'s `list`
   is found at `<table> 64 <symbol> 64` but takes a buffer of its points, so its descriptor is byte for byte unchanged
-  (`tables method list`). Checks: `harness/test_ext_descgen.py` `test_tables_method` with `synpair.c` (two tables at
+  (`tables method list`). Checks: `tests/tools/test_ext_descgen.py` `test_tables_method` with `synpair.c` (two tables at
   atoms 1 and 2, `unbounded`; `SYNPAIR_ONE` `list=0:1`; `SYNPAIR_HEAP` no atoms) and the driver's `table`.
 - **P2, its runtime part: a call that carries symbols.** **Built.** A compiled patch called an external's method
   only through `pdlang_ext_call_f`, whose atoms are floats, so the `list` message's names could not reach `pique`
@@ -387,7 +387,7 @@ on thumbv7em), its device cost unmeasured.
   (`crates/pdlang-control/src/control/queue.rs`, `ext_q.rs`, `ext.rs`, `build_queue.rs`, `bounds.rs`, `qsim.rs`, two
   test files, `crates/pdlang-codegen/src/lower/queue_gen.rs`, `queue_gen/ext.rs`, `lower/unit/ext.rs`,
   `crates/pdlang-driver/src/driver/header.rs`, `docs/STATE-ABI.md`), and pique's own: `externals/build.sh` `CLASSES`,
-  `harness/ext_descgen.py` `MANIFEST` (`tables pique method list`), `externals/descriptors/pique.desc`,
+  `tests/tools/ext_descgen.py` `MANIFEST` (`tables pique method list`), `externals/descriptors/pique.desc`,
   `crates/pdlang-control/src/control/ext.rs` (`DESCRIPTORS`), `crates/pdlang-front/src/pdtree.rs` (`pique` out of
   `PD_DEFERRED`), `tests/cases/vanilla.mk` (`pvan_pique*`, whose pd-mode refusals move), `docs/STATUS.md`,
   `docs/OBJECTS.md`, `docs/VANILLA-SCOPE.md`. Rows (both pd modes, native `exact`

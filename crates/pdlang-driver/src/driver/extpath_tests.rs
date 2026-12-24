@@ -6,10 +6,10 @@
 
 use super::*;
 
-/// `harness/testdata/extpath/descriptors`, the dir holding `byogain~.desc`.
+/// `crates/pdlang-control/testdata/extpath/descriptors`, the dir holding `byogain~.desc`.
 fn descriptors() -> String {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../harness/testdata/extpath/descriptors")
+        .join("../../crates/pdlang-control/testdata/extpath/descriptors")
         .to_string_lossy()
         .to_string()
 }

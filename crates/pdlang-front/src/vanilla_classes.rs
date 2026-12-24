@@ -1,6 +1,6 @@
 //! The box names vanilla Pd 0.56-5 (the libpd library, `extra/` objects
 //! included) creates as a built-in class: the first word of every `pd` = `created` row of
-//! `harness/forms/vanilla-0.56-5.tsv` (the inventory measured in libpd; `list append` -> `list`).
+//! `crates/pdlang-front/data/vanilla-0.56-5.tsv` (the inventory measured in libpd; `list append` -> `list`).
 //!
 //! Vanilla Pd finds a creator registered on `pd_objectmaker` before `new_anything` searches for an
 //! abstraction, so a `NAME.pd` beside a patch never replaces one of these names (measured in libpd).
@@ -290,7 +290,7 @@ mod tests {
     fn list_matches_the_vanilla_inventory_tsv() {
         let p = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../harness/forms/vanilla-0.56-5.tsv"
+            "/../../crates/pdlang-front/data/vanilla-0.56-5.tsv"
         );
         let text = std::fs::read_to_string(p).expect("read vanilla-0.56-5.tsv");
         let mut lines = text.lines();

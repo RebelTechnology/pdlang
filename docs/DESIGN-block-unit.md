@@ -5,7 +5,7 @@ Scope: hvcc mode is out of scope (hvcc has no FFT class,
 seam open for a unit whose body is code pdlang did not emit (`docs/PROPOSAL-EXTERNALS.md` reuses it later).
 
 **Sources and how every number was made.** pdlang files are as the tree stood when this design was written; Pd files are cited as
-`src/<file>.c` of Pd 0.56-5 (`f009fd8d`, `sh harness/pd_src.sh`). Every cited line was opened. Measured with the
+`src/<file>.c` of Pd 0.56-5 (`f009fd8d`, `sh tests/tools/pd_src.sh`). Every cited line was opened. Measured with the
 spike's census and probe scripts: `census.py`, `census_summary.py`,
 `census_classes.py` (Python, no network), `fft/fftprobe.c` + `fft/build_fftprobe.sh` (C driver linked against the image's
 `/opt/libpd/lib/libpd.a`), `fft/armsize.sh` (arm-none-eabi-gcc 13, `-mcpu=cortex-m4 -mfpu=fpv4-sp-d16`), `latency/`
@@ -58,7 +58,7 @@ default 64-point block are the 4 help-file boxes (`Help-files/car2pol~-help.pd`,
 top of it.** No recorded library box (OWL, FascinationMachine: none at all; ELSE's 13) is usable at the default block.
 But the unit machinery (section 2) is the smaller of the two mechanisms and the reblocked canvas is built from it, so the
 build order (section 6) is: the cut, then the FFT classes at the 64-point tick (they close the five `not lowered` rows of
-`harness/forms/vanilla-0.56-5.tsv`, lines 196-200, and need no reblocking), then the reblocked canvas.
+`crates/pdlang-front/data/vanilla-0.56-5.tsv`, lines 196-200, and need no reblocking), then the reblocked canvas.
 
 Two measured facts bound the payoff of the recorded boxes:
 - A reblock length set at run time by `set` (morph~, pvoc.live~: 6 of the 13) is not lowerable as such: Pd's `block_set`
@@ -150,7 +150,7 @@ writer ran first. So the lag behind the `delwrite~` input is `clamp(R, 0, c_n - 
 which can be below a tick, and `clamp(R, 64, c_n)` for a reader sorted before it, which never is. The probe (`osc~ 440 ->
 delwrite~ d 100`, `osc~ -> dac~` left, `delread~ d <ms> -> dac~` right; the `delread~` created first, so Pd sorts the writer
 first, or created last, so the reader first; 12 patches, one per cell) measures the lag of the right channel behind the left
-bit for bit in libpd's own render (`harness/plibpd.py --rows`, 48 kHz, 64-frame blocks; `-fcompat=libpd` and
+bit for bit in libpd's own render (`tests/tools/plibpd.py --rows`, 48 kHz, 64-frame blocks; `-fcompat=libpd` and
 `-fcompat=pdlang` render the same bits in every cell, `inf` dB):
 
 | `delread~ d <ms>` (samples at 48 kHz) | writer sorted first: lag | reader sorted first: lag |
@@ -293,7 +293,7 @@ zero-latency unit forces the tick to run as segments A, unit, B. What that means
   37, 64 and 480, `docs/DESIGN-pd-ticks.md` section 1), and a segmented tick cannot
   be split by a call boundary without latency. Rule (built, BT6): a patch with a unit processes whole ticks, and a staging in
   the ctx (`unit_stage_*`, `docs/STATE-ABI.md` "Calls of any length") lets a call take any `n`. Without `adc~` the patch
-  computes ahead as a buffering libpd host does (`harness/pd_render_driver.c`'s `--host-block` emulation computes the whole
+  computes ahead as a buffering libpd host does (`tests/tools/pd_render_driver.c`'s `--host-block` emulation computes the whole
   ticks still needed): a call runs the ticks that cover it, the last one into a 64-frame output staging whose rest (0-63
   frames per channel) the next call hands over first, so the output is the 64-frame host's with no latency for every `n`.
   With `adc~` a tick cannot run ahead of its input: while every call is a multiple of 64 the ticks run straight (no
@@ -415,7 +415,7 @@ about what runs). It runs in **double**: `FFTFLT` defaults to `double` (`d_fft_f
 **Is >= 90 dB reachable by another kernel? Yes, with 45 dB to spare, and a double kernel is bit-equal.** `fftprobe` compares,
 on 6 sizes (64, 128, 512, 1024, 2048, 4096; 1024 / 2048 / 4096 are the censused sizes, 64 the default block) and 4 signals
 (noise, a sine between bins, hann * noise, a sine plus 1e-5 noise; 72 rows of `fft/fftprobe.out`), `rfft~`, `rifft~`, `fft~`,
-`ifft~` of libpd's kernels against four candidates. SNR as `harness/sweep.py`'s (`10 log10(sum ref^2 / sum err^2)` over the
+`ifft~` of libpd's kernels against four candidates. SNR as `tests/tools/sweep.py`'s (`10 log10(sum ref^2 / sum err^2)` over the
 packed result):
 
 | Candidate | Worst SNR vs libpd's output | Note |
@@ -464,9 +464,9 @@ The probes of the first FFT task and of the others are in section 6.
   (`pdparse.rs:171`) and the `inlet~` / `outlet~` boundary is kept as the internal `@let` objects
   (`pdparse.rs:687-697`). That the pd-mode path keeps them the way the hvcc S5 flattening does is read from `switch.rs`'s use of
   `hv_tree`, not proven here: the region task's first step checks it (section 7, U5).
-- **`harness/check_layers.py` / O1.** The guard scans only the front end and `control` (`FRONT_ROOTS`, `CONTROL_ROOTS`): it
+- **`tests/tools/check_layers.py` / O1.** The guard scans only the front end and `control` (`FRONT_ROOTS`, `CONTROL_ROOTS`): it
   forbids them `lower`, `inkwell` and (front) `crate::control`. Nothing in this design adds a use there; every step's checks run
-  `python3 harness/check_layers.py`.
+  `python3 tests/tools/check_layers.py`.
 - **`pub` surface not to widen.** Everything new is `pub(super)` or `pub(in crate::lower)`, as `switch.rs` and `tabsig.rs` do
   (`lower/eval/tabsig.rs:3818`): the crate's public API (`compile.rs`, `lib.rs`) and `Patch` / `ControlPlan` stay as they are.
   No exported symbol was added (BT6 left `pdlang_block_quantum` out: a unit patch takes any `n`).
@@ -1808,11 +1808,11 @@ host-event row, at host blocks of 37, 32 and 480 frames in both pd modes.
 Status: design and measurement only; no compiler file changed. Three vanilla classes act on the control side at a tick
 (`print~` posts the tick's samples, `bang~` bangs once per tick, `vsnapshot~` reads a stored block at a message's offset).
 pdlang files are as the tree stood when this section was written; Pd files are cited as `src/<file>.c` of Pd 0.56-5 (`f009fd8d`,
-`sh harness/pd_src.sh`), every cited line opened. Measured against libpd (`plibpd.py --mode libpd`, 48 kHz, 94 host blocks
+`sh tests/tools/pd_src.sh`), every cited line opened. Measured against libpd (`plibpd.py --mode libpd`, 48 kHz, 94 host blocks
 of 512, plus `pd_io_driver` runs at host blocks 512 / 64 / 37 / 480 for host messages), 24 probes; the probes, specs, traces,
 the scripts and the commands are kept with the spike, outside this tree (`probes/`, `traces/`, `hostrun/`, `scripts/`,
 `commands.txt`; `census3.out`). pdlang refuses all 24 rows today (`plibpd-libpd.log`: the three classes' refusal texts of
-`harness/forms/vanilla-0.56-5.tsv` lines 187, 233, 234, and "patch has no dac~ node" for a probe with no `dac~`), so every
+`crates/pdlang-front/data/vanilla-0.56-5.tsv` lines 187, 233, 234, and "patch has no dac~ node" for a probe with no `dac~`), so every
 measurement is libpd's; a pdlang-mode column is **unrun** (nothing to render). hvcc mode is unchanged by everything below
 (`bang~` is lowered there as a bang per `process()` call, `queue_libs.rs` `LIB_BANG`; `print~` and `vsnapshot~` stay refused
 there: hvcc rejects the classes).
@@ -1965,7 +1965,7 @@ None is a block unit (8.3). `print~` is the only one that needs a new host-facin
   are not initialised (the stage is filled before it is read). A signal-only `print~` builds (it never posts), one with
   neither a signal nor a message is refused.
 - **The host hook** (E1, 8.6). The existing hook `pdlang_host_print(ctx, label, ts, atoms, n)` is formatted by
-  the host as `label: atoms`, with `%g` for a float (`harness/pdlang_param_shim.c`): no label-less row and no `%.4g` with two
+  the host as `label: atoms`, with `%g` for a float (`tests/tools/pdlang_param_shim.c`): no label-less row and no `%.4g` with two
   spaces. A line-exact trace needs `print~`'s nine lines, so there is one new host-defined import, **`void
   pdlang_host_print_str(void *ctx, uint32_t ts_samples, const char *s)`**, declared on first use like `pdlang_host_print` (a
   patch without `print~` gains no import and no host breaks) and never prefixed (STATE-ABI hooks rule). The module builds the
@@ -2002,7 +2002,7 @@ None is a block unit (8.3). `print~` is the only one that needs a new host-facin
   `q_snap_node`), `classes.rs` (the shape, argument and label refusals), `plan.rs` (the queue entry); codegen `queue_init.rs`
   (`build_print_kernel`), `abi.rs` (the kernel's ctx argument), `build.rs` (the call order of several `print~`, the named
   block-unit refusal), `rt.rs` (the hook's declaration), `fmt_g.rs`; `driver/header.rs` (the hook list of `-emit-header`);
-  `harness/pdlang_param_shim.c` and the other hosts' shims; the probes `p260a_one` ..
+  `tests/tools/pdlang_param_shim.c` and the other hosts' shims; the probes `p260a_one` ..
   `p260o_override` (rows of `tests/cases/vanobj.mk`).
 - **Stays refused.** Multichannel (a `channel N:` line per channel); a patch with a block unit; a reblocked or `switch~` canvas
   (not measured); a `; pd dsp` message in the patch; a message other than a bang or floats; a creation argument Pd refuses (a
@@ -2048,7 +2048,7 @@ The precedent for CT1's file count is the `tabplay~` done-bang (14 files, 891 ch
 is built and checked on its own: one topic, at most five checks, the probes (at
 least 8 per `p<digits>` prefix, the measured ones of 8.2 are the starting set; a probe with no signal path to a sink also
 needs the `[r pin]` and `[*~ 0]` carrier of `AGENTS.md` section 6, and a `dac~`), the files it changes. Every step runs
-`python3 harness/check_layers.py`, `ci/gate.sh quick`, the probes as rows of the `tests` leg in both pd modes
+`python3 tests/tools/check_layers.py`, `ci/gate.sh quick`, the probes as rows of the `tests` leg in both pd modes
 (`tests/cases/vanobj.mk`, the patches in `tests/patches/vanobj/`), `plibpd-gate`, `fmpd-gate` (queue cells
 are added) and an irdiff of the default rows in hvcc mode, **0 differing rows** (a patch without these classes emits today's
 IR; hvcc mode lowers none of the three differently).
@@ -2058,7 +2058,7 @@ Order: **CT1, CT2, CT3**, one after another. CT2 does not need CT1's code, but b
 
 **CT1: `bang~`, the cheapest first build.** Pd rule `d_misc.c:97-133`, `m_sched.c:365-390`. Files: the control and
 codegen files of 8.2 "Files", `docs/STATE-ABI.md` (one queue node per `bang~`), `docs/STATUS.md`, `docs/OBJECTS.md`
-(regenerated), `harness/forms/vanilla-0.56-5.tsv` (row 234), the probes, `ci/run.sh`, a new test file
+(regenerated), `crates/pdlang-front/data/vanilla-0.56-5.tsv` (row 234), the probes, `ci/run.sh`, a new test file
 `crates/pdlang-codegen/src/lower/bang_tilde_tests.rs`. Checks: (1) `bang~` lowered in libpd and pdlang mode on the run-time queue,
 hvcc mode keeps its lowering unchanged; (2) every probe inf dB / silent with a line-exact trace in both pd modes at host blocks
 64, 512, 37; (3) the kernel's order against `env~`, `threshold~` and a second `bang~` in one tick is Pd's; (4) a `bang~` in a
@@ -2093,7 +2093,7 @@ recorded one (`pvoc.live~`) also needs BT4, BT5 and `expr~`. Revisit with BT5.
 
 What stays refused, and why: multichannel `print~`; all three in a block-unit patch, a reblocked canvas or a `switch~` canvas. Value: `bang~` 17 boxes in 11 ELSE files (3
 abstractions, which also need `block~` / FFT: `bang~` alone lowers none), `vsnapshot~` 7 boxes in 3 tutorial files, OWL and
-FascinationMachine none of the three (`census3.out`). The three close three rows of the vanilla inventory (`harness/forms/vanilla-0.56-5.tsv`); CT1 is the cheap one and the pathfinder for DE7.
+FascinationMachine none of the three (`census3.out`). The three close three rows of the vanilla inventory (`crates/pdlang-front/data/vanilla-0.56-5.tsv`); CT1 is the cheap one and the pathfinder for DE7.
 
 ### 8.6 Decisions and unknowns
 
@@ -2113,8 +2113,8 @@ FascinationMachine none of the three (`census3.out`). The three close three rows
 Status: design and measurement; of the build steps, SW1, SW2, SW3, RS1, RS2 and RS3 are built (9.3); down-sampling is designed in 9.6 (steps DS1-DS3), all three built. A new section, not a subsection of 2.4: 2.4 is the cut of a
 region, and both shapes below reuse that cut unchanged; what they add is a gate around the run (9.3, SW1-SW3) and a rate
 change at the region's edges (RS1-RS3). pdlang files are as the tree stood when this section was written; Pd files are cited
-as `src/<file>.c` of Pd 0.56-5 (`f009fd8d`, `sh harness/pd_src.sh`), every cited line opened. Measured against libpd
-(`harness/plibpd.py --mode libpd`, 48 kHz, 94 host blocks of 512, a host `[r sw]` receive driven from an events file at tick
+as `src/<file>.c` of Pd 0.56-5 (`f009fd8d`, `sh tests/tools/pd_src.sh`), every cited line opened. Measured against libpd
+(`tests/tools/plibpd.py --mode libpd`, 48 kHz, 94 host blocks of 512, a host `[r sw]` receive driven from an events file at tick
 `8b` for host block `b`); 17 probes, every probe valid in Pd and every `pd.trace.txt` empty. The probes, the census script,
 the ring model (`pdsim.py`, a line-by-line port of the `g_io.c` ring code) and the outputs are kept outside this tree
 (`census/`, `probes/`, `analysis.txt`). Input of the switch probes: a counter `[sig~ 1] -> [rpole~ 1]` (sample `n` holds
@@ -2122,13 +2122,13 @@ the ring model (`pdsim.py`, a line-by-line port of the `g_io.c` ring code) and t
 
 ### 9.1 Census
 
-Sources: `harness/corpus.txt` (182 patches), the FFT corpus of the test fixtures (27 patches), heavylib 0.5.0 (whole
+Sources: `tests/corpus/corpus.txt` (182 patches), the FFT corpus of the test fixtures (27 patches), heavylib 0.5.0 (whole
 tarball), Pd 0.56-5's `doc/`, ELSE upstream. A row is a `switch~` that `switch.rs` `args_ok` (`:369`) refuses, or a `block~` /
-`switch~` whose third argument is not 0 or 1. pdlang's refusals are `harness/blockers.py` in both pd modes (identical).
+`switch~` whose third argument is not 0 or 1. pdlang's refusals are `blockers.py` in both pd modes (identical).
 
 | Source | Reblocking `switch~` | Resampling `block~` |
 |---|---|---|
-| `harness/corpus.txt`, FFT corpus | 0 | 0 |
+| `tests/corpus/corpus.txt`, FFT corpus | 0 | 0 |
 | heavylib `hv.filters/spectrolog.pd` (and its copy in `hv.filters.sig/`) | `switch~ 4096 2`, driven by the abstraction's `inlet` and `[loadbang] -> [1(` | 0 |
 | Pd `doc/` | `block~-help.pd`: `switch~ 4096 1 1 0` and `switch~ 4096` (dead GUIs, dead `set` boxes); `3.phase-vocoder.pd`: `switch~ 2048 4` (`[r $0-running]`, floats) | `J07`, `J08`: `block~ 1024 1 16`; `inlet-outlet-help.pd`: `128 1 2`, `32 1 0.5`; `samplerate~-help.pd`: `64 1 0.5` (no signal object, built today) |
 | ELSE | `pvoc.freeze~`: `switch~ 2048 4` (floats via `sel` / `pipe`); tutorials: `switch~ 128` (dead), `switch~ 1` (dead), `switch~ 32768` (a **bang** at load) | `64 1 16` x6, `64 1 2` x1 |
@@ -2222,7 +2222,7 @@ and such a canvas in a region, in a `switch~` canvas or in a canvas below one ti
 `check_sub_tick`'s nest rule). Rows (`tests/cases/swreblock.mk`, exact and trace-exact vs libpd in both pd modes):
 `psrb_sub16` (`switch~ 16` beside `block~ 16`, on at tick 8, off at 32, on at 72 by host floats into its receive),
 `psrb_sub1` (`switch~ 1` through `[f]`, a `rpole~` and a pass-through outlet) and `psrb_sub16b` (off from load, a host
-bang at tick 24 that the host expects refused, `!sw`, then on at tick 48). Measured with `harness/plibpd.py` in both pd
+bang at tick 24 that the host expects refused, `!sw`, then on at tick 48). Measured with `tests/tools/plibpd.py` in both pd
 modes, exact and line-exact: the same canvas holding `lop~`, `osc~`, `biquad~`, `phasor~` into `samphold~`, `rzero~`
 into `cpole~` and `wrap~ -> cos~ -> clip~`; a `line~` ramped by host messages under `switch~ 8`; a `delwrite~` /
 `delread~` pair; an `env~` printing; a plain sub-patch with a `rpole~` under `switch~ 4`.
@@ -2379,7 +2379,7 @@ any. Its ring is `max(R, N)` words, hop `period R` (`src/g_io.c:258`, `:273`). T
 (`symbol2resamplemethod`, `src/g_io.c:697`; none is `hold`, `:651-653`): `pad`, `hold` or `lin`, RS1's three kernels
 run the other way.
 
-**Measured.** As 9.2 (`harness/plibpd.py --mode libpd`, 48 kHz, 94 host blocks of 512), 15 probes kept outside this
+**Measured.** As 9.2 (`tests/tools/plibpd.py --mode libpd`, 48 kHz, 94 host blocks of 512), 15 probes kept outside this
 tree, the counter `[sig~ 1] -> [rpole~ 1]` (sample `n` holds `n + 1`) into the canvas unless said. Each render was
 compared, both channels over all 48128 frames, with a model: the inlet's decimation, the canvas's objects run on the
 inner samples (Pd's loops written out in binary32, or a reference render), the outlet's up-sampling with RS1's `lin`
@@ -2564,7 +2564,7 @@ is skipped. A `switch~` that does not reblock (`M = N`, `O = 1`) has no rings: i
 epilog writes zeros while off (`x_justcopyout`, 527; 671-676). `block_float` (263-274), off to on, sets the phase to
 `u_phase & (P - 1)`: the tick count, while the phase counts runs of the owner.
 
-**Measured** (`harness/plibpd.py --mode libpd`, 48 kHz, 94 host blocks of 512, the counter `[sig~ 1] -> [rpole~ 1]` as
+**Measured** (`tests/tools/plibpd.py --mode libpd`, 48 kHz, 94 host blocks of 512, the counter `[sig~ 1] -> [rpole~ 1]` as
 in 9.2; a message at an odd tick from a `[delay 1.5 64 samp]` after a host send). Eleven probes, each valid in Pd (no
 error post, every `pd.trace.txt` empty), and a port of the ring code above line by line (`block_prolog`,
 `block_epilog`, `block_float`, the `inlet~` and `outlet~` steps, `rpole~` in binary32), which matches Pd on every

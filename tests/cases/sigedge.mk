@@ -10,7 +10,7 @@
 # after its name (`receive_new` / `send_new` read one symbol, src/x_connective.c: Pd drops the rest with no post),
 # dropped with an `extra-arguments` warning. Each row checks the audio, the print trace (without Pd's post where it
 # makes one: `trace-except`) and the warning. hvcc mode refuses each signal shape (tests/cases/hvrefused.mk pins
-# those texts) and reads a receive's non-zero integer word as a priority, so no hvcc row. Each patch is committed, harness/mkprobe.py's from a spec kept outside this repository.
+# those texts) and reads a receive's non-zero integer word as a priority, so no hvcc row. Each patch is committed, tests/tools/mkprobe.py's from a spec kept outside this repository.
 
 # `[osc~ 110] -> [pow~ 2]`, `[osc~ 55]` into its right inlet: Pd's `pow~ 2` of the left signal.
 sedg_a_pow_sig-libpd sedg_a_pow_sig-pdlang: golden/libpd/sedg_a_pow_sig.out

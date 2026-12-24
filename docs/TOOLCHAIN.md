@@ -19,8 +19,8 @@ itself inside the image (`ci/run.sh` prints them at the start of every tier).
 | **wasmtime** CLI | **50.0.0** (ebe5e8df1 2026-10-20) | `wasmtime-v50.0.0-x86_64-linux.tar.xz` `77c19ee0437991f9ac7837b9c269d9c7076744f85dad263fea5214cc2723c7ff`; `/opt/wasmtime/wasmtime` |
 | **ARM GNU** (arm-none-eabi-gcc/ld/objdump/readelf, newlib multilibs) | **xPack 15.2.1-1.1** (gcc 15.2.1 20251203, GNU ld 2.45.1) | `xpack-arm-none-eabi-gcc-15.2.1-1.1-linux-x64.tar.gz` `da6a49ad4003944b823c6c93702a8787c922ab34bd7e918ec0eaf6933a9b1ff6`; `/opt/arm-gnu/bin` (`ARM_GNU_BIN`) |
 | **emscripten / emcc** (the wasm oracle compiler) | **6.0.13** (`e13ee988ce3d87a738dd8f3661d02223308c412a`; clang 24 / binaryen from the release; == `owlprogram:develop`'s `/opt/emsdk`) | three sha256-checked downloads, unpacked into emsdk's own layout at `/opt/emsdk` (no unchecked `emsdk install`): **emsdk** commit `35659964bc2762fffec0d257997fb61475f765b7` (GitHub archive `e3ef5e4a46753aecc700ec72f81abda6d0601a262c5afe2669323ce2721a22b8`; its `emscripten-releases-tags.json` maps 6.0.13 → `eb132757325583b787fe9414b09afea9442b72ad`, asserted in the build); **release** `wasm-binaries.tar.xz` for `eb13275…` (storage.googleapis.com emscripten-releases-builds) `cda6801012ff3319a539111826ed02a9abd7eff135c2ef261c8941caf5a3763e` — includes emscripten's PREBUILT sysroot cache; its clang-24, emcc.py and cache libc.a are byte-identical to `owlprogram:develop`'s; **node** 24.19.0 `14b342e71204f811bde6153be8e04b62aef63c236fef92b55f9c83154b409647` (== nodejs.org SHASUMS256). `.emscripten` written as `emsdk activate` does; `emscripten-version.txt` set to `"6.0.13"` as `emsdk install` does (the tarball says `6.0.13-git`). The emsdk / release digests are the ones measured on first download (2026-10-28): Google publishes no digest for the release tarball and GitHub archive tarballs are not guaranteed stable — a changed artifact FAILS the build. Env: `EM_CONFIG`, `EMCC`, `EMXX`; cache `/opt/emsdk/upstream/emscripten/cache` made `a+rwX` (emcc takes a lock in it). |
-| **libpd** = **vanilla Pure Data** (the reference renderer; `harness/pdref.py`, and `harness/plibpd.py` with `harness/pd_io_driver.c` for the driven OWL library leg) | **libpd 0.16.1** (tag commit `ba0dc63262901d658af8bbda5e619a60fa975e78`, 2026-06-21) with **Pd 0.56-5** (pure-data commit `f009fd8d7b537e209e09898d487fdf1bf547da2b` = tag `0.56-5`, exactly the commit libpd 0.16.1's `pure-data` submodule points at) | two sha256-checked GitHub archives (a commit archive carries no submodule): **libpd** `ba0dc632….tar.gz` `7432b9108d6741f8ca5fd786ce83ed391d92b5197e93fd3762a5e81ae663095d`, **pure-data** `f009fd8d….tar.gz` `29ad07f1f13dd199e2ebcd3c486dca4c496e4874dd856c925dc3891e11e58267` (digests measured on first download, 2026-11-05; GitHub publishes none for archives and does not guarantee them stable, so a changed archive FAILS the build). Built with libpd's Makefile at its defaults (`make STATIC=true libpd`: float32 `t_sample`, Pd's own `-O3 -ffast-math -funroll-loops -fomit-frame-pointer`, `extra/` objects in, single instance), installed to `/opt/libpd` (`lib/libpd.a`, `include/libpd/`); `PDLANG_LIBPD=/opt/libpd`. The build asserts `PD_BUGFIX_VERSION 5` in `m_pd.h`; at run time the driver prints Pd's banner `pd 0.56.5`. |
-| libpd / Pd source tree (kept) | the same two archives, unpacked and unbuilt | `/opt/libpd-src` (`PDLANG_LIBPD_SRC`; Pd's tree in `/opt/libpd-src/pure-data`); libpd is built in a copy, so the tree holds only the archives' files. In the container `harness/pd_src.sh` prints `/opt/libpd-src/pure-data` when `PDLANG_PD_SRC` is unset, with no download. |
+| **libpd** = **vanilla Pure Data** (the reference renderer; `tests/tools/pdref.py`, and `tests/tools/plibpd.py` with `tests/tools/pd_io_driver.c` for the driven OWL library leg) | **libpd 0.16.1** (tag commit `ba0dc63262901d658af8bbda5e619a60fa975e78`, 2026-06-21) with **Pd 0.56-5** (pure-data commit `f009fd8d7b537e209e09898d487fdf1bf547da2b` = tag `0.56-5`, exactly the commit libpd 0.16.1's `pure-data` submodule points at) | two sha256-checked GitHub archives (a commit archive carries no submodule): **libpd** `ba0dc632….tar.gz` `7432b9108d6741f8ca5fd786ce83ed391d92b5197e93fd3762a5e81ae663095d`, **pure-data** `f009fd8d….tar.gz` `29ad07f1f13dd199e2ebcd3c486dca4c496e4874dd856c925dc3891e11e58267` (digests measured on first download, 2026-11-05; GitHub publishes none for archives and does not guarantee them stable, so a changed archive FAILS the build). Built with libpd's Makefile at its defaults (`make STATIC=true libpd`: float32 `t_sample`, Pd's own `-O3 -ffast-math -funroll-loops -fomit-frame-pointer`, `extra/` objects in, single instance), installed to `/opt/libpd` (`lib/libpd.a`, `include/libpd/`); `PDLANG_LIBPD=/opt/libpd`. The build asserts `PD_BUGFIX_VERSION 5` in `m_pd.h`; at run time the driver prints Pd's banner `pd 0.56.5`. |
+| libpd / Pd source tree (kept) | the same two archives, unpacked and unbuilt | `/opt/libpd-src` (`PDLANG_LIBPD_SRC`; Pd's tree in `/opt/libpd-src/pure-data`); libpd is built in a copy, so the tree holds only the archives' files. In the container `tests/tools/pd_src.sh` prints `/opt/libpd-src/pure-data` when `PDLANG_PD_SRC` is unset, with no download. |
 | gcc / g++ (hvcc oracle renders, native shims, bench) | **13.3.0** (`gcc-13`/`g++-13` = `13.3.0-6ubuntu2~24.04.2`) | Ubuntu apt, exact version pinned (apt verifies against the signed archive index) |
 | Python (harness + hvcc venv) | **3.12.3** (`python3.12` `3.12.3-1ubuntu0.18`) | Ubuntu apt, exact version |
 | hvcc Python deps (venv `/opt/hvcc-venv`) | Arpeggio 2.0.3, annotated-types 0.8.0, Jinja2 3.1.6, MarkupSafe 3.0.4, pydantic 2.14.1, pydantic_core 2.50.1, pydantic-extra-types 2.11.1, typing_extensions 4.16.0, typing-inspection 0.4.4 | PyPI wheels, `pip --require-hashes` (sha256 per wheel in the Dockerfile) — the SAME versions as the host venv |
@@ -78,7 +78,7 @@ not owned by the host user after a full run). Other settings: `PDLANG_IMAGE`,
 
 ## The wasm oracle in and out of the container
 
-`harness/emcc_oracle.py` builds hvcc's generated C with emcc (`-c -O2
+`tests/tools/emcc_oracle.py` builds hvcc's generated C with emcc (`-c -O2
 -std=c11|c++11 -DHV_SIMD_NONE -Wno-unused-function`, link `em++ -O2
 -sSTANDALONE_WASM`) and runs it under wasmtime:
 
@@ -96,15 +96,15 @@ not owned by the host user after a full run). Other settings: `PDLANG_IMAGE`,
 ## The hvcc reference store
 
 Without the store every gate regenerates hvcc's references (hvcc codegen, gcc build + render, emcc build + wasmtime
-render) for every row of every run. `harness/refcache.py` keeps what the harness READS from an hvcc build in a
+render) for every row of every run. `tests/tools/refcache.py` keeps what the harness READS from an hvcc build in a
 content-addressed store, so a later run with an identical key reuses it. It covers the **sweep
 route** (`harness.render_n`, `emcc_oracle.render_n_emcc`, `harness.gen_info`: `ci/run.sh sweep`, the
 quick sweep of `full`) and the **control route**
 (`control_vectors.hvcc_ctl_ref`: `cyclone`, forms `ctl`), the **param
 route** (`param_vectors.hvcc_param_ref` for every probe / fail / audio / audiofail row, `hvcc_desc_ref` for the
-descriptor-only rows: `harness/param_vectors.py` runs, forms `par`, and `harness/midi_vectors.py`'s `--audio-probe` /
+descriptor-only rows: `tests/tools/param_vectors.py` runs, forms `par`, and `tests/tools/midi_vectors.py`'s `--audio-probe` /
 `--audio-out-probe` rows),
-the **midi route** (`midi_vectors.hvcc_midi_ref`: `harness/midi_vectors.py` runs, among them `full`'s `midi-gate` leg,
+the **midi route** (`midi_vectors.hvcc_midi_ref`: `tests/tools/midi_vectors.py` runs, among them `full`'s `midi-gate` leg,
 `midi_vectors.py --midi-out --gate` on hvcc's `test_midi.py` and `test_midi_out.py` vectors, so a verify run of
 `full` or of `midi-gate` rebuilds and checks every midi entry those vectors use) and the **FascinationMachine report**
 (`fm_report.hvcc_probe_ref` for hvcc's verdict + seeds, `hvcc_param_ref` for the parity row: `fm-gate`, `fm`).
@@ -123,7 +123,7 @@ The suite's `refused` rows (`tests/cases/hvrefused.mk`) never run hvcc.
   the `--probe-sr` rate); the hvcc seed pin; the build index `i` of `render_n` (an `--n 4` run has four entries);
   `cc` / `emcc` and the build policy on the control route; the container image ID; the sha256 of the hvcc checkout
   the venv python imports (everything but `.git`, `__pycache__`, `*.pyc`) and its commit; the sha256 of
-  `harness/refcache.py`; and the code that generates, builds or runs hvcc for that route: `harness.py` +
+  `tests/tools/refcache.py`; and the code that generates, builds or runs hvcc for that route: `harness.py` +
   `render_driver.c` (native), plus `emcc_oracle.py` and the emcc / wasmtime paths (emcc), or the source text of
   `run_hvcc`, `judge_notifs`, `build_heavy`, `hvcc_emcc_trace`, `_run`, `_lines`, `_no_core`, `hvcc_ctl_ref`,
   `TestCall`, the hvcc driver script, the flag lists and the template main (control), or the dead-fma
@@ -169,7 +169,7 @@ The suite's `refused` rows (`tests/cases/hvrefused.mk`) never run hvcc.
   in `on`, a failure in `verify`.
 - **Summary line.** `ci/run.sh` prints one line when it ends (also on failure):
   `refcache: mode=on dir=... hits=H misses=M writes=W verified=V verify_mismatches=X corrupt=C bypass=B`
-  (`python3 harness/refcache.py summary <stats file> --by-kind` adds the per-kind split; the stats file is
+  (`python3 tests/tools/refcache.py summary <stats file> --by-kind` adds the per-kind split; the stats file is
   `$SCRATCH_DIR/refcache-stats.<pid>`, one line per event, appended by every harness process).
 - **The cold check.** After any hvcc, toolchain, image, harness or shim change, and from time to time:
   `PDLANG_REFCACHE=verify bash ci/run.sh full` (or `sweep`, `cyclone`, `midi-gate`). Every cached
@@ -189,7 +189,7 @@ The suite's `refused` rows (`tests/cases/hvrefused.mk`) never run hvcc.
   or the hvcc checkout (the "base" every key starts with) leaves ALL of them unused: they are never read again and
   never removed. A hit touches its `manifest.json`, so last use is the manifest's mtime. Tools (all read-only
   with `--dry-run`, which touches nothing, not even a last-used time):
-  `python3 harness/refcache.py info` (entries, bytes), `... bases` (entries grouped by the base their keys were
+  `python3 tests/tools/refcache.py info` (entries, bytes), `... bases` (entries grouped by the base their keys were
   made with, the current base marked `CURRENT`; needs `PDLANG_IMAGE_ID`, `bash ci/container.sh image-id`),
   `... gc [--dry-run] [--orphans] [--older-than-days N] [--max-bytes B]` (killed writers' staging dirs older than
   a day are always listed; reasons: `orphan` = base differs from the current one or manifest unreadable, `old` =
@@ -208,7 +208,7 @@ The suite's `refused` rows (`tests/cases/hvrefused.mk`) never run hvcc.
   row carries two f32 files: 0.77 MB each for hvcc's speed patches, 1.6 MB each for FascinationMachine I, the
   largest entry at 3.3 MB), `midi-ref` 435 / 1 MB,
   `param-desc` 2, `fm-probe` 1. Each new forms row adds two render entries (~0.75 MB).
-- **Tests.** `python3 harness/test_refcache.py` (in `ci/run.sh quick`; 74 tests, 2.7 s): key inputs of every
+- **Tests.** `python3 tests/tools/test_refcache.py` (in `ci/run.sh quick`; 74 tests, 2.7 s): key inputs of every
   route (event bytes, pin, cc, emcc, audio, seeds, driver file, every function of the path, flags), atomic write
   (crash, killed writer, concurrent writers), verify, damaged entries, build index >= 1, gc plan / dry run /
   orphans / size cap, off == miss == hit == verify for each wired function (step 1: render, emcc render,
@@ -223,7 +223,7 @@ access to github.com, static.rust-lang.org, the Ubuntu archive, PyPI (image
 build) and crates.io (first cargo build; cached under scratch afterwards). The
 hvcc checkout must exist at `../owl-hvcc-migration/upstream/hvcc`. The host's
 LLVM 11 / wasi-sdk-12 / ARM GNU 10.3 / wasmtime 13 installs are not used by
-the gate (they remain on disk; `harness/wasm_candidate.sh` still falls back to
+the gate (they remain on disk; `tests/tools/wasm_candidate.sh` still falls back to
 the host wasmtime v13 when run outside the container, for the host-mode emcc
 oracle). The host-mode oracle additionally needs the local `owlprogram:develop`
 image; the in-container mode does not.
@@ -267,7 +267,7 @@ image; the in-container mode does not.
   none of the exception flags, which matter only where the C is compiled. A host that compiles its own C with these flags
   needs the same engine. The classes' source is plain C99; `phasewrap~` needs `-DSHARED_HIOFFSET=1 -DSHARED_LOWOFFSET=0`
   (cyclone's `shared.h` names the byte order of a `double` for Linux, the BSDs and Windows only), which `build.sh` passes for
-  wasm32 and arm. A ctx with externals runs blocks of a multiple of 64 frames: `harness/pdlang_ctx_shim_wasm.c` is built with
+  wasm32 and arm. A ctx with externals runs blocks of a multiple of 64 frames: `tests/tools/pdlang_ctx_shim_wasm.c` is built with
   `-DBS=512 -DNBLK=94 -DPDLANG_PRINT_HOOK` for them, as its default 480 is not one.
 - **The externals runtime in pdlang (`crates/pdlang-extrt/build.rs`):** a build of pdlang compiles
   `externals/extrt/extrt.c` to LLVM bitcode with `$LLVM_SYS_231_PREFIX/bin/clang` (the image's `/opt/llvm/bin/clang`

@@ -3,7 +3,7 @@ hvcc's hv_getParameterInfo does not give, from the IR json hvcc wrote (<out dir>
 hvcc_render.c's --info (tests/oracle/hvcc_render.sh builds it with -DHVCC_RENDER_INFO for a golden with
 the -info qualifier). Standard library only.
 
-As harness/param_vectors.py's write_meta writes it for harness/param_hv_main.c: the raw / type attribute strings of
+As tests/tools/param_vectors.py's write_meta writes it for tests/tools/param_hv_main.c: the raw / type attribute strings of
 the extern receivers, in hv_getParameterInfo's order (the IR's receivers with an `extern` key, sorted by name), and
 the out parameters (`s NAME @hv_param`, type 1) then the out events (`@hv_event`, type 3), each kind by name, the last
 send of a name winning, with its display name, hash, range and default (0 for an event) and raw / type strings. A

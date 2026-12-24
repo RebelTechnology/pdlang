@@ -8,9 +8,9 @@ runtime (`externals/extrt/extrt.c`) lacks for them, how each piece is provided, 
 shapes are lowered or refused, and the build steps in order. `bonk~`, `pique` and `pd~` are not covered here.
 
 Every number below was measured on the source named, in the CI image, unless it is marked **unmeasured**. "The
-generator" is the descriptor generator, `harness/ext_descgen.py`, run on a library manifest that names the class, its
+generator" is the descriptor generator, `tests/tools/ext_descgen.py`, run on a library manifest that names the class, its
 shared sources and its options (a scratch copy of Pd's sources beside it); "the driver" is the generator's host driver
-(`harness/ext_descgen_driver.c`) running one script of messages and ticks.
+(`tests/tools/ext_descgen_driver.c`) running one script of messages and ticks.
 
 ## 1. What each class calls that the runtime lacks
 
@@ -284,9 +284,9 @@ Each step is one change, with its owned files, its rows and its checks; each pas
    64-16384 points, both orders, two ctxs of different tables in turn; a transform past a ctx's tables, or in a ctx with
    none, leaves its input and posts once; a heap that does not hold the tables refuses them with one post and one
    failure); the three library builds.
-2. **The generator's measurements (done).** `harness/ext_descgen_driver.c`: the posts its `setup` command makes are
+2. **The generator's measurements (done).** `tests/tools/ext_descgen_driver.c`: the posts its `setup` command makes are
    `setuppost` rows, which no measurement reads (the method-table check still does); a `mark` command, a row that
-   tells a script's commands' rows apart. `harness/ext_descgen.py`: `measure_perform_lists` also counts the lists a
+   tells a script's commands' rows apart. `tests/tools/ext_descgen.py`: `measure_perform_lists` also counts the lists a
    clock sends in the blocks after each probe message (a clock runs as a method; a `mark` closes the blocks' rows),
    without making `emits_from_perform yes`; the manifest form `tables <class> method <selector>` writes `tables method
    <selector>`, probed with no table-name vector and refused when the constructor, `dsp` or perform looks a table up
@@ -295,8 +295,8 @@ Each step is one change, with its owned files, its rows and its checks; each pas
    new forms are format 10 (`LATER_KEYS`, `UNREAD_KEYS`, `TABLES_METHOD_FORMAT`), which the compiler does not read
    yet. `externals/extrt/extrt.c`: `class_addcreator` in every build (the creators in the setup pool, listed once
    over the starts; a box of a creator's name made with its class and the creator's types), the describe build's
-   `aliases`, `creators other_types` and `table_finds` lines. Checks: `harness/test_ext_descgen.py` (314 cases), with
-   a synthetic class per measurement in `harness/testdata/externals-desc/`: `synsetpost.c` (a setup that posts,
+   `aliases`, `creators other_types` and `table_finds` lines. Checks: `tests/tools/test_ext_descgen.py` (314 cases), with
+   a synthetic class per measurement in `tests/fixtures/externals-desc/`: `synsetpost.c` (a setup that posts,
    measured by `msgheap`), `synclk.c` (lists of 2 and 3 atoms from a clock; lists of two lengths refused),
    `syntab.c` (`tables method read`; a constructor lookup and a selector that is no method refused; the malformed
    lines), `synalias.c` (`aliases synal.b`; a creator of other types refused); `externals/test_extrt_objects.c`
@@ -307,7 +307,7 @@ Each step is one change, with its owned files, its rows and its checks; each pas
 3. **`sigmund~`.** Before its rows, the generator's driver gives the FFT tables (1, "No FFT tables on the driver"):
    `pdlang_ext_fft_points` at the largest transform the manifest's vectors and flags ask for, so the `-npts` flag is
    measured. Owned: `externals/src/pd/sigmund~.c` (vendored), `externals/descriptors/sigmund~.desc`,
-   `externals/build.sh` `CLASSES` (with the header getbytes), `harness/ext_descgen.py` `MANIFEST`,
+   `externals/build.sh` `CLASSES` (with the header getbytes), `tests/tools/ext_descgen.py` `MANIFEST`,
    `crates/pdlang-control/src/control/ext.rs` `DESCRIPTORS` and the compiler's refusals of 5, `tests/cases/vanilla.mk`
    (`pvan_sigmund_*` from refused to rows), `docs/STATUS.md`, `docs/OBJECTS.md`, `docs/VANILLA-SCOPE.md`. Rows, both pd
    modes, native `exact` and line-exact trace (or 4's `snr`): default `pitch env` on a tone and a sweep, `peaks tracks
@@ -318,7 +318,7 @@ Each step is one change, with its owned files, its rows and its checks; each pas
    const 12368`, `fft_points const 2048 ; -npts arg0 * 2 within 128 16384 ; npts message`, the `words` line). The
    compiler calls `pdlang_ext_fft_points` once, after the setups and before the first constructor, with the patch's
    largest transform, and counts `pdlang_ext_fft_bytes` of it in the patch's heap. The suite's native rows
-   (`tests/tools/render.sh`) and `harness/plibpd.py` build the class as `externals/build.sh` builds it into
+   (`tests/tools/render.sh`) and `tests/tools/plibpd.py` build the class as `externals/build.sh` builds it into
    `libpdlang_ext.a`, read from that script (`build.sh getbytes-header`, `build.sh shared`): with the getbytes that writes
    malloc's header, and with `pd/fft.c` beside it, both with libpd's `-O3 -ffast-math`. Rows (`tests/cases/extfft.mk`,
    both pd modes, 6 patches lowered, each `exact` and line-exact vs libpd): the default box on a 440 Hz tone (92 pitch
@@ -330,7 +330,7 @@ Each step is one change, with its owned files, its rows and its checks; each pas
    `spectrum`, `-t` and an `npts` message. The FFT prologue built with libpd's flags is bit-exact with libpd's own
    (section 7's first question).
 4. **`fiddle~`.** Owned: `externals/src/pd/fiddle~.c`, `externals/descriptors/fiddle~.desc`, `externals/build.sh`
-   `CLASSES`, `harness/ext_descgen.py` `MANIFEST`, the compiler's `DESCRIPTORS` and refusals, the `aliases` lookup in
+   `CLASSES`, `tests/tools/ext_descgen.py` `MANIFEST`, the compiler's `DESCRIPTORS` and refusals, the `aliases` lookup in
    `control/ext.rs`, `tests/cases/vanilla.mk` (`pvan_fiddle_*`), `docs/STATUS.md`, `docs/OBJECTS.md`,
    `docs/VANILLA-SCOPE.md`; rows in `tests/cases/extfft.mk`. It needs: its descriptor measured with the tables on the
    driver (12,424 bytes expected at 1024 points), the compiler's `aliases` lookup (`[fiddle]`), the refusal of every

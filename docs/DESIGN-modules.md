@@ -31,7 +31,7 @@ Use this page to find the ONE module a change belongs in, then read that module,
   declared in the ROOT (`#[cfg(test)] mod queue_tests;`). Its tests therefore keep their full names
   (`control::queue_tests::...`). Add a test to the test module of its topic. Add a new test module in the root, in
   the same way.
-- **Sweep anchors stay in `lower.rs`.** `harness/sweep.py` reads every `const TEST_*_PD: &str = "...";` from
+- **Sweep anchors stay in `lower.rs`.** `tests/tools/sweep.py` reads every `const TEST_*_PD: &str = "...";` from
   `crates/pdlang-codegen/src/lower.rs` (and `crates/pdlang-front/src/pdparse.rs`) BY FILE NAME. Each anchor is a `#[cfg(test)] const` in the lower
   root, and `lower::tests` reaches it through `use super::*;`. A new anchor goes there, never in `lower/tests.rs`.
   An anchor in `lower/tests.rs` would silently drop its sweep row.

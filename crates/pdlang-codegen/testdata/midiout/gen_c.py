@@ -3,7 +3,7 @@
 vectors (the message-function section of Heavy_heavy.cpp: the extern send that calls the send hook,
 the pack, the libs/pd chain), plus the diff of test_midi.cpp's and test_midi_out.cpp's `main`.
 
-Run INSIDE the pinned image from the tree root (it uses harness/control_vectors.py's hvcc driver):
+Run INSIDE the pinned image from the tree root (it uses tests/tools/control_vectors.py's hvcc driver):
   bash ci/container.sh run python3 crates/pdlang-codegen/testdata/midiout/gen_c.py > crates/pdlang-codegen/testdata/midiout/hvcc_gen_C.txt
 """
 import difflib

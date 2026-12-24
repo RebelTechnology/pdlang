@@ -1,0 +1,14 @@
+#N canvas 0 0 600 400 10;
+#X obj 10 10 loadbang;
+#X msg 10 40 symbol stop \, 5;
+#X obj 10 70 t b s f a;
+#X obj 10 120 print Pb;
+#X obj 110 120 print Ps;
+#X obj 210 120 print Pf;
+#X obj 310 120 print Pa;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 2 0 3 0;
+#X connect 2 1 4 0;
+#X connect 2 2 5 0;
+#X connect 2 3 6 0;

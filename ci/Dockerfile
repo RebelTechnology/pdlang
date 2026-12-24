@@ -177,10 +177,10 @@ RUN curl -sSfL -o emsdk.tar.gz \
 # points at (= pure-data tag 0.56-5). Built with libpd's own Makefile at its defaults
 # (float32, Pd's -O3 -ffast-math flags, the `extra` objects), STATIC=true for
 # /opt/libpd/lib/libpd.a; headers in /opt/libpd/include/libpd. The reference of every
-# libpd / pdlang-mode leg (harness/pdref.py, plibpd.py, fmpd.py, forms/vanilla.py, through
-# harness/pd_render_driver.c / pd_io_driver.c).
+# libpd / pdlang-mode leg (tests/tools/pdref.py, plibpd.py, fmpd.py, forms/vanilla.py, through
+# tests/tools/pd_render_driver.c / pd_io_driver.c).
 # The unpacked sources stay, unbuilt, in /opt/libpd-src (PDLANG_LIBPD_SRC; Pd's own
-# tree in its pure-data/), which harness/pd_src.sh prints in the image; the build
+# tree in its pure-data/), which tests/tools/pd_src.sh prints in the image; the build
 # runs in a copy.
 ARG LIBPD_VER=0.16.1
 ARG LIBPD_COMMIT=ba0dc63262901d658af8bbda5e619a60fa975e78

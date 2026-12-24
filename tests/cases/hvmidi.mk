@@ -6,8 +6,8 @@
 #
 # The vectors: the patches of hvcc's tests/pd/midi and tests/pd/midi_out, verbatim (tests/PROVENANCE), but the two
 # whose tests hvcc's own suite skips (test_midiin, test_midiout). Each is driven by the host calls hvcc's
-# tests/src/test_midi.cpp makes (test_midi_out.cpp's main is the same), harness/midi_test_events.txt (made from the
-# .mid file test_midi.cpp reads, harness/midi_vectors.py --make-events): its 164 sends, every one before the first
+# tests/src/test_midi.cpp makes (test_midi_out.cpp's main is the same), crates/pdlang-codegen/testdata/midiin/midi_test_events.txt (made from the
+# .mid file test_midi.cpp reads, tests/tools/midi_vectors.py --make-events): its 164 sends, every one before the first
 # block, are the patch's .events file, a list to each receiver's hash at frame 0 (the one value that main leaves
 # undefined, the second float of its MIDIREALTIMEIN send, is 0, as both of that file's drivers send). The midi_out
 # patches have -sends goldens: their goldens' and rows' traces hold each host send, `send 0x<hash>: <floats>`

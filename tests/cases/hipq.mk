@@ -1,7 +1,7 @@
 # A pd-mode `hip~` whose cutoff inlet 1 has a control edge, in libpd and pdlang mode vs libpd. Such a cutoff is kept in
 # a carrier (`control/desugar.rs` `pd_sigmeth_inlets`, `HipFc`) the kernel reads each sample. Each patch drives a
 # `dac~` from an `osc~` through the `hip~`; each row checks the audio and the print trace. Each patch is committed,
-# harness/mkprobe.py's from a spec kept outside this repository.
+# tests/tools/mkprobe.py's from a spec kept outside this repository.
 
 # The cutoff from a `[* 0.9]` nothing feeds: no message ever reaches the carrier, so the `hip~` keeps its creation
 # cutoff (2000 Hz on a 1000 Hz `osc~`).

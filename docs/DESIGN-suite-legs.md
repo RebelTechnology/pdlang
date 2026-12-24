@@ -22,16 +22,16 @@ In the order `full` runs them; each failing leg fails the tier.
 | `quick` (`:165-225`) | fmt, clippy, `cargo test`, the pdtree corpus driver, the layering guard, the comment lint, the harness runners' self-tests, `vanilla.py --render-check` (`docs/FORMS.md`'s generated section) | the tree | unit tests and the self-tests of the runners that stay |
 | `build_candidates` (`:234-240`) | the debug `pdlang` every later leg uses (the cargo build alone) | the tree | a build, no check |
 | `example_run` (`:984-995`) | the user guide's commands, the C host example vs the harness render, `docs/OBJECTS.md` vs its generator | `docs/USER-GUIDE.md`, `examples/` | the user guide and its example, end to end |
-| `inexact_gate_run` (`:901-946`) | 7 specs of the inexact flags: each OWL library and FascinationMachine row's build vs the row's default build, within its patch-level limit (`harness/inexact/leg.py --gate`) | the OWL library, FascinationMachine, the OWL map from `$PDLANG_OWLPROG_SRC` (`inexact_map`, `:880-887`) | the Patch Library and FascinationMachine; the probes are suite rows (2.3) |
-| `sweep_quick` (`:251-263`) | every corpus row vs hvcc's native and emcc builds: native / wasm32 renders on the render and ctx ABIs, ARM links, fma counts, `.f64` | `harness/corpus.txt` | the corpus, and the one gate on the render ABI (`render-emit-mul*`), which no public build and no suite row uses |
-| `pdcheck_run`, per pd mode (`:348-357`) | no corpus patch, nor any `hvrefused` patch, crashes pdlang on `-c`, `render-emit-mul`, `render-emit-ctx` | `harness/corpus.txt`, `tests/patches/hvrefused/` | a crash check over the corpus (its `hvrefused` part reads suite patches) |
-| `pdref_gate_run`, per pd mode (`:375-403`) | the corpus vs vanilla Pd: every row >= 90 dB in the baseline stays so | the corpus, `harness/baselines/pdref-*.json` | the corpus |
-| `plibpd_gate_run`, per pd mode (`:435-448`) | the driven OWL library patches vs vanilla Pd | `harness/plib/gate-patches.txt`, `$PDLANG_PLIB_SRC` | the Patch Library |
-| `fmpd_gate_run`, per pd mode (`:480-493`) | FascinationMachine I-V vs vanilla Pd | `$PDLANG_FM_SRC`, `harness/baselines/fmpd-*.json` | FascinationMachine |
+| `inexact_gate_run` (`:901-946`) | 7 specs of the inexact flags: each OWL library and FascinationMachine row's build vs the row's default build, within its patch-level limit (`tests/tools/inexact/leg.py --gate`) | the OWL library, FascinationMachine, the OWL map from `$PDLANG_OWLPROG_SRC` (`inexact_map`, `:880-887`) | the Patch Library and FascinationMachine; the probes are suite rows (2.3) |
+| `sweep_quick` (`:251-263`) | every corpus row vs hvcc's native and emcc builds: native / wasm32 renders on the render and ctx ABIs, ARM links, fma counts, `.f64` | `tests/corpus/corpus.txt` | the corpus, and the one gate on the render ABI (`render-emit-mul*`), which no public build and no suite row uses |
+| `pdcheck_run`, per pd mode (`:348-357`) | no corpus patch, nor any `hvrefused` patch, crashes pdlang on `-c`, `render-emit-mul`, `render-emit-ctx` | `tests/corpus/corpus.txt`, `tests/patches/hvrefused/` | a crash check over the corpus (its `hvrefused` part reads suite patches) |
+| `pdref_gate_run`, per pd mode (`:375-403`) | the corpus vs vanilla Pd: every row >= 90 dB in the baseline stays so | the corpus, `tests/baselines/pdref-*.json` | the corpus |
+| `plibpd_gate_run`, per pd mode (`:435-448`) | the driven OWL library patches vs vanilla Pd | `tests/tools/plib/gate-patches.txt`, `$PDLANG_PLIB_SRC` | the Patch Library |
+| `fmpd_gate_run`, per pd mode (`:480-493`) | FascinationMachine I-V vs vanilla Pd | `$PDLANG_FM_SRC`, `tests/baselines/fmpd-*.json` | FascinationMachine |
 | `tests_run` (`:575-607`) | the suite's tools' self-tests, `make -C tests extlib`, then `make -C tests validate check` | `tests/`, the OWL map (`OWL_HOSTMATH`) | the suite itself |
 | `fm_gate_run` (`:763-778`) | FascinationMachine I-V vs hvcc native + emcc (`PARITY MATCH`) | `$PDLANG_FM_SRC`, its parameter events (`harness/testdata/fm*`) | FascinationMachine |
-| `midi_gate_run` (`:888-898`) | hvcc's `test_midi.py` / `test_midi_out.py` vectors with host MIDI input vs the golden and hvcc native + emcc, thumbv7em linked (`harness/midi_vectors.py --midi-out --gate`) | hvcc's `tests/pd/midi*`, `harness/midi_test_events.txt`, the reference store's midi route | the one reader of the store's midi route, so a verify run checks its entries (the suite's `hvmidi.mk` rows use the suite's own hvcc oracle) |
-| `plib_gate_run` (`:836-848`) | the OWL library patches keep their verdict vs hvcc | `harness/plib/gate-patches.txt` | the Patch Library |
+| `midi_gate_run` (`:888-898`) | hvcc's `test_midi.py` / `test_midi_out.py` vectors with host MIDI input vs the golden and hvcc native + emcc, thumbv7em linked (`tests/tools/midi_vectors.py --midi-out --gate`) | hvcc's `tests/pd/midi*`, `crates/pdlang-codegen/testdata/midiin/midi_test_events.txt`, the reference store's midi route | the one reader of the store's midi route, so a verify run checks its entries (the suite's `hvmidi.mk` rows use the suite's own hvcc oracle) |
+| `plib_gate_run` (`:836-848`) | the OWL library patches keep their verdict vs hvcc | `tests/tools/plib/gate-patches.txt` | the Patch Library |
 
 The tiers outside `full` (`ci/run.sh:1009-1027`, `ci/README.md` "Tiers"): the wrappers of one leg each
 (`pdref-gate`, `plibpd-gate`, `fmpd-gate`, `plib-gate`, `fm-gate`, `midi-gate`, `tests`, `example`, `inexact-gate`, `pdcheck`);
@@ -54,14 +54,14 @@ Each check below is a row family of `tests/` (or a mechanism of its rows) and ha
 | the Cortex-M7 link and decode | `hvsignal.mk` (`ARM_CPU.hvsignal-test-osc := cortex-m7`) | the derived `-hvcc-thumbv7em-m7` row; the check `decode` (2.4) |
 | hvcc's `test_control.py` vectors | `ctlvec.mk` | `-hvcc` rows vs hvcc's own C (2.5) |
 | the hvcc-mode control probes | `ctlprobe.mk`, `ctlabs.mk` | `-hvcc` rows vs hvcc's own C (2.5) |
-| hvcc mode's expected refusals; mainline hvcc's `supported.md` | `hvrefused.mk`; `hvscope.mk` | `refused` rows; one probe per `supported.md` row (`harness/hvcc_scope.py`) |
+| hvcc mode's expected refusals; mainline hvcc's `supported.md` | `hvrefused.mk`; `hvscope.mk` | `refused` rows; one probe per `supported.md` row (`tests/tools/hvcc_scope.py`) |
 | the corpus patches that are suite patches | `vanobj.mk` | `-hvcc` rows vs hvcc's own C, with their `-wasm32` / `-thumbv7em` rows (2.7) |
 | another repository's probes (pdlang-cyclone, pdlang-else) | that repository's `tests/suite/` | the location variables and `ORACLE_C` (2.6) |
 | probes of `harness/testdata/` entries no gate read, each reaching compiler lines no other row reaches | `jbat.mk`, `jtop.mk` | verbatim copies (7.5) |
 
 ### 2.1 The vanilla inventory (`cases/vanilla.mk`)
 
-`harness/forms/vanilla-0.56-5.tsv` lists every creator of Pd's `pd_objectmaker` (`harness/forms/pd_classes.c`, linked
+`crates/pdlang-front/data/vanilla-0.56-5.tsv` lists every creator of Pd's `pd_objectmaker` (`tests/tools/forms/pd_classes.c`, linked
 with the image's libpd) and the subcommand forms, each box's Pd columns (created or not, its class, inlets, outlets
 and their kinds, one libpd process per box) and its per-mode results. Two probes per created box are compiled in
 hvcc, libpd and pdlang mode with `-Werror=dropped-box -Werror=dropped-unknown-class --host-receive-all -c`: the box
@@ -136,11 +136,11 @@ The 7 probes `pinx_mtof`, `pinx_ftom`, `pinx_dbtorms`, `pinx_rmstodb`, `pinx_exp
 `<row>-fsingle` (`fprecision=single`, libpd and pdlang), `<row>-fmathowl` (`fmath=host`, libpd, pdlang and hvcc,
 also judged by `nolibm`) and `<row>-fsingleowl` (`fprecision=single+fmath=host`, libpd and pdlang), each judged
 against the row's own output by the check `tol` (`tests/checks/tol`, `tests/checks/_tol.py`: the measures of
-`harness/inexact/tolerance.py`), with the spec's kernel limits written as `ch<N>:<measure>=<value>` (`tests/README.md`
-"Inexact builds"). The limits come from `harness/inexact/limits.tsv`, which `harness/test_inexact.py` holds equal
+`tests/tools/inexact/tolerance.py`), with the spec's kernel limits written as `ch<N>:<measure>=<value>` (`tests/README.md`
+"Inexact builds"). The limits come from `tests/tools/inexact/limits.tsv`, which `tests/tools/test_inexact.py` holds equal
 to the rows. The OWL map is a suite input, `OWL_HOSTMATH=<libowl_hostmath.a>` on the make line, built by
 `ci/run.sh`'s `inexact_map` in the tests leg; unset, each `-fmathowl` / `-fsingleowl` row fails with a message naming
-it. `harness/inexact/leg.py` runs only library and FascinationMachine rows, judged by their patch-level limits.
+it. `tests/tools/inexact/leg.py` runs only library and FascinationMachine rows, judged by their patch-level limits.
 
 ### 2.4 The Cortex-M7 link (`cases/hvsignal.mk`)
 
@@ -157,9 +157,9 @@ golden. The render-ABI emits of `test-osc.pd` are the corpus row `verbatim_test-
 
 `tests/cases/ctlvec.mk` holds hvcc's `tests/test_control.py` vectors as `-hvcc` rows vs hvcc's own C, a golden kept
 only when two renders agree; `tests/cases/ctlprobe.mk` and `ctlabs.mk` hold pdlang's hvcc-mode control probes
-(among them `ctlprobe-t4_loadbang_subpatch_depth`) the same way. `harness/control_vectors.py` stays as a library of
-the end-to-end runners (`harness/fm_report.py`); its `main`, hvcc's side of `tests/test_control.py`, runs by hand.
-The sweep's SNR bar is held by `harness/test_sweep.py`'s `SnrBar` self-test (a planted row 0.1 % louder than its
+(among them `ctlprobe-t4_loadbang_subpatch_depth`) the same way. `tests/tools/control_vectors.py` stays as a library of
+the end-to-end runners (`tests/tools/fm_report.py`); its `main`, hvcc's side of `tests/test_control.py`, runs by hand.
+The sweep's SNR bar is held by `tests/tools/test_sweep.py`'s `SnrBar` self-test (a planted row 0.1 % louder than its
 oracle fails it, its identity control passes), not by a negative corpus.
 
 ### 2.6 Another repository's rows (pdlang-cyclone, pdlang-else)
@@ -190,22 +190,22 @@ label, the variable it is mounted from and its pin file; nothing in it names a l
 
 The `tests/patches/vanobj/` patches have `-hvcc` rows vs hvcc's own C (`exact`, `trace`, `fma`) with their derived
 `-hvcc-wasm32` and `-hvcc-thumbv7em` rows, and `golden-wasm-check` holds that hvcc's emcc build reproduces each
-native golden; `harness/corpus.txt` does not list them. What only the corpus sweep reaches for them is the render
+native golden; `tests/corpus/corpus.txt` does not list them. What only the corpus sweep reaches for them is the render
 ABI.
 
 ## 3. The generators kept outside `tests/`
 
 A generator stays with its leg or its data, outside `tests/` (the migration rule):
 
-- `harness/forms/vanilla.py`: `--build` measures the inventory (with Pd's source) and writes the tsv, `docs/FORMS.md`'s
+- `tests/tools/forms/vanilla.py`: `--build` measures the inventory (with Pd's source) and writes the tsv, `docs/FORMS.md`'s
   generated section, the probes `tests/patches/vanilla/pvan_*.pd` and `tests/cases/vanilla.mk`; `--rows` writes the
   probes and rows from a re-measurement with no Pd source and exits 1 when it differs from the tsv; `--render`
-  writes the FORMS.md section and `--render-check` (in `quick`) fails on a stale one. `harness/forms/pd_classes.c`
-  is its libpd lister; `harness/forms/test_vanilla.py` its self-test.
-- `harness/hvcc_scope.py`: the `hvscope` family's probes and rows, one per row of mainline hvcc's `supported.md`.
-- `harness/gen_objects.py`: `docs/OBJECTS.md` from `docs/STATUS.md` (checked by the example leg).
-- `harness/pd_src.sh`: Pd's source, for `vanilla.py --build` and `make coverage-behaviour`.
-- `harness/inexact/limits.tsv` and `build_owl_hostmath.sh`: the source of the `INEXACT` limits and the builder of the
+  writes the FORMS.md section and `--render-check` (in `quick`) fails on a stale one. `tests/tools/forms/pd_classes.c`
+  is its libpd lister; `tests/tools/forms/test_vanilla.py` its self-test.
+- `tests/tools/hvcc_scope.py`: the `hvscope` family's probes and rows, one per row of mainline hvcc's `supported.md`.
+- `tests/tools/gen_objects.py`: `docs/OBJECTS.md` from `docs/STATUS.md` (checked by the example leg).
+- `tests/tools/pd_src.sh`: Pd's source, for `vanilla.py --build` and `make coverage-behaviour`.
+- `tests/tools/inexact/limits.tsv` and `build_owl_hostmath.sh`: the source of the `INEXACT` limits and the builder of the
   OWL map, an input build.
 - `tests/tools/mkrows.py` is the suite's own: it writes a family's rows from a leg's rows file (`tests/README.md`).
 - The pdlang-cyclone and pdlang-else repositories' `scripts/gen_suite.py`, each in its repository.
@@ -230,7 +230,7 @@ the same change, under the migration rule above. The change must not lose what t
 exits 1 while below its target, which stops a single `make` before `coverage-code`). Run them in the CI container.
 
 - `make -C tests coverage-behaviour PD_SRC=<Pd 0.56-5 source>` is the static reading of section 6 (no build, under
-  a second). Pd's source: `PD_SRC`, or `harness/pd_src.sh`'s cache (`tests/README.md` "Coverage, and moving a gate
+  a second). Pd's source: `PD_SRC`, or `tests/tools/pd_src.sh`'s cache (`tests/README.md` "Coverage, and moving a gate
   leg into the suite").
 - `make -C tests coverage-code BUILD=... GOLDEN=...` builds pdlang with `-C instrument-coverage` into
   `$BUILD/cov/target/release/pdlang`, runs the suite's rows with it and reads the line coverage of pdlang's own
@@ -316,10 +316,10 @@ check`, the arm pool check and `make suite` of the pdlang-cyclone and the pdlang
 - The generators of section 3, and the per-object form tables `forms/<object>.{md,tsv}` (`ci/where.py`'s data).
 - The layering guard `check_layers.py`, the LLVM-bump check `check_march_cpus.sh`, and the self-tests
   (`test_*.py`, `test_irdiff_mode.sh`, `inexact/test_leg.py`, `forms/test_vanilla.py`) of what stays.
-- Tools, run by hand and named in `AGENTS.md` or `harness/README.md`: `mkprobe.py`, `blockers.py`, `irdiff_mode.sh`,
+- Tools, run by hand and named in `AGENTS.md` or `tests/tools/README.md`: `mkprobe.py`, `blockers.py`, `irdiff_mode.sh`,
   `ext_descgen.py` (with `ext_descgen_driver.c`; the pdlang-cyclone repository's `make check` runs it),
   `wasm_candidate.sh`, `pdref-rows.txt` (the `pdref` tier's `--rows` example), and `owl/`'s OWL host shim
-  `pdlang_owl_shim.c` (`harness/test_plib.py` and `param_vectors.py` build it).
+  `pdlang_owl_shim.c` (`tests/tools/test_plib.py` and `param_vectors.py` build it).
 
 The measuring tools that no gate, test or contributor command runs are kept outside this repository:
 the soft-double and loop censuses (`aeabi_census.py`, `loop_census.py`, their self-test and fixtures), the OWL
@@ -329,10 +329,10 @@ documents name them in plain words, with the measurements they gave.
 ### 7.3 `harness/testdata/`
 
 `harness/testdata/` holds only what a corpus, gate leg, self-test or the `pdref` tier reads: the corpus probes
-(`harness/corpus.txt`'s `harness/testdata/<entry>/` rows), the legs' inputs (FascinationMachine's parameter events
+(`tests/corpus/corpus.txt`'s `harness/testdata/<entry>/` rows), the legs' inputs (FascinationMachine's parameter events
 `fm1`, `fm6`, `fm8`, `fm9`, `fm10`, `fm12`; `extpath`'s descriptors, `tests/cases/extpath.mk`'s `EXT_PATH`;
 `inexact`, `leg.py`'s patch limits and fixtures), the self-tests' fixtures (`externals-desc`, `plibtrace`, `vfma`)
-and the `pdref` tier's two probe entries (`ident-chain-probes`, `phasor-delay-probes`, `harness/pdref-rows.txt`). No
+and the `pdref` tier's two probe entries (`ident-chain-probes`, `phasor-delay-probes`, `pdref-rows.txt`). No
 entry is read by a document alone.
 
 ### 7.4 Unit-test fixtures

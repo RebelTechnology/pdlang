@@ -86,7 +86,7 @@ Suite rows: `phvs_pd-hvcc`, `phvs_inlet_s-hvcc` and `phvs_outlet_s-hvcc` (`tests
 `sig~ 1 -> [pd p145w: inlet~ -> *~ 1 -> outlet~] -> dac~`, beside a `*~ 0` carrier), judged against libpd's golden:
 bit-identical, the print trace line-exact.
 
-Measured (`harness/pdref.py --pdlang-arg=-fcompat=hvcc`: dB of pdlang's hvcc mode against libpd and against hvcc
+Measured (`tests/tools/pdref.py --pdlang-arg=-fcompat=hvcc`: dB of pdlang's hvcc mode against libpd and against hvcc
 native; `ci/probe.sh` gives the same against hvcc under emcc). Where hvcc's render is all zero the SER against it is not
 defined: the cell gives pdlang's RMS on the left channel (the right is silent in every render) instead.
 
@@ -255,7 +255,7 @@ Under `-fcompat=libpd`:
 - Limit: pdlang models a fresh Pd process creating this patch's noise~s first; a Pd process that created noise~s
   before (another patch) continues the counter.
 
-`harness/pdref.py` in libpd mode gives a noise~ row's pdlang render no `--noise-seed=` and bands the row by sample-wise SNR
+`tests/tools/pdref.py` in libpd mode gives a noise~ row's pdlang render no `--noise-seed=` and bands the row by sample-wise SNR
 (its Pd renders are reproducible: one patch per driver process). Measured: the fresh probes are bit-identical to libpd
 (one and two noise~s, a sub-patch between two, noise~ unfiltered); of the 31 corpus noise~ renders 14 are inf, 13 are
 >= 90 dB (filters that keep hvcc's arithmetic) and 4 are below 60 dB for causes outside noise~ (their noise-free
@@ -277,9 +277,9 @@ from it in `build.rs`), and leaves `hvcc` mode's IR unchanged (the same irdiff c
 
 `-fcompat=pdlang` is `libpd` except at the deviations listed here. Each is a
 faster kernel that stays virtually indistinguishable from libpd: >= 90 dB SNR against libpd on every row it touches, with
-spectrum and phase very close (`harness/pdref.py --spectrum`). Nothing else may differ between `pdlang` and `libpd`.
+spectrum and phase very close (`tests/tools/pdref.py --spectrum`). Nothing else may differ between `pdlang` and `libpd`.
 
-The phase is measured by `harness/pdref.py --phase` (report-only: no phase bar is set yet), per channel of pdlang's
+The phase is measured by `tests/tools/pdref.py --phase` (report-only: no phase bar is set yet), per channel of pdlang's
 render against libpd's. The cross-spectrum of the two renders (4096-point frames, 7-term Blackman-Harris window, 50%
 overlap; a render without a clear fundamental below 90 dB is first aligned by its best integer lag) gives three
 numbers: the phase difference of the fundamental and of harmonics 2-10 at least -60 dBc loud, in radians (the
@@ -316,7 +316,7 @@ Each row gives:
 
 | Column | Meaning |
 |---|---|
-| Deviation | the `Deviation::name`, also the deviation name in the pdref gate's deviations file (`<row> <deviation-name> <reason>`, read by `harness/pdref_baseline.py --deviations`) |
+| Deviation | the `Deviation::name`, also the deviation name in the pdref gate's deviations file (`<row> <deviation-name> <reason>`, read by `tests/tools/pdref_baseline.py --deviations`) |
 | Kernel | the object or kernel it changes, and how (e.g. `osc~`: 1-word phase) |
 | SNR vs libpd | the worst per-row SNR of `pdlang` mode against libpd over the rows it touches, and over which sample rates / block sizes |
 | Spectrum | the worst third-octave band difference and spur level (`pdref.py --spectrum`) |
@@ -575,15 +575,15 @@ mode's reference bit for bit, by design. The rule:
   mode itself (hvcc mode is single precision).
 * An exact build runs the exact gates of this document (the SNR cluster, the deviations above), unchanged. An inexact
   build never does: it runs only the tolerance leg, which compares its render with the default build of the same
-  mode by `harness/inexact/tolerance.py` (SER, max absolute / relative error, pitch error in cents, phase, spectrum)
-  against per-kernel limits (`harness/inexact/limits.tsv`). The default build never takes the tolerance path.
+  mode by `tests/tools/inexact/tolerance.py` (SER, max absolute / relative error, pitch error in cents, phase, spectrum)
+  against per-kernel limits (`tests/tools/inexact/limits.tsv`). The default build never takes the tolerance path.
 * An inexact build's kernels are not deviations: they are not listed in "pdlang-mode deviations" and need not meet
   90 dB against libpd; a pitch kernel is held to cents, an amplitude kernel to relative error.
 
 The design (the leg's rows and references, the limits and their margins, `-fprecision=single`'s sites, CLI and build
-steps) is [DESIGN-inexact.md](DESIGN-inexact.md). The measured kernels (`harness/inexact/kernel_err.c`, 2^22 inputs
+steps) is [DESIGN-inexact.md](DESIGN-inexact.md). The measured kernels (`tests/tools/inexact/kernel_err.c`, 2^22 inputs
 per domain, against Pd's double expression; `-fmath=host` with OwlProgram's kernels as the OWL host maps them,
-`harness/inexact/owl_hostmath.c`, on the firmware's table sizes and on OwlProgram's fallback tables):
+`tests/tools/inexact/owl_hostmath.c`, on the firmware's table sizes and on OwlProgram's fallback tables):
 
 | Object (domain) | `-fmath=host`, firmware tables (pow 2048, log 16384) | fallback tables (pow 64, log 256) | `-fprecision=single` |
 |---|---|---|---|

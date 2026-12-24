@@ -7,7 +7,7 @@
 //! the lets at the other values (`letshapes`), what a list of any length sends (`listsends`), the atoms a constant name may take (`symatoms`), the heap each growing message method takes (`msgheap`) and the check of the creation arguments against the types
 //! `class_new` listed.
 //!
-//! A descriptor is one `key value` pair per line (the writer is `harness/ext_descgen.py`), in a format named by its
+//! A descriptor is one `key value` pair per line (the writer is `tests/tools/ext_descgen.py`), in a format named by its
 //! optional `format` line (1 when absent, [`FORMAT_MAX`] the newest read). The parser refuses, with a text naming the
 //! class and the key, a descriptor that a later stage could not trust: a format newer than this compiler reads (before
 //! any other key is looked at), a missing, repeated or unknown key, a key of a later format than the descriptor
@@ -174,7 +174,7 @@ pub(crate) const SYMATOMS_ALL_ATOMS: usize = 256;
 const SLOTS: [&str; 5] = ["bang", "float", "symbol", "list", "anything"];
 
 /// The only `pd` line the runtime accepts: the Pd release and commit the runtime's `m_pd.h` is, and the version of the
-/// runtime's introspection the descriptor was measured with (`-DEXTRT_DESCRIBE`, `harness/ext_descgen.py`). It is not
+/// runtime's introspection the descriptor was measured with (`-DEXTRT_DESCRIBE`, `tests/tools/ext_descgen.py`). It is not
 /// the entry-point ABI a compiled patch links against (`EXTRT_ABI`, `externals/extrt/extrt.c`), which moves with the
 /// calls `pdlang_init` makes while the measurements stay valid.
 const PD_LINE: &str = "0.56-5 f009fd8d extrt 1";
@@ -370,7 +370,7 @@ pub struct MsgHeap {
 }
 
 impl MsgHeap {
-    /// The sample rate the `msgheap` rules are measured at (`harness/ext_descgen.py`), the one an `sr` entry scales
+    /// The sample rate the `msgheap` rules are measured at (`tests/tools/ext_descgen.py`), the one an `sr` entry scales
     /// from.
     pub const SR: u32 = 48000;
 
@@ -487,7 +487,7 @@ impl Leak {
     }
 }
 
-/// Is `s` a creation flag as the generator writes one (`harness/ext_descgen.py` `is_flag`): `-` then a character that is
+/// Is `s` a creation flag as the generator writes one (`tests/tools/ext_descgen.py` `is_flag`): `-` then a character that is
 /// not a digit, `.` or `-`?
 fn is_flag_word(s: &str) -> bool {
     let mut c = s.chars();
@@ -3477,7 +3477,7 @@ fn parse_heap_args(v: &str) -> Result<Vec<ArgHeap>, Diag> {
     Ok(out)
 }
 
-/// The selector a descriptor token writes (`harness/ext_descgen.py` `escape_selector`): `""` is the empty selector
+/// The selector a descriptor token writes (`tests/tools/ext_descgen.py` `escape_selector`): `""` is the empty selector
 /// (`gensym("")`), `\xHH` one byte (lower- or upper-case hex), every other character itself; a `\` that starts no
 /// `\xHH`, a `"` elsewhere and bytes that are not UTF-8 are errors. A selector of printable ASCII with none of
 /// `\ " ( ) : = ,` is written as it is.

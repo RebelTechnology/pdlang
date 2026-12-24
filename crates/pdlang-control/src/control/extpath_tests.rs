@@ -8,7 +8,7 @@ use super::*;
 use crate::control::{check_lowered_classes, is_lowered_external};
 use crate::pdparse::CompatMode;
 
-/// The descriptor `harness/ext_descgen.py` writes for Pd's `extra/loop~/loop~.c`, a built-in class: each test loads
+/// The descriptor `tests/tools/ext_descgen.py` writes for Pd's `extra/loop~/loop~.c`, a built-in class: each test loads
 /// it under another name.
 const LOOP_DESC: &str = include_str!("../../../../externals/descriptors/loop~.desc");
 
@@ -452,7 +452,7 @@ fn two_compiles_of_one_process_each_see_only_their_own_loads() {
         .expect("a library line");
     let acos = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../harness/testdata/extpath/fixtures/pfxacos.desc"
+        "/../../crates/pdlang-control/testdata/extpath/fixtures/pfxacos.desc"
     ))
     .expect("pfxacos")
     .replace("class              pfxacos", "class              p287scope")

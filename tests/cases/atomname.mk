@@ -3,7 +3,7 @@
 # empty list outputs what the box holds, `set` stores without output), and a name field read through
 # `gatom_unescapit` (one leading `-` dropped: `-x` is the name `x`). A box with a send name sends its output to the
 # name's receivers (`pd_list`), one with a receive name takes what is sent to it. Each patch drives a `dac~` from an
-# `osc~`; each row checks the audio and the print trace. Each patch is committed, harness/mkprobe.py's from a spec
+# `osc~`; each row checks the audio and the print trace. Each patch is committed, tests/tools/mkprobe.py's from a spec
 # kept outside this repository.
 
 # A listbox with the send name q433ds, fed [7 8( at load: it sends `7 8` to [r q433ds] (`viasend: 7 8`).

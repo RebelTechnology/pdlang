@@ -103,7 +103,7 @@ word).
   refused for an open input.
 - **print.** The host ABI is unchanged: a run-time symbol atom is `type 2` with `s` pointing into the table or the
   pool. The STRING stored is the name; the escaping `atom_string` does for `print` is done when the string is made (a
-  second, escaped copy only for a string that needs one), so `harness/pdlang_print_shim.c` and the hosts stay as they
+  second, escaped copy only for a string that needs one), so `tests/tools/pdlang_print_shim.c` and the hosts stay as they
   are.
 - **The empty symbol.** Id 0 is the empty string (a `symbolatom`'s initial value, `symbol` with no argument).
 - **Names.** A send / receive name and a `sel` case are Pd's symbol, as a run-time id's string is: a literal `$`
@@ -200,7 +200,7 @@ more than a print), with hvcc's hash representation, not this design. The pd mod
 - **Shape closure (text)**: unit tests of the shape fixpoint (finite, capped, refused) in `crates/pdlang-control`;
   probes that write lines of several shapes and read them back in every order.
 - **Layout**: a release irdiff per step: hvcc mode identical; in the pd modes only the step's new probes differ.
-- **Scope**: the `vanilla-inv` leg's tsv rows (`harness/forms/vanilla-0.56-5.tsv`) move to `lowered` in the pd
+- **Scope**: the `vanilla-inv` leg's tsv rows (`crates/pdlang-front/data/vanilla-0.56-5.tsv`) move to `lowered` in the pd
   modes; `docs/STATUS.md` rows and `docs/OBJECTS.md` in the same commit.
 - **Use**: after S2 and S5, re-run the census's use sites: ELSE abstractions cannot compile while their ELSE objects
   are unknown, so each step also adds a probe that copies an ELSE usage pattern into vanilla objects (chrono's clock
@@ -224,7 +224,7 @@ more than a print), with hvcc's hash representation, not this design. The pd mod
     other object refuses a run-time symbol with `QUEUE_SYMID_REFUSAL`, `route` with its own text. Probes:
     the p193 rows of `tests/cases/vanobj.mk` (the compliance test suite); unit tests:
     `control/symvals_tests.rs`. A printed empty symbol ends Pd's line with the separator before it (`symbol `);
-    `harness/plibpd.py` strips the trailing space on both sides of the trace.
+    `tests/tools/plibpd.py` strips the trailing space on both sides of the trace.
   - **Part 2 (done).** `t s` (`trigger_list`: `atom_getsymbol` of the first atom, `float` for a float, `symbol` for
     no atom) and `t a` (the message as it is); `pack` with a symbol slot (`pack_new`: a cell per slot, a symbol slot
     initially the symbol `symbol`, its float / symbol inlets, `pack_float` / `pack_symbol` / `obj_list` /

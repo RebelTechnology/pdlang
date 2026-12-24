@@ -1,0 +1,15 @@
+#N canvas 0 0 300 200 10;
+#X obj 29 25 phasor~ 220;
+#X obj 29 50 delwrite~ a 12;
+#X obj 29 75 delread~ a 5;
+#X obj 129 25 osc~ 3;
+#X obj 129 50 delwrite~ b 20;
+#X obj 129 75 delread~ b 19.99;
+#X obj 29 100 *~;
+#X obj 29 130 dac~;
+#X connect 0 0 1 0;
+#X connect 3 0 4 0;
+#X connect 2 0 6 0;
+#X connect 5 0 6 1;
+#X connect 6 0 7 0;
+#X connect 2 0 7 1;

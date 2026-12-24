@@ -179,7 +179,11 @@ fn midi() -> String {
 #[test]
 fn jit_equals_reference_host_input() {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-    let tm = std::fs::read_to_string(format!("{}/harness/midi_test_events.txt", root)).unwrap();
+    let tm = std::fs::read_to_string(format!(
+        "{}/crates/pdlang-codegen/testdata/midiin/midi_test_events.txt",
+        root
+    ))
+    .unwrap();
     let mut cases: Vec<(String, String)> = std::fs::read_dir(midi())
         .unwrap()
         .filter_map(|e| e.ok().map(|e| e.path()))

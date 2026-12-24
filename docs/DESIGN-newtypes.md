@@ -285,7 +285,7 @@ tests apart from `queue.rs`' uses, which the bridge script edits. The layering g
 
 **The check of every step.** The part-3 check (`docs/ARCHITECTURE.md` 3.1) holds. Of its parts:
 
-- A release `harness/irdiff_mode.sh` in each of the three modes (hvcc, libpd, pdlang) against the step's base, with
+- A release `tests/tools/irdiff_mode.sh` in each of the three modes (hvcc, libpd, pdlang) against the step's base, with
   `differing=0` (it compares IR, exit code and the whole stderr of every corpus, probe and suite row): a type change
   moves no IR, and a changed `Display` or `Debug` would show in a refusal's text.
 - Every error text identical over the suite and outside it: the error-text comparison kept outside this repository,
@@ -345,7 +345,7 @@ bridge-script step is regenerated on a newer base rather than rebased: rerun the
    `untyped` bridge pairs; a `#[cfg(test)]` module in `ids/` testing `Display` and `Debug` equal to `usize`'s, `Ord`
    equal to the number's, `in_canvas` / `canvas` / `ordinal` round trips, `new` panicking past `u32::MAX`),
    `crates/pdlang-front/src/lib.rs`, `crates/pdlang-front/src/pdparse.rs` (the re-exports), `crates/pdlang-codegen/src/
-   lower/memo.rs` (the shared `NodeId`, its own definition deleted), `harness/check_layers.py` (the front list).
+   lower/memo.rs` (the shared `NodeId`, its own definition deleted), `tests/tools/check_layers.py` (the front list).
    `CellId` comes with step 4. Size: small (about 200 lines, most of them tests). The irdiffs must show
    `differing=0` with no IR moved: the memo's key keeps its layout. Beside: anything not editing `memo.rs` or the top
    of `pdparse.rs`.

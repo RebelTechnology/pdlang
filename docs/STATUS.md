@@ -1030,9 +1030,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 
 1. A change edits the rows whose status its measurement moved, and adds a row when an object is
    first touched, in the same commit, and regenerates `docs/OBJECTS.md`
-   (`python3 harness/gen_objects.py > docs/OBJECTS.md`); `ci/run.sh example` fails when they disagree.
+   (`python3 tests/tools/gen_objects.py > docs/OBJECTS.md`); `ci/run.sh example` fails when they disagree.
 2. Set the "Last updated:" line to the date of the change (`Last updated: YYYY-MM-DD`);
-   `harness/gen_objects.py` copies its value into `docs/OBJECTS.md`'s header and stops on a file
+   `tests/tools/gen_objects.py` copies its value into `docs/OBJECTS.md`'s header and stops on a file
    without the line. That one line is the only history in this file.
 3. Cells hold legend values or a short role, nothing else: no notes, numbers of patches,
    dates, explanations or retained old text. Keep every table row under

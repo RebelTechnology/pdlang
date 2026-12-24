@@ -763,7 +763,7 @@ pub fn host_params(
 
 /// The descriptor as text, one line per entry, in the format the parameter oracle's
 /// drivers print from `pdlang_param_info` / hvcc's `hv_getParameterInfo` + metadata
-/// (harness/param_vectors.py): `param <i> <name> hash=0x%08X type=%d min=0x%08X max=0x%08X
+/// (tests/tools/param_vectors.py): `param <i> <name> hash=0x%08X type=%d min=0x%08X max=0x%08X
 /// def=0x%08X raw=<raw> vtype=<type>`, floats as IEEE-754 bits (an exact comparison).
 pub fn param_info_lines(desc: &[HostParam]) -> Vec<String> {
     desc.iter()

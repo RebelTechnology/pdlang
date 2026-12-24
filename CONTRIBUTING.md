@@ -10,7 +10,7 @@ to build it, test it and get a change accepted. The user's view is in
 |---|---|
 | `crates/`, `src/`, `Cargo.toml`, `rust-toolchain.toml` | The compiler, a Cargo workspace: the front end `crates/pdlang-front`, the control layer `crates/pdlang-control`, the lowering and object emit `crates/pdlang-codegen`, the command-line driver `crates/pdlang-driver`; the root crate (`src/`) is the `pdlang` binary and a library that re-exports them. Module map: [docs/DESIGN-modules.md](docs/DESIGN-modules.md). |
 | `ci/` | The gates and tools, all run in the pinned build container. Details: [ci/README.md](ci/README.md). |
-| `harness/` | The parity harness (pdlang against hvcc), corpora, models and shims. `harness/testdata/` holds what the harness runners, corpora and gate legs read (probes, rows, expected outputs, committed references); it is emptied step by step, and a unit test's fixtures live in its crate's `crates/<crate>/testdata/<topic>/`. Measuring tools no gate or test runs are not here (`harness/README.md`). |
+| `harness/` | The parity harness (pdlang against hvcc), corpora, models and shims. `harness/testdata/` holds what the harness runners, corpora and gate legs read (probes, rows, expected outputs, committed references); it is emptied step by step, and a unit test's fixtures live in its crate's `crates/<crate>/testdata/<topic>/`. Measuring tools no gate or test runs are not here (`tests/tools/README.md`). |
 | `examples/` | A C host program for a compiled patch; the user guide's commands are checked against it. |
 | `devx/` | The developer-experience suite. |
 | `docs/` | Design notes, the user guide, the object scoreboard (`STATUS.md`), the user's object list (`OBJECTS.md`). The backlog is not in this repository. |
@@ -71,9 +71,9 @@ does not start (`libpython3.14.so.1.0` is missing), and `ci/container.sh` adds n
   compiler is), the image's libc frames are bare addresses (the host does not see
   the container's libraries), and it exits 1 for those.
 - A crash in an external through the externals runtime (`externals/extrt/extrt.c`, as the
-  descriptor generator `harness/ext_descgen.py` runs it): build the generator's
-  driver `harness/ext_descgen_driver.c`, the runtime and the external with
-  AddressSanitizer, the flags `harness/ext_descgen.py` `build_class` uses plus
+  descriptor generator `tests/tools/ext_descgen.py` runs it): build the generator's
+  driver `tests/tools/ext_descgen_driver.c`, the runtime and the external with
+  AddressSanitizer, the flags `tests/tools/ext_descgen.py` `build_class` uses plus
   `-g -O1 -fsanitize=address -fno-omit-frame-pointer` on each compile and
   `-fsanitize=address` on the link, all inside the image (`ci/container.sh run sh
   <script>`, from the worktree root):
@@ -83,7 +83,7 @@ does not start (`libpython3.14.so.1.0` is missing), and `ci/container.sh` adds n
       cc $SAN -w -DPD -Dmalloc=pdlang_ext_malloc -Dcalloc=pdlang_ext_calloc -Drealloc=pdlang_ext_realloc \
         -Dfree=pdlang_ext_free -I externals/include -c <external.c> -o ext.o
       cc -std=c99 $SAN -Wall -I externals/include -DEXTRT_DESCRIBE "-DDRV_SETUPS=X(<name>_setup)" \
-        -c harness/ext_descgen_driver.c -o drv.o
+        -c tests/tools/ext_descgen_driver.c -o drv.o
       cc -fsanitize=address drv.o ext.o extrt.o -lm -o drv
       printf 'reset 48000 64 0\nsetup\nnew <class>\n' | ./drv
 
@@ -91,7 +91,7 @@ does not start (`libpython3.14.so.1.0` is missing), and `ci/container.sh` adds n
   each frame's file and line, the external's, the runtime's and the driver's (an
   external that calls `gensym(NULL)` from its constructor: `#1 gensym
   externals/extrt/extrt.c:628`, `#2 <class>_new <external.c>:<line>`, `#3 call_new
-  externals/extrt/extrt.c`, ..., `main harness/ext_descgen_driver.c`).
+  externals/extrt/extrt.c`, ..., `main tests/tools/ext_descgen_driver.c`).
 
 ## Test
 
@@ -126,7 +126,7 @@ source files, tests, corpus rows and docs.
   row in `docs/STATUS.md` (its maintenance protocol is at the end of the file), then
   regenerates the user's page:
 
-      python3 harness/gen_objects.py > docs/OBJECTS.md
+      python3 tests/tools/gen_objects.py > docs/OBJECTS.md
 
   `ci/gate.sh full` fails when the two disagree.
 - **Diagnostics are an interface.** Do not change the text of an existing error

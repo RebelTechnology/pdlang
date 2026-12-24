@@ -327,7 +327,7 @@ timed path (`control/timed.rs`) is apart: in hvcc mode it drops a 9th pending me
 same warning (`TimedPlan::capped_warnings`), and in the pd modes it keeps every pending one
 (docs/DESIGN-control-runtime.md section 13 "A full delay"). Measured: the
 OWL library's Fascination_II and TralfamadorianDelay MATCH hvcc under the plib events (both gated,
-`harness/plib/gate-patches.txt`); of the 11 hvcc-mode probes the 8-slot refusal pinned, 4 MATCH hvcc's trace and 7 abort
+`tests/tools/plib/gate-patches.txt`); of the 11 hvcc-mode probes the 8-slot refusal pinned, 4 MATCH hvcc's trace and 7 abort
 hvcc's render on their 9th message (rows of a since-removed error corpus). Measured
 in the pd modes: the p299 rows (an `env~`-fed pipe, its floats, a host
 receive, a host-set delay, a provable pipe beside a capped one, two capped pipes behind one `env~`, sprayloops' own chain,
@@ -403,7 +403,7 @@ light pool load, flat in both builds. Per schedule into a full pool the base run
 each dispatch `cap` more); the pool runs `cap / 32` word loads (2 at 64, 128 at 4096) and an O(1) dispatch.
 
 The irdiffs (release, default rows, against the tree before the pool): hvcc `differing=0`; libpd and pdlang each `differing=3361` of 9094
-comparisons, on 845 rows, every one a plan with a delay (`dev queue-diag`: `delays N`, N > 0). `harness/plibpd.py` on
+comparisons, on 845 rows, every one a plan with a delay (`dev queue-diag`: `delays N`, N > 0). `tests/tools/plibpd.py` on
 those 845 rows with the base and the pool's binary: the same dB and trace columns on every row, in both pd modes.
 
 Through the flag (`--max-pending-messages=<n>`, one release build of the flag's branch, the tree before the flag for no flag;
@@ -551,7 +551,7 @@ whole, then its sub-canvases' as their boxes are scheduled: every connection int
 holding that inlet, so the list orders one fan-in's connections as Pd adds them); `SendRecvPlan::pd_walk` holds it and
 `resolve::pd_fanin_order` sorts a fan-in by it, in both pd modes only (hvcc mode keeps `InletOrder`). A box's outlets are
 walked in outlet order (`Patch::outlet_ranks`), so a sub-patch box with two `outlet~` behaves as an object with two
-outlets. Measured: `harness/testdata/sigsub/probes/{n62_fanin_wrong_order,p62b_fanin_inlet_fanout,
+outlets. Measured: `probes/{n62_fanin_wrong_order,p62b_fanin_inlet_fanout,
 p62e_fanin_inlet_fanout}.pd` (input 0 into `*~ 1048576` and `*~ -1048576`, both and input 1 into one `[pd mix]` inlet~:
 Pd's `(b + a) + y` is y exactly) went from 37.08 dB to inf vs libpd in both pd modes, traces line-exact; the
 `tests/cases/fanin.mk` rows (those three, a sub-patch box's two `outlet~` as the sources, the shape two canvases down)
@@ -576,7 +576,7 @@ row, never a silent pass.
   A read whose send is in another graph (a root `r~` of a sub-patch `s~`, or the reverse), and a `catch~` of several
   throws, are ordered by `HvGraphs::before` in the two objects' nearest common graph (`cross_graph_read`, section 13).
 - Both lfo-lich.pd and grindy-lich.pd then MATCH hvcc in the plib report (aN=inf, the 502 trace lines of lfo-lich
-  line-exact) and are in `harness/plib/gate-patches.txt`; their pd-mode IR is unchanged.
+  line-exact) and are in `tests/tools/plib/gate-patches.txt`; their pd-mode IR is unchanged.
 
 **The outlet rank.** Pd walks a box's signal outlets in outlet order (`ugen_doit`), its outlets numbered by x with the
 later of equal x first in the pd modes (`canvas_resortoutlets`, the `lets` closure in `pdtree.rs`). The S5 flattening
@@ -614,7 +614,7 @@ inlet's scalar (`CLASS_MAINSIGNALIN`), so the `lop~` is a source of the sort at 
 as `tabosc4~`'s scalar `sig~` is; counted as a Pd object created last, it sorted a `lop~ -> vd~` chain as if created last
 (the reader first where Pd runs the writer first).
 
-Measured (`harness/plibpd.py` via `ci/gate.sh plibpd`, both pd modes): the p349 rows (`tests/cases/vanobj.mk`) are
+Measured (`tests/tools/plibpd.py` via `ci/gate.sh plibpd`, both pd modes): the p349 rows (`tests/cases/vanobj.mk`) are
 inf and line-exact vs libpd in both modes; the OWL library row TralfamadorianDelay (four lines, each closed
 through `send~ FB-xx` / `receive~ FB-xx`) is 165.38 dB in both modes, not inf: from frame 5250 the
 renders differ by one f32 ulp (1.46e-11 at 1.6e-4, `plibpd.py --first-diff`); its
@@ -638,7 +638,7 @@ libpd mode and 164.19 dB in pdlang mode (`vd-float` on its gliding delay).
   nested `snapshot~` probes (the plan order; driven by a `metro` they stay line-exact vs libpd before and after)
   and `tests/cases/vanobj.mk`'s p294g (inf dB before and after).
 
-**The patches** (`harness/plibpd.py`, 94 x 512 frames, both pd modes):
+**The patches** (`tests/tools/plibpd.py`, 94 x 512 frames, both pd modes):
 
 | patch | libpd | pdlang |
 |---|---|---|
@@ -729,13 +729,13 @@ parent's args (`graph_from_canvas`), so `\$0-x` names one table, the same at the
 An abstraction's `\$0-x` was already resolved per instance: two instances keep two lines (`s6_guard_narrowed`).
 
 **Measured** (release builds):
-- probes `harness/testdata/hvorder/probes/` p325a-h (`gen_probes.py`): a sub-patch `delwrite~` / `vd~` with
+- probes `tests/corpus/hvorder/probes/` p325a-h (`gen_probes.py`): a sub-patch `delwrite~` / `vd~` with
   `catch~` feeding it and `throw~` fed by it, the same with `r~` / `s~`, the two creation orders of the bus objects and of
   the delay-line objects, a feedback loop through `throw~` / `catch~`, quadsine's unconnected pair, and a `$0` line at
   the root and in a sub-patch: `ci/probe.sh` every row inf dB vs hvcc, native and wasm.
 - quadsine (`ci/gate.sh plib --only quadsine`): `hvcc: compiles | pdlang: MATCH natH=MATCH descN=MATCH aN=inf aW=inf`,
-  report-only: gating it needs its patch-level limits in the inexact leg (`harness/testdata/inexact/patch-limits.tsv`;
-  under `-fmath=host` its render moves to 0.4-1.4 dB SER against the default build); `harness/blockers.py --mode hvcc`:
+  report-only: gating it needs its patch-level limits in the inexact leg (`tests/fixtures/inexact/patch-limits.tsv`;
+  under `-fmath=host` its render moves to 0.4-1.4 dB SER against the default build); `blockers.py --mode hvcc`:
   compiles, no row.
 - irdiffs vs the base (default rows): hvcc mode `differing-outside-new=0` (only the 8 new probe rows, refused before);
   libpd mode `differing=0`.
