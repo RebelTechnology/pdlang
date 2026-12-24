@@ -10,7 +10,10 @@
 # failure) and records its arguments: a row's receive-all modes get --host-receive-all, its EXT_PATH --ext-path, and an
 # hvcc-golden patch (--hvref) is also built for wasm32 and thumbv7em. Then --known: a line naming the module's patch,
 # mode, target and report turns it into `known`, a line for another mode does not, and with every report known and no
-# verifier failure the exit is 0. Then the usage errors.
+# verifier failure the exit is 0. Then two files of one name in different folders: a module each. Then the default rows, in
+# a fabricated tree with the real irrows.py and cases.py: a patch outside the repository (a SOURCE argument) with an
+# hvcc golden is built for the host, wasm32 and thumbv7em, and with its variable unset gives a note and no module.
+# Then the usage errors.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
@@ -40,7 +43,7 @@ tab=$(printf '\t')
   printf '%s\t%s\t%s\t%s\t%s\n' "$W/p/nofixture.pd" libpd - - -
   printf '%s\t%s\t%s\t%s\t%s\n' "$W/p/clean_hv.pd" hvcc hvcc - -
 } > "$W/rows.tsv"
-echo clean_hv > "$W/hvref.txt"
+echo "$W/p/clean_hv.pd" > "$W/hvref.txt"
 # block LOG PATCH: the listing of PATCH's module in LOG (its header line and the indented lines below it).
 block () { awk -v h="$2 " 'index($0, h) && /^(LINT|VERIFY|KNOWN): / { on = 1; print; next } on && /^    / { print; next } { on = 0 }' "$1"; }
 sh "$IRL" "$W/pdlang" "$W/o1" --rows "$W/rows.tsv" --hvref "$W/hvref.txt" --jobs 2 > "$W/run1.log" 2>&1
@@ -62,8 +65,8 @@ grep -q "^LINT: $W/p/null_store.pd libpd host " "$W/run1.log" || bad "null_store
 grep -q "^LINT: $W/p/div_zero.pd libpd host " "$W/run1.log" || bad "div_zero is not a LINT of libpd host"
 grep -q "^VERIFY: $W/p/bad_verify.pd libpd host " "$W/run1.log" || bad "bad_verify is not a VERIFY of libpd host"
 grep -q "nofixture" "$W/run1.log" && bad "the refused patch is listed"
-[ -f "$W/o1/mod/null_store.libpd.host.ll" ] || bad "a failing module's IR is not kept"
-[ -f "$W/o1/mod/clean.libpd.host.ll" ] && bad "a clean module's IR is kept"
+[ -f "$W/o1/mod/2.null_store.libpd.host.ll" ] || bad "a failing module's IR is not kept"
+[ -f "$W/o1/mod/1.clean.libpd.host.ll" ] && bad "a clean module's IR is kept"
 grep -q "clean.pd -fcompat=libpd --host-receive-all --ext-path=$ROOT/tests/fixtures/irlint -S" "$W/argv.log" ||
   bad "the libpd build lacks --host-receive-all / --ext-path"
 grep -q "clean.pd -fcompat=pdlang --ext-path=$ROOT/tests/fixtures/irlint -S" "$W/argv.log" ||
@@ -91,6 +94,33 @@ rc=$?
 [ "$rc" = 0 ] || bad "run 3 (every report known, no verifier failure) exited $rc, not 0"
 grep -q '^irlint: modules=8 clean=5 lint=0 verify=0 refused=1 known=2 ' "$W/run3.log" ||
   bad "run 3 summary: $(grep '^irlint:' "$W/run3.log")"
+# Two files of one name: each failing module's IR is kept.
+{
+  printf '%s\t%s\t%s\t%s\t%s\n' "$W/p/null_store.pd" libpd - - -
+  printf '%s\t%s\t%s\t%s\t%s\n' "$W/q/null_store.pd" libpd - - -
+} > "$W/rows5.tsv"
+sh "$IRL" "$W/pdlang" "$W/o5" --rows "$W/rows5.tsv" --hvref "$W/hvref.txt" > "$W/run5.log" 2>&1
+[ "$(find "$W/o5/mod" -name '*null_store.libpd.host.ll' | wc -l)" = 2 ] || bad "two files of one name share a module name"
+# The default rows: clean.pd in an outside folder, as the patches fam_a (both pd modes) and fam_h (hvcc mode, an hvcc golden).
+mkdir -p "$W/tree/tests/tools" "$W/tree/tests/cases" "$W/tree/tests/patches/fam" "$W/fmsrc"
+cp "$IRL" "$HERE/irrows.py" "$HERE/cases.py" "$W/tree/tests/tools/"
+: > "$W/fmsrc/clean.pd"
+{
+  printf 'SOURCE.fam_a := PDLANG_FM_SRC/clean.pd\nSOURCE.fam_h := PDLANG_FM_SRC/clean.pd\n\n'
+  printf 'fam_a-libpd fam_a-pdlang: golden/libpd/fam_a.out\n\texact $@ $^\n\n'
+  printf 'fam_h-hvcc: golden/hvcc/fam_h.out\n\texact $@ $^\n'
+} > "$W/tree/tests/cases/fam.mk"
+: > "$W/argv.log"
+PDLANG_FM_SRC="$W/fmsrc" sh "$W/tree/tests/tools/irlint.sh" "$W/pdlang" "$W/o6" > "$W/run6.log" 2>&1
+rc=$?
+[ "$rc" = 0 ] || bad "run 6 (an outside patch) exited $rc, not 0"
+grep -q '^irlint: modules=5 clean=5 ' "$W/run6.log" || bad "run 6 summary: $(grep '^irlint:' "$W/run6.log")"
+for t in wasm32 thumbv7em-none-eabihf; do
+  grep -q "^$W/fmsrc/clean.pd -fcompat=hvcc --host-receive-all --target=$t -S" "$W/argv.log" || bad "no hvcc $t build of an outside patch"
+done
+env -u PDLANG_FM_SRC sh "$W/tree/tests/tools/irlint.sh" "$W/pdlang" "$W/o7" > "$W/run7.log" 2>&1
+grep -q '^irlint: modules=0 ' "$W/run7.log" || bad "run 7 (its variable unset) summary: $(grep '^irlint:' "$W/run7.log")"
+[ "$(grep -c 'note: PDLANG_FM_SRC unset' "$W/run7.log")" = 1 ] || bad "run 7: not one note naming the unset variable"
 sh "$IRL" > /dev/null 2>&1
 rc=$?
 [ "$rc" = 2 ] || bad "no arguments exited $rc, not 2"
@@ -101,4 +131,4 @@ if [ "$fails" -ne 0 ]; then
   echo "test_irlint: $fails failure(s)"
   exit 1
 fi
-echo "test_irlint: PASS (clean, two lint reports and a verifier failure on committed modules, a refusal, the build flags, --known, usage)"
+echo "test_irlint: PASS (clean, two lint reports and a verifier failure on committed modules, a refusal, the build flags, --known, one name in two folders, an outside patch, usage)"

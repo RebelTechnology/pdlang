@@ -19,20 +19,20 @@
 # made). Its default out is $SCRATCH_DIR/irdiff_<A>_vs_<B>; everything else below holds for it, with `mode=<m>` in
 # the summary line read as `modes=<A>,<B>`.
 #
-# Rows: every row of tests/corpus/corpus.txt and every committed probe under
-# tests/corpus/*/probes/ or a crate's crates/*/testdata/*/probes/ (a flat `probes/*.pd` or plibpd's
-# one-folder-per-row `probes/<row>/*.pd`) that holds a selected object; plus every `*.pd` directly in a folder that
-# tests/tools/irdiff-sets.txt lists (a flat set outside every `probes/` folder) that holds a selected object, compared as
-# a probe row (every kind), except an abstraction another `.pd` of the folder uses (an `#X obj` line naming its stem); plus FascinationMachine I-V and every row of tests/corpus/corpus.txt (always, as the evidence
-# script); plus the compliance test suite's rows (below). A listed folder that does not exist is an error (exit 2). A row's key is its path with `/` -> `_`, unique per path. A
-# selected object is an `#X obj` line whose object name matches
+# Rows: the compliance test suite's (below), a patch outside the repository included, and the probes: every committed
+# `.pd` under tests/corpus/*/probes/ or a crate's crates/*/testdata/*/probes/ (a flat `probes/*.pd` or plibpd's
+# one-folder-per-row `probes/<row>/*.pd`), plus every `*.pd` directly in a folder that
+# tests/tools/irdiff-sets.txt lists (a flat set outside every `probes/` folder), compared as
+# a probe row (every kind), except an abstraction another `.pd` of the folder uses (an `#X obj` line naming its stem).
+# A row is listed when it holds a selected object. A listed folder that does not exist is an error (exit 2). A row's key
+# is its path with `/` -> `_`. A selected object is an `#X obj` line whose object name matches
 #   default   r|receive|metro|del|delay|pipe|line   (the queue objects, the evidence script's selector)
 #   --sel R   R, an extended regex for the object name, e.g. 'cpole~|rpole~' (anchored: the whole name must match,
 #             after an optional library prefix: `--sel popmenu` selects `else/popmenu` too; so does the default);
 #             an R matching `floatatom`, `symbolatom` or `listbox` whole also selects that box's own record
 #             (`#X floatatom ...`: Pd saves the atom boxes so, not as `#X obj` lines)
-#   --all     any line: every row of every corpus and every probe
-# Kinds per row: driver -S -emit-llvm, render-emit-mul, render-emit-mul with noise seeds (rows with noise~),
+#   --all     any line: every suite row and every probe
+# Kinds per row (a suite row: drv and arm only): driver -S -emit-llvm, render-emit-mul, render-emit-mul with noise seeds (rows with noise~),
 # render-emit-ctx, render-emit-ctx with the row's `.hvseed.txt` seeds (when it has one), driver thumbv7em. The driver
 # kinds' (drv, arm) IR is the mid-end pipeline's output, written before code generation; the render kinds' `.ll` is
 # written after their object, so it also holds what the code generator's own IR passes changed.
@@ -43,10 +43,14 @@
 # both sides, as its gate builds it.
 # Suite rows: each patch a row of tests/cases/*.mk names (`<patch>-<mode>`; tests/tools/irrows.py lists them), once,
 # as `tests/patches/<family>/<patch>.pd`, when its rows run in the mode compared (the two-mode form: in both modes)
-# and the file it builds holds a selected object; an abstraction no row names is no row. A suite row is compared on
-# the driver kinds only (drv, arm: tools/render.sh builds it with the public driver; the render kinds are not the
-# suite's build), unless it is also a row listed above (a tests/corpus/corpus.txt row under tests/patches/): that one keeps
-# every kind, its render kinds built from the committed patch as any row's. A suite row's driver kinds build it, each
+# and the file it builds holds a selected object; an abstraction no row names is no row. A patch outside the repository
+# (a SOURCE argument, tests/tools/cases.py: a FascinationMachine or patch library file) is a row by its file's absolute
+# path, once whatever the number of patches it is, --host-receive-all in a mode where one of them has it; with its
+# variable unset (ci/container.sh sets it when the folder is mounted) its rows are left out, one `irrows.py: note:` line
+# on stderr naming the variable. A suite row is compared on
+# the driver kinds only (drv, arm: tools/render.sh builds it with the public driver). The render kinds (mul, muls, ctx,
+# ctxr: the render-emit-* commands, which no public build uses) are compared on the probes only, so a change that moves
+# only their IR shows there or not at all. A suite row's driver kinds build it, each
 # side with the flags tools/render.sh passes in that side's mode: --host-receive-all for a patch with a `.events` file or a
 # `RECEIVE_ALL` argument (tests/tools/cases.py), and in hvcc mode for a patch with an hvcc golden; `--ext-path=<root>/<folder>` for one with
 # an `EXT_PATH` argument. A sigexpr or soundfiler row builds from the copy the suite renders, `<out>/suite/tap/<patch>.pd`
@@ -76,8 +80,8 @@
 #   none  neither
 # --base-tree DIR (the one-mode form only; the --modes form refuses it) tells which rows the branch ADDED: DIR is a
 # worktree of the base commit, laid out like this one. A row with a relative path that does not exist under DIR is
-# NEW (an absolute path, as the FascinationMachine rows have, never is). A new row is listed whatever --sel or the
-# default selection (a corpus*.txt, probe or suite row holding no selected object included: a task's new row is
+# NEW (an absolute path, as a patch outside the repository has, never is). A new row is listed whatever --sel or the
+# default selection (a probe or suite row holding no selected object included: a task's new row is
 # never left out of its run), and compared in full, both binaries run on it; only its label and count change:
 #   - every DIFF line of a new row ends `tag=new` (new takes precedence over own, abs and none), and the by-tag list
 #     starts with the `new` rows and a `tag new: N rows` count;
@@ -407,9 +411,6 @@ for b in "$base" "$new"; do
   fi
 done
 selre
-# The FascinationMachine rows come from $PDLANG_FM_SRC (ci/container.sh sets it when the corpus is mounted).
-FM="${PDLANG_FM_SRC:-}"
-[ -n "$FM" ] || echo "irdiff_mode.sh: note: PDLANG_FM_SRC unset, the FascinationMachine rows are skipped" >&2
 mkdir -p "$out"
 # picked P FILE: row P is listed: FILE (the file it builds) holds a selected object, or, with --base-tree, P is a
 # relative path the base tree lacks (a new row is compared whatever the selection, so none is silently left out).
@@ -428,23 +429,8 @@ if [ -f tests/tools/irdiff-sets.txt ]; then
     sets="$sets $d"
   done < tests/tools/irdiff-sets.txt
 fi
-# A corpus path's leading `$NAME/` or `${NAME}/` from the environment (tests/corpus/corpus.txt's header); unset: a path
-# that names it and does not exist, so the row fails as a missing file.
-expand_env_paths() {
-  local p n
-  while read -r p; do
-    if [[ $p =~ ^\$(\{([A-Z_][A-Z0-9_]*)\}|([A-Z_][A-Z0-9_]*))(/.*)$ ]]; then
-      n=${BASH_REMATCH[2]:-${BASH_REMATCH[3]}}
-      p="${!n:-/unset-\$$n}${BASH_REMATCH[4]}"
-    fi
-    printf '%s\n' "$p"
-  done
-}
-rows=$( (cat tests/corpus/corpus.txt | grep -v '^\s*#' | awk 'NF {print $1}' | expand_env_paths | while read -r p; do
-           [ -f "$p" ] && picked "$p" "$p" && echo "$p"; done;
-         cat tests/corpus/corpus.txt | grep -v '^\s*#' | awk 'NF {print $1}' | expand_env_paths;
-         echo "$FM/FascinationMachineI.pd"; echo "$FM/FascinationMachineII.pd"; echo "$FM/FascinationMachineIII.pd"; echo "$FM/FascinationMachineIV.pd"; echo "$FM/FascinationMachineV.pd";
-         for p in tests/corpus/*/probes/*.pd tests/corpus/*/probes/*/*.pd \
+# The probe rows (header).
+rows=$( (for p in tests/corpus/*/probes/*.pd tests/corpus/*/probes/*/*.pd \
            crates/*/testdata/*/probes/*.pd crates/*/testdata/*/probes/*/*.pd; do
            [ -f "$p" ] && picked "$p" "$p" && echo "$p"; done;
          for d in $sets; do
@@ -504,21 +490,17 @@ if [ -d tests/cases ] && [ -f tests/tools/irrows.py ]; then
   { exec 9>&-; } 2>/dev/null
   srows=$(for p in $srows; do picked "$p" "${s_src[$p]}" && echo "$p"; done)
 fi
-# The rows listed above (h_row), apart from the suite's: a suite row that is one of them keeps its every kind.
-declare -A h_row
-for p in $rows; do h_row[$p]=1; done
 rows=$(printf '%s\n%s\n' "$rows" "$srows" | grep . | sort -u)
 n=0; same=0; same_el=0; same_nm=0; diffs=0; nerr=0; nsel=0; grouped=""; nnew=0; dnew=0; nlift=0; nmoved=0; nkeep=0
 if [ $keep = 1 ]; then rm -rf "$out/names"; mkdir -p "$out/names"; fi
 for p in $rows; do
   [ -f "$p" ] || continue
   n=$((n + 1)); tag=""; rk=""; lk=""; mk=""; isnew=0
-  # A suite row's driver kinds build s_src[$p] with each side's flags; it has no render kind unless it is also a
-  # row listed above (a tests/corpus/corpus.txt row under tests/patches/), whose render kinds build $p as any row's do.
+  # A suite row has the driver kinds only, which build s_src[$p] with each side's flags.
   src="$p"; xb=""; xn=""; kinds="drv mul muls ctx ctxr arm"; suite=0
   if [ -n "${s_src[$p]+x}" ]; then
     src="${s_src[$p]}"; xb="${s_fb[$p]}"; xn="${s_fn[$p]}"; suite=1; nsuite=$((nsuite + 1))
-    [ -n "${h_row[$p]+x}" ] || kinds="drv arm"
+    kinds="drv arm"
   fi
   # --base-tree: a relative path the base tree lacks is a new row (labelled, not skipped); an absolute one never is.
   if [ -n "$bt" ]; then
