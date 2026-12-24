@@ -152,8 +152,10 @@ VALIDATE_SOURCE_CASES = [
     ("a copy of a SOURCE patch under the file's name", SOURCE_VALUE, {"Outside.pd": PG_PD},
      "patches/lib/Outside.pd: " + COPY),
 ]
-# The patch pg with a libpd golden of another rate or length: (name, argument lines, the golden, further rows, the files
-# added to the tree, the error or None).
+# The patch pg with a libpd golden, of another rate or length or beside a patch ph with hvcc rows only: (name, argument
+# lines, the golden, further rows, the files added to the tree, the error or None).
+PH_ROWS = "ph-hvcc: golden/hvcc/ph.out\n\texact $@ $^\n"
+PH_LIMITS = " ch0:max_abs=1e-3 ch1:max_abs=1e-3"
 QUAL_CASES = [
     ("a libpd golden at another rate passes", "", "libpd-sr44100", "", {}, None),
     ("a libpd golden of another length passes", "", "libpd-f144000", "", {}, None),
@@ -176,6 +178,13 @@ QUAL_CASES = [
     ("a libpd golden at another rate of an INEXACT patch",
      "INEXACT.pg := fprecision=single ch0:max_abs=1e-3 ch1:max_abs=1e-3\n", "libpd-sr44100", "", {},
      "an INEXACT patch's golden has no -sr<N>"),
+    ("an INEXACT patch with hvcc rows only passes under fmath=host", f"INEXACT.ph := fmath=host{PH_LIMITS}\n", "libpd",
+     PH_ROWS, {"ph.pd": PG_PD}, None),
+    ("a pd-mode spec of an INEXACT patch with hvcc rows only", f"INEXACT.ph := fprecision=single{PH_LIMITS}\n", "libpd",
+     PH_ROWS, {"ph.pd": PG_PD}, "INEXACT.ph: fprecision=single: the patch has no libpd or pdlang row"),
+    ("a pd-mode spec beside fmath=host of an INEXACT patch with hvcc rows only",
+     f"INEXACT.ph := fmath=host{PH_LIMITS} fprecision=single{PH_LIMITS}\n", "libpd", PH_ROWS, {"ph.pd": PG_PD},
+     "INEXACT.ph: fprecision=single: the patch has no libpd or pdlang row"),
 ]
 
 

@@ -436,7 +436,7 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
   - `SOURCE.<patch> := <variable>/<file.pd>`: the patch is a file outside the repository, `<file.pd>` in the folder
     the environment variable names (`tools/cases.py` `SOURCE_VARS`: `PDLANG_FM_SRC`, the FascinationMachine checkout,
     and `PDLANG_PLIB_SRC`, the patch library; `ci/container.sh` mounts both), read where it is and never copied here.
-    `cases/fm.mk` has four: `SOURCE.fm_I := PDLANG_FM_SRC/FascinationMachineI.pd`. The rows are named after
+    `cases/fm.mk`'s patches are such: `SOURCE.fm_I := PDLANG_FM_SRC/FascinationMachineI.pd`. The rows are named after
     `<patch>`, not the file, so one file may be several patches, each with its own golden qualifiers and `.events`
     file (`fm_I_1s` against Pd without events, `fm_I` against hvcc with them). An `.events` or `.gui` file is the
     suite's own and is in `patches/<family>/` as any patch's, with no `.pd` beside it. When make starts, `cases.py
@@ -447,8 +447,9 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
     their checks is a `FAIL` whose text names the variable, the other rows run, and the total line ends the run
     (`golden`, `golden-key` and `try` of such a row stop with the same text). `make validate` passes whether or not the
     variable is set. It fails on another variable, a file that is absolute, leaves the folder (`..`) or is no `.pd`,
-    and on a file in `patches/` with the patch's name or the source file's (a copy). `tools/irrows.py` lists the
-    patches of `patches/` only, so an irdiff does not compile a `SOURCE` patch.
+    and on a file in `patches/` with the patch's name or the source file's (a copy). `tools/irrows.py` lists each
+    such file once, whatever the number of patches it is, so an irdiff and `irlint` compile it too; with the variable
+    unset it is left out and a `note:` line names the variable.
 - Golden qualifiers: an attribute that decides how a golden renders is part of the golden's path,
   `golden/<base>[-sr<N>][-f<N>][-sends][-info]/<patch>.out` (`tools/cases.py` `golden_dir`; base `hvcc`,
   `hvcc-wasm32` for an emcc golden, which takes its native golden's qualifiers, or `libpd`, which takes `-sr<N>` and
@@ -715,6 +716,11 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
   `deviations.tsv` says why). In the three modes, 24 of them also run at host blocks of 1, 37 or 480 frames
   (`HOST_BLOCKS`; the others run at 64 alone, the row file's header says why that is enough) and some, as a copy
   `<patch>_sr<N>`, at 44100 or 96000 Hz.
+- The OWL patch library in the three modes (`cases/plib.mk`, `patches/plib/`, which holds `.events` files only,
+  `plib_` rows): 61 whole instruments and effects read from `$PDLANG_PLIB_SRC` (`SOURCE`), each under two names,
+  `plib_<name>` against libpd and `plib_<name>_hv` against hvcc's own C, as the two oracles take host events by other
+  names. The knobs and buttons move through four phases. The rows against libpd get no MIDI input, which six of the
+  patches play from (the file's header names them; two are silent without it).
 - Host blocks (`cases/hostblock.mk`, which writes no row nor argument): a unit patch's `pdlang_process` takes any `n`
   (`docs/STATE-ABI.md` "Calls of any length"), and rows no row file writes render it with the host calling in blocks of
   `N` frames, `<row>-hb<N>` (`tools/cases.py` `host_block_rows`, their rules in `$BUILD/derived.mk` as above; the
@@ -766,9 +772,12 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
   and passes it). Unset, each `-fmathowl` / `-fsingleowl` row's render is empty and its `.log` names the variable, so
   its `tol` fails with `no render: OWL_HOSTMATH is unset ...` (as an hvcc golden fails without `$PDLANG_HVCC_SRC`);
   `make coverage-code` instead skips those rows, with one `coverage code: note:` line, and runs them when it is set.
-  The inexact leg (`tests/tools/inexact/leg.py`) runs no probe; its library and FascinationMachine rows stay there.
+  FascinationMachine I to V have the argument too (`cases/fm.mk`), their limits the patch-level ones of
+  `tests/fixtures/inexact/patch-limits.tsv`: `fm_<R>_1s` for the pd modes and `fm_<R>_1s_hv`, a patch with hvcc rows
+  only, for hvcc mode, whose limits are its own. The inexact leg (`tests/tools/inexact/leg.py`) runs no probe.
   `make validate` fails on a spec not in `INEXACT_SPECS`, a spec named twice or without a limit, a limit not in that
-  form or of an unknown measure, or a patch with no libpd or pdlang row; its summary counts the inexact-build rows,
+  form or of an unknown measure, or a spec for which the patch has no row in one of its modes (`fprecision=single` on a
+  patch with hvcc rows only); its summary counts the inexact-build rows,
   and `ROWS='%-fsingle %-fmathowl %-fsingleowl'` selects them. The 7 probes render the leg's samples (48128 frames at
   64-frame calls are the first 48128 of its 94 x 512) and measure its values to the digit.
 
