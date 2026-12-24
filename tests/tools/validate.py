@@ -47,7 +47,8 @@ Fails (exit 1) when
   (`cortex-m7`) and its patch has a -hvcc row against its hvcc golden; an EXT_LIB value is `1`, its patch has a
   pdlang row and no `bob~` box (cases.ext_lib_rows); an INEXACT value is one or more distinct specs of
   cases.INEXACT_SPECS, each followed by at least one limit `ch<0|1>:<measure>=<number>` (a measure of
-  tests/checks/_tol.py), and its patch has a libpd or pdlang row (cases.inexact_rows); an ORACLE_C value is one or
+  tests/checks/_tol.py), and its patch has for each spec a row in one of the spec's modes (cases.INEXACT_MODES:
+  libpd or pdlang, for `fmath=host` hvcc too; cases.inexact_rows); an ORACLE_C value is one or
   more `<setup>=<source.c>` items of distinct setups, each source a file by a path relative to the root, its patch
   has a libpd or pdlang row, no HOST_GUI or HOST_MIDI argument and no host-block row (those goldens are other
   oracles'); an ORACLE_INC value is folders by paths relative to the root; an ORACLE_SHARED value is one or more
@@ -365,6 +366,9 @@ for row, _, checks in rows:
 stem_of = {name[: -len(".pd")]: path[: -len(".pd")] for _, name, path in files if name.endswith(".pd")}
 stem_of.update((os.path.basename(s), s) for s in source_side)
 pd_rows = {row.rsplit("-", 1)[0] for row, _, _ in rows if row.rsplit("-", 1)[-1] in ("libpd", "pdlang")}
+row_modes = {}
+for row, _, _ in rows:
+    row_modes.setdefault(row.rsplit("-", 1)[0], set()).add(row.rsplit("-", 1)[-1])
 narg = {n: len(args[n]) for n in cases.ARGS}
 # The rows written but not enabled (`#off<targets>: ...`, tools/relocate.py OFF_ROW), {patch: {(mode, row file)}}:
 # a HOST_GUI argument may name a patch whose rows are all off (its rows wait for the step that makes them pass).
@@ -451,7 +455,8 @@ for name in cases.ARGS:
                 errors.append(f"{where}: {name}.{key}: the patch has a bob~, which libpd.a builds with -O3 -ffast-math "
                               f"and the library at -O2: its `-extlib` row cannot be exact against the row's render")
         if name == "INEXACT":
-            if cases.inexact_specs(sys.argv[3:])[key][1] is None:
+            specs = cases.inexact_specs(sys.argv[3:])[key][1]
+            if specs is None:
                 errors.append(f"{where}: {name}.{key} := {value}: not one or more distinct specs "
                               f"({', '.join(cases.INEXACT_SPECS)}), each followed by its limits "
                               f"ch<0|1>:<measure>=<value>")
@@ -460,9 +465,11 @@ for name in cases.ARGS:
                 if m and (m.group(2) not in TOL_MEASURES or not is_number(m.group(3))):
                     errors.append(f"{where}: {name}.{key}: {w}: not ch<0|1>:<measure>=<number>, the measure one of "
                                   f"{', '.join(TOL_MEASURES)}")
-            if key not in pd_rows:
-                errors.append(f"{where}: {name}.{key}: the patch has no libpd or pdlang row (only such a row "
-                              f"derives an inexact build's row)")
+            for spec, _ in specs or []:
+                modes = cases.INEXACT_MODES[spec]
+                if not row_modes[key] & set(modes):
+                    errors.append(f"{where}: {name}.{key}: {spec}: the patch has no {' or '.join(modes)} row (only "
+                                  f"such a row derives the spec's row)")
         if name == "EXT_LIB_WASM32_TOL":
             limits = value.split()
             bad = [w for w in limits if not (cases.TOL_LIMIT.match(w) and cases.TOL_LIMIT.match(w).group(2)

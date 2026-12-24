@@ -115,7 +115,7 @@ HOST_BLOCKS := $(shell python3 $(TESTS)/tools/cases.py --host-blocks $(CASES))
 # fmath_host_rows) are the row's build with -fmath=host, the `<row>-fsingle` rows (inexact_rows) with
 # -fprecision=single, the `<row>-fmathowl` / `<row>-fsingleowl` rows with -fmath=host (and -fprecision=single) linked
 # with the OWL map.
-OUT_MODES := libpd pdlang hvcc hvcc-wasm32 hvcc-thumbv7em hvcc-thumbv7em-m7 $(foreach b,$(HOST_BLOCKS),libpd-hb$(b) pdlang-hb$(b)) \
+OUT_MODES := libpd pdlang hvcc hvcc-wasm32 hvcc-thumbv7em hvcc-thumbv7em-m7 $(foreach b,$(HOST_BLOCKS),libpd-hb$(b) pdlang-hb$(b) hvcc-hb$(b)) \
     libpd-fmathhost pdlang-fmathhost hvcc-fmathhost pdlang-extlib pdlang-extlib-wasm32 pdlang-extlib-thumbv7em \
     libpd-fsingle pdlang-fsingle libpd-fmathowl pdlang-fmathowl hvcc-fmathowl libpd-fsingleowl pdlang-fsingleowl
 GOLDENS := $(shell python3 $(TESTS)/tools/cases.py --goldens $(CASES))
@@ -504,6 +504,9 @@ define host_block_rules
 	@$$(render_env) HOST_BLOCK=$(1) sh $$(TESTS)/tools/render.sh libpd $$(patch_pd) $$@ $$(patch_events)
 %-pdlang-hb$(1).out: %.pd $$(PDLANG_BIN) host.o
 	@$$(render_env) HOST_BLOCK=$(1) sh $$(TESTS)/tools/render.sh pdlang $$(patch_pd) $$@ $$(patch_events)
+%-hvcc-hb$(1).out: %.pd $$(PDLANG_BIN) host.o
+	@$$(render_env) RECEIVE_ALL=$$(patch_receive_all)$$(patch_hvcc_ref) HOST_BLOCK=$(1) \
+	    sh $$(TESTS)/tools/render.sh hvcc $$(patch_pd) $$@ $$(patch_events)
 endef
 $(foreach b,$(HOST_BLOCKS),$(eval $(call host_block_rules,$(b))))
 # A derived `<row>-fmathhost` row (tools/cases.py fmath_host_rows): the row's build with -fmath=host, linked with the

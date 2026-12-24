@@ -2,12 +2,12 @@
 # tests/tools/irlint.sh <pdlang> <out> [--rows FILE] [--jobs N] [--known FILE] [--hvref FILE]:
 # LLVM's IR verifier and lint pass over the compliance suite's modules (ci/run.sh irlint; run in the CI image).
 #
-# For each patch of the rows (default: `python3 tests/tools/irrows.py tests`; FILE: the same five tab-separated
-# columns) and each mode its rows run, the patch is compiled for the host with -fcompat=<mode>, the suite's receive
+# For each patch of the rows (default: `python3 tests/tools/irrows.py tests`, a patch outside the repository included
+# when its folder's variable is set; FILE: the same five tab-separated columns) and each mode its rows run, the patch is compiled for the host with -fcompat=<mode>, the suite's receive
 # rule (--host-receive-all in the modes the rows list) and its --ext-path, to textual IR at the default -O2
 # (`-S -emit-llvm`, the IR that ships); a patch whose hvcc-mode row is judged against an hvcc golden (the suite's
-# `<row>-hvcc-wasm32` / `<row>-hvcc-thumbv7em` rows; default from tests/cases/*.mk, FILE: one patch name a line) is
-# also compiled in hvcc mode for --target=wasm32 and --target=thumbv7em-none-eabihf. A `sigexpr` / `soundfiler`
+# `<row>-hvcc-wasm32` / `<row>-hvcc-thumbv7em` rows; default `irrows.py --hvcc-golden tests`, FILE: one patch a line,
+# its path as the rows list it) is also compiled in hvcc mode for --target=wasm32 and --target=thumbv7em-none-eabihf. A `sigexpr` / `soundfiler`
 # patch is built from the suite's tap / sf copy (tests/rules.mk), made under <out>/suite.
 #
 # Each module goes through `opt -passes=verify,lint -disable-output` ($OPT, default /opt/llvm/bin/opt). The verifier
@@ -26,7 +26,8 @@
 # lines), a known one as `KNOWN:`; then one summary line
 #   irlint: modules=<m> clean=<c> lint=<l> verify=<v> refused=<r> known=<k> wall=<s>s
 # and the exit is 1 iff l + v > 0 (2: a usage or set-up error). The modules of a clean, known or refused compile are
-# deleted; a failing one's IR and opt output stay under <out>/mod/. --jobs N (default 4) compiles N at a time.
+# deleted; a failing one's IR and opt output stay under <out>/mod/, named `<row's line number>.<stem>.<mode>.<target>`:
+# two files of one stem in different folders are two modules. --jobs N (default 4) compiles N at a time.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
@@ -64,28 +65,19 @@ if [ -n "$rowsf" ]; then
 elif ! python3 tests/tools/irrows.py tests > "$out/rows.tsv"; then
   echo "irlint: tests/tools/irrows.py failed" >&2; exit 2
 fi
-# The patches whose hvcc rows are judged against an hvcc golden (tests/rules.mk HVCC_REF), as irrows.py reads the rows.
+# The patches whose hvcc rows are judged against an hvcc golden (tests/rules.mk HVCC_REF). irrows.py's notes are the
+# ones it printed for the rows.
 if [ -n "$hvref" ]; then
   cp "$hvref" "$out/hvref.txt" || exit 2
-else
-  python3 - tests > "$out/hvref.txt" <<'EOF' || { echo "irlint: listing the hvcc-golden patches failed" >&2; exit 2; }
-import glob, os, sys
-sys.path.insert(0, os.path.join(sys.argv[1], "tools"))
-import cases
-found, _ = cases.read(sorted(glob.glob(os.path.join(sys.argv[1], "cases", "*.mk"))))
-names = set()
-for target, pre, _ in found:
-    patch, _, mode = target.rpartition("-")
-    if mode == "hvcc" and any(cases.hvcc_golden(p, patch) is not None for p in pre[1:]):
-        names.add(patch)
-print("\n".join(sorted(names)))
-EOF
+elif ! python3 tests/tools/irrows.py --hvcc-golden tests > "$out/hvref.txt" 2> "$out/hvref.err"; then
+  cat "$out/hvref.err" >&2; echo "irlint: listing the hvcc-golden patches failed" >&2; exit 2
 fi
 # The job list, one `<key>\t<patch>\t<mode>\t<target>\t<source>\t<flags>` line per module.
 tab=$(printf '\t')
-copies=
+copies= row=0
 : > "$out/jobs.all"
 while IFS="$tab" read -r p ms rv ext cpy; do
+  row=$((row + 1))
   [ -n "$p" ] || continue
   nm=$(basename "$p" .pd) src=$p
   case $cpy in
@@ -98,10 +90,11 @@ while IFS="$tab" read -r p ms rv ext cpy; do
     rf=
     case ",$rv," in *",$m,"*) rf=--host-receive-all ;; esac
     fl="$rf${xf:+ $xf}"
-    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$nm.$m.host" "$p" "$m" host "$src" "$fl" >> "$out/jobs.all"
-    if [ "$m" = hvcc ] && grep -qxF "$nm" "$out/hvref.txt"; then
-      printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$nm.$m.wasm32" "$p" "$m" wasm32 "$src" "$fl${fl:+ }--target=wasm32" >> "$out/jobs.all"
-      printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$nm.$m.thumbv7em" "$p" "$m" thumbv7em "$src" \
+    k=$row.$nm.$m
+    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$k.host" "$p" "$m" host "$src" "$fl" >> "$out/jobs.all"
+    if [ "$m" = hvcc ] && grep -qxF -- "$p" "$out/hvref.txt"; then
+      printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$k.wasm32" "$p" "$m" wasm32 "$src" "$fl${fl:+ }--target=wasm32" >> "$out/jobs.all"
+      printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$k.thumbv7em" "$p" "$m" thumbv7em "$src" \
         "$fl${fl:+ }--target=thumbv7em-none-eabihf" >> "$out/jobs.all"
     fi
   done
