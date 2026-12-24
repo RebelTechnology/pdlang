@@ -328,6 +328,9 @@ def self_test():
                                               + _LIVE_TAIL, _INIT + "  cSnapshot_read(&Context(_c)->sVarf_x, m);\n")),
        (0, "ok"))
     eq("all live", hvcc_dead_fmas(_hv_cpp(_LIVE_TAIL, _INIT)), (0, "ok"))
+    eq("snapshot reader", hvcc_dead_fmas(_hv_cpp(
+        _OSC.format(p="a") + "__hv_sample_f(this, &sSample_a, VIf(Bf1), &sSample_a_sendMessage);\n" + _LIVE_TAIL,
+        _INIT + "  sSample_a_sendMessage(_c, 0, m);\n")), (0, "ok"))
     for body in (_OSC.format(p="a") + _LIVE_TAIL + "if (x) { y(); }\n",
                  _OSC.format(p="a") + _LIVE_TAIL + "__hv_foo_f(VIf(Bf1), n + 1);\n",
                  "__hv_add_f(VIf(Bf3), VIf(O0), VOf(O0));\n" + _OSC.format(p="a") + _LIVE_TAIL):
