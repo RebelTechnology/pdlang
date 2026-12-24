@@ -724,7 +724,7 @@ def make_vars(rows, paths):
     names = {r.rsplit("-", 1)[0] for r, _, _ in rows if r.rsplit("-", 1)[-1] in ("libpd", "pdlang", "hvcc")}
     args = arguments(paths)[0]
     lines += [f"SOURCE_FAMILY.{p} := {family_of(w)}" for p, (_, w) in sorted(args["SOURCE"].items())]
-    with_args ={k for n in ARGS for k in args[n] if k in names}
+    with_args = {k for n in ARGS for k in args[n] if k in names}
     fams = {k for n in FAMILY_ARGS if n != "HOST_BLOCKS" for k, (_, w) in args[n].items() if k == family_of(w)}
     with_args |= {r.rsplit("-", 1)[0] for r, _, checks in rows
                   if r.rsplit("-", 1)[0] in names and checks and family_of(checks[0][2]) in fams}
