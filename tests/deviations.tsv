@@ -1151,6 +1151,9 @@ fdi_e_byte-libpd	refused	`fudiparse` models the bytes -128 to 255; another float
 fdi_e_byte-pdlang	refused	`fudiparse` models the bytes -128 to 255; another float (one C's char conversion leaves undefined) is refused by name	docs/DESIGN-control-runtime.md (fudiformat / fudiparse)
 fdi_f_queue-libpd	refused	the run-time queue holds no run-time-length list, so `fudiformat` / `fudiparse` there are refused by name	docs/DESIGN-control-runtime.md (fudiformat / fudiparse)
 fdi_f_queue-pdlang	refused	the run-time queue holds no run-time-length list, so `fudiformat` / `fudiparse` there are refused by name	docs/DESIGN-control-runtime.md (fudiformat / fudiparse)
+fm_II_4s-pdlang	snr	pdlang mode's `vd~` runs its interpolation in binary32: 2 of 384000 samples differ, at most 1.3e-08, held at 194.22 dB less 0.1	docs/DESIGN-compat.md (vd-float)
+fm_V_1s-libpd	trace-except	Pd posts "audio signal outlet connected to nonsignal inlet (ignored)" twice when it loads the patch; pdlang ignores the two connections with no post, the prints and audio match	tests/cases/fm.mk
+fm_V_1s-pdlang	trace-except	Pd posts "audio signal outlet connected to nonsignal inlet (ignored)" twice when it loads the patch; pdlang ignores the two connections with no post, the prints and audio match	tests/cases/fm.mk
 osp_d_queue-libpd	refused	the run-time queue holds no run-time-length list, so `oscformat` / `oscparse` there are refused by name	docs/DESIGN-control-runtime.md (oscformat / oscparse)
 osp_d_queue-pdlang	refused	the run-time queue holds no run-time-length list, so `oscformat` / `oscparse` there are refused by name	docs/DESIGN-control-runtime.md (oscformat / oscparse)
 osp_e_type-libpd	refused	a creation `-f` type string with a letter other than f / i / s / b (Pd posts its error at load) is refused by name	docs/DESIGN-control-runtime.md (oscformat / oscparse)
