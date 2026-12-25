@@ -409,3 +409,36 @@ fn extrt_mode_leaves_a_patch_without_externals() {
         assert!(objs[0] == objs[1] && objs[1] == objs[2], "{:?}", target);
     }
 }
+
+/// The thumbv7em runtime is built for the patch's `-mcpu=`: on the Cortex-M7 (FPv5-D16) its double arithmetic is
+/// the FPU's, where the default Cortex-M4F's (FPv4-SP-D16) calls libgcc's `__aeabi_d*`.
+#[test]
+fn the_device_runtime_takes_the_patch_cpu() {
+    if runtime_of(Target::Arm).is_none() {
+        eprintln!("skipped: pdlang was built without the thumbv7em externals runtime");
+        return;
+    }
+    init_all_targets();
+    let ctx = Context::create();
+    let m = built(&ctx, "p250.pd", P250);
+    let emit = |cpu: Option<&str>, what: &str| {
+        let out =
+            std::env::temp_dir().join(format!("pdlang_extrt_{}_{}.o", std::process::id(), what));
+        emit_object(&m, Target::Arm, &out, 2, cpu).expect("emit");
+        let obj = std::fs::read(&out).expect("object written");
+        let _ = std::fs::remove_file(&out);
+        obj
+    };
+    let calls = |o: &[u8]| {
+        o.windows(12)
+            .any(|w| w == b"__aeabi_dmul" || w == b"__aeabi_dadd")
+    };
+    assert!(
+        calls(&emit(None, "cpu_m4")),
+        "the Cortex-M4F runtime calls libgcc for doubles"
+    );
+    assert!(
+        !calls(&emit(Some("cortex-m7"), "cpu_m7")),
+        "the Cortex-M7 runtime uses the FPU for doubles"
+    );
+}

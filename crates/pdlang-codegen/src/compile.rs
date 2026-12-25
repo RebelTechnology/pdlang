@@ -15,6 +15,7 @@
 
 use crate::lower::{build_planned_module, plan_finish, plan_front, GraphPlan};
 use crate::{arm_cpu_features, emit_native_object_mode, emit_object_for_triple_mode, ARM_TRIPLE};
+use inkwell::attributes::AttributeLoc;
 use inkwell::context::Context;
 use inkwell::memory_buffer::MemoryBuffer;
 use inkwell::module::{Linkage, Module};
@@ -1090,6 +1091,9 @@ pub(crate) fn with_extrt<'ctx>(
     rt.set_triple(&triple);
     rt.set_data_layout(&layout);
     group_runtime(&rt, !t.starts_with("wasm32"));
+    if t.starts_with("thumb") {
+        retarget_runtime(&rt, tm);
+    }
     let linked = module.clone();
     linked.set_triple(&triple);
     linked.set_data_layout(&layout);
@@ -1097,6 +1101,29 @@ pub(crate) fn with_extrt<'ctx>(
         .link_in_module(rt)
         .map_err(|e| format!("linking the externals runtime: {}", e))?;
     Ok(Some(linked))
+}
+
+/// Give each function of the thumbv7em runtime `rt` the CPU and features of `tm`, the `-mcpu=` of the patch: the
+/// runtime's bitcode is compiled once, for the Cortex-M4F (FPv4-SP-D16), and a function keeps clang's
+/// `target-cpu` / `target-features` over the TargetMachine's, so on the Cortex-M7 its double arithmetic (the clocks'
+/// times) would stay `__aeabi_d*` calls where FPv5-D16 has the instructions. The float ABI is the triple's
+/// (`eabihf`) on both, so the runtime's calls are unchanged.
+fn retarget_runtime(rt: &Module, tm: &TargetMachine) {
+    let ctx = rt.get_context();
+    let cpu = tm.get_cpu().to_string_lossy().to_string();
+    let features = tm.get_feature_string().to_string_lossy().to_string();
+    for f in rt.get_functions() {
+        if f.as_global_value().is_declaration() {
+            continue;
+        }
+        for (key, value) in [("target-cpu", &cpu), ("target-features", &features)] {
+            f.remove_string_attribute(AttributeLoc::Function, key);
+            f.add_attribute(
+                AttributeLoc::Function,
+                ctx.create_string_attribute(key, value),
+            );
+        }
+    }
 }
 
 /// Put each definition of the runtime's module `rt` in its COMDAT group `pdlang_extrt_<ABI>.<name>`, and with
