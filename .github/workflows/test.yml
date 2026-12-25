@@ -1,0 +1,98 @@
+# Build, clippy and the Rust tests (the quick tier's core, ci/run.sh quick) on a plain Ubuntu runner, with the tool
+# versions and checksums of ci/Dockerfile. The corpus and parity tiers (ci/gate.sh full) need the hvcc reference
+# store and the corpora, and are not run here.
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  HVCC_REF: v0.17.3
+  CC: gcc
+  CXX: g++
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Tool versions (ci/Dockerfile) and folders
+        run: |
+          grep -E '^ARG [A-Z_]+_(VER|SHA256)=' ci/Dockerfile | sed 's/^ARG //' | tee -a "$GITHUB_ENV"
+          t="$HOME/tools"
+          { echo "TOOLS=$t"; echo "LLVM_SYS_231_PREFIX=$t/llvm"; echo "ARM_GNU_BIN=$t/arm-gnu/bin"
+            echo "WASI_SDK=$t/wasi-sdk"; echo "PDLANG_HVCC_SRC=$t/hvcc"; } | tee -a "$GITHUB_ENV"
+
+      - name: System libraries of a static LLVM link
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libzstd-dev zlib1g-dev libxml2-dev libffi-dev libncurses-dev
+
+      - name: Cache the toolchains
+        id: tools
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ env.TOOLS }}/llvm
+            ${{ env.TOOLS }}/arm-gnu
+            ${{ env.TOOLS }}/wasi-sdk
+          key: tools-llvm${{ env.LLVM_VER }}-arm${{ env.ARM_GNU_VER }}-wasi${{ env.WASI_SDK_VER }}-1
+
+      - name: Download the toolchains (checked against ci/Dockerfile)
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: |
+          set -eu
+          mkdir -p "$TOOLS/llvm" "$TOOLS/arm-gnu" "$TOOLS/wasi-sdk"
+          cd "$RUNNER_TEMP"
+          curl -sSfL -o llvm.tar.xz "https://github.com/llvm/llvm-project/releases/download/llvmorg-${LLVM_VER}/LLVM-${LLVM_VER}-Linux-X64.tar.xz"
+          echo "${LLVM_SHA256}  llvm.tar.xz" | sha256sum -c -
+          # what the build uses: llvm-config, clang and its headers, LLVM's headers and static libraries
+          tar xJf llvm.tar.xz -C "$TOOLS/llvm" --strip-components=1 --wildcards \
+            '*/bin/llvm-config' '*/bin/clang' '*/bin/clang-[0-9]*' '*/include/llvm' '*/include/llvm-c' \
+            '*/lib/libLLVM*.a' '*/lib/clang' '*/lib/cmake/llvm'
+          rm llvm.tar.xz
+          ln -sf llvm-config "$TOOLS/llvm/bin/llvm-config-23"
+          curl -sSfL -o arm.tar.gz "https://github.com/xpack-dev-tools/arm-none-eabi-gcc-xpack/releases/download/v${ARM_GNU_VER}/xpack-arm-none-eabi-gcc-${ARM_GNU_VER}-linux-x64.tar.gz"
+          echo "${ARM_GNU_SHA256}  arm.tar.gz" | sha256sum -c -
+          tar xzf arm.tar.gz -C "$TOOLS/arm-gnu" --strip-components=1
+          rm arm.tar.gz
+          curl -sSfL -o wasi.tar.gz "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-${WASI_SDK_VER%%.*}/wasi-sdk-${WASI_SDK_VER}-x86_64-linux.tar.gz"
+          echo "${WASI_SDK_SHA256}  wasi.tar.gz" | sha256sum -c -
+          tar xzf wasi.tar.gz -C "$TOOLS/wasi-sdk" --strip-components=1
+          rm wasi.tar.gz
+          du -sh "$TOOLS"/*
+
+      - name: hvcc checkout (test patches)
+        run: git clone -q --depth 1 --branch "$HVCC_REF" https://github.com/Wasted-Audio/hvcc.git "$PDLANG_HVCC_SRC"
+
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: |
+          rustup toolchain install
+          echo "$TOOLS/llvm/bin" >> "$GITHUB_PATH"
+          echo "$ARM_GNU_BIN" >> "$GITHUB_PATH"
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: cargo clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: cargo test
+        run: cargo test --no-fail-fast
+
+      - name: cargo build
+        run: cargo build
