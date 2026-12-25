@@ -4,6 +4,10 @@
 //! includes: each target's bitcode, or `None` where it could not be built. With no clang there is no runtime at all,
 //! and pdlang emits a patch object without one.
 //!
+//! Unset, the tools are found as the user's own build would find them: clang from `llvm-config --bindir` (the
+//! `llvm-config` on the PATH, else Homebrew's `llvm`), newlib from the sysroot of the `arm-none-eabi-gcc` in
+//! `ARM_GNU_BIN` or on the PATH, and wasi-sdk at `/opt/wasi-sdk`.
+//!
 //! The flags are `externals/build.sh`'s for each target, so the runtime behaves as that script's library does:
 //! wasm32 with wasi-sdk's sysroot and `-mexception-handling` (the runtime leaves a refused allocation by `longjmp`);
 //! thumbv7em with newlib's headers and the `extrtflags` words of build.sh's `arm)` case (read from the script), at
@@ -15,6 +19,38 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+/// The output of a command that succeeds, trimmed; `None` when it cannot run or fails.
+fn output_of(cmd: &str, args: &[&str]) -> Option<String> {
+    let out = Command::new(cmd).args(args).output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let s = String::from_utf8(out.stdout).ok()?.trim().to_string();
+    (!s.is_empty()).then_some(s)
+}
+
+/// The bin directory of the LLVM on the PATH (`llvm-config`), else of Homebrew's keg-only `llvm`.
+fn llvm_bindir() -> Option<PathBuf> {
+    if let Some(d) = output_of("llvm-config", &["--bindir"]) {
+        return Some(PathBuf::from(d));
+    }
+    let prefix = output_of("brew", &["--prefix", "llvm"])?;
+    let config = Path::new(&prefix).join("bin/llvm-config");
+    output_of(config.to_str()?, &["--bindir"]).map(PathBuf::from)
+}
+
+/// The sysroot (newlib) of the `arm-none-eabi-gcc` in `ARM_GNU_BIN`, as `externals/build.sh` runs it, or on the PATH.
+fn arm_gnu_sysroot() -> Option<PathBuf> {
+    let gcc = match env::var("ARM_GNU_BIN") {
+        Ok(d) => Path::new(&d)
+            .join("arm-none-eabi-gcc")
+            .display()
+            .to_string(),
+        Err(_) => "arm-none-eabi-gcc".into(),
+    };
+    output_of(&gcc, &["-print-sysroot"]).map(PathBuf::from)
+}
 
 fn main() {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
@@ -31,6 +67,8 @@ fn main() {
         "LLVM_SYS_231_PREFIX",
         "WASI_SDK",
         "ARM_GNU",
+        "ARM_GNU_BIN",
+        "PATH",
     ] {
         println!("cargo:rerun-if-env-changed={}", v);
     }
@@ -41,23 +79,28 @@ fn main() {
 
     let clang = match env::var("PDLANG_EXTRT_CLANG") {
         Ok(c) => Some(PathBuf::from(c)),
-        Err(_) => env::var("LLVM_SYS_231_PREFIX")
-            .ok()
-            .map(|p| Path::new(&p).join("bin/clang")),
+        Err(_) => match env::var("LLVM_SYS_231_PREFIX") {
+            Ok(p) => Some(Path::new(&p).join("bin/clang")),
+            Err(_) => llvm_bindir().map(|d| d.join("clang")),
+        },
     };
     let clang = clang.filter(|c| c.is_file());
     if clang.is_none() {
         println!(
-            "cargo:warning=pdlang-extrt: no clang at $PDLANG_EXTRT_CLANG or $LLVM_SYS_231_PREFIX/bin/clang: \
-             pdlang is built without the externals runtime"
+            "cargo:warning=pdlang-extrt: no clang at $PDLANG_EXTRT_CLANG, $LLVM_SYS_231_PREFIX/bin/clang or \
+             `llvm-config --bindir`: pdlang is built without the externals runtime"
         );
     }
 
     let native_triple = env::var("TARGET").expect("TARGET");
     let wasi = PathBuf::from(env::var("WASI_SDK").unwrap_or_else(|_| "/opt/wasi-sdk".into()));
     let sysroot = wasi.join("share/wasi-sysroot");
-    let arm_gnu = PathBuf::from(env::var("ARM_GNU").unwrap_or_else(|_| "/opt/arm-gnu".into()));
-    let newlib = arm_gnu.join("arm-none-eabi/include");
+    let newlib = match env::var("ARM_GNU") {
+        Ok(p) => Path::new(&p).join("arm-none-eabi/include"),
+        Err(_) => arm_gnu_sysroot()
+            .map(|r| r.join("include"))
+            .unwrap_or_else(|| PathBuf::from("/opt/arm-gnu/arm-none-eabi/include")),
+    };
 
     let native_flags = vec![
         format!("--target={}", native_triple),
