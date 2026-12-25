@@ -1,0 +1,29 @@
+# Formatting and the repository's own lints: no LLVM needed. The build and tests are test.yml's.
+name: lint
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: cargo fmt
+        run: cargo fmt --all --check
+      - name: publint (no cited commits, gone paths or development vocabulary)
+        run: python3 ci/publint.py && python3 ci/test_publint.py
+      - name: hostpathlint (no home directories of a machine)
+        run: python3 ci/hostpathlint.py && python3 ci/test_hostpathlint.py
+      - name: commentlint
+        run: python3 ci/commentlint.py && python3 ci/test_commentlint.py
+      - name: layering guard (docs/ARCHITECTURE.md 1.1)
+        run: python3 tests/tools/check_layers.py && python3 tests/tools/test_check_layers.py
