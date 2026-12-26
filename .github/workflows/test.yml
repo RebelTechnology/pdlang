@@ -51,7 +51,7 @@ jobs:
             ${{ env.TOOLS }}/llvm
             ${{ env.TOOLS }}/arm-gnu
             ${{ env.TOOLS }}/wasi-sdk
-          key: tools-llvm${{ env.LLVM_VER }}-arm${{ env.ARM_GNU_VER }}-wasi${{ env.WASI_SDK_VER }}-2
+          key: tools-llvm${{ env.LLVM_VER }}-arm${{ env.ARM_GNU_VER }}-wasi${{ env.WASI_SDK_VER }}-3
 
       - name: Download the toolchains (checked against ci/Dockerfile)
         if: steps.tools.outputs.cache-hit != 'true'
@@ -61,9 +61,9 @@ jobs:
           cd "$RUNNER_TEMP"
           curl -sSfL -o llvm.tar.xz "https://github.com/llvm/llvm-project/releases/download/llvmorg-${LLVM_VER}/LLVM-${LLVM_VER}-Linux-X64.tar.xz"
           echo "${LLVM_SHA256}  llvm.tar.xz" | sha256sum -c -
-          # what the build uses: llvm-config, clang and its headers, LLVM's headers and static libraries
+          # what the build and tests use: llvm-config, llvm-nm / -size / -objdump, clang and its headers, LLVM's headers and static libraries
           tar xJf llvm.tar.xz -C "$TOOLS/llvm" --strip-components=1 --wildcards \
-            '*/bin/llvm-config' '*/bin/clang' '*/bin/clang-[0-9]*' '*/include/llvm' '*/include/llvm-c' \
+            '*/bin/llvm-config' '*/bin/llvm-nm' '*/bin/llvm-size' '*/bin/llvm-objdump' '*/bin/clang' '*/bin/clang-[0-9]*' '*/include/llvm' '*/include/llvm-c' \
             '*/lib/libLLVM*.a' '*/lib/libPolly*.a' '*/lib/clang' '*/lib/cmake/llvm'
           rm llvm.tar.xz
           ln -sf llvm-config "$TOOLS/llvm/bin/llvm-config-23"
